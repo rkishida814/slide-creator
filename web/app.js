@@ -568,13 +568,15 @@ function setupFrame() {
   // 同じボックスを同じ高さで 2 度は試さない（伸ばせなかったときに繰り返さない）
   if (S.layer === 'main' && !(S.pendingFit && S.pendingFit.length)) {
     S.autoFitTried ||= new Set();
-    const over = (S.overflow || []).filter((o) => !/横に/.test(o.msg)).map((o) => o.path);
+    // 文字そのものは収まっていても、上下の余白の分が足りないボックスも対象にする
     const todo = [];
-    for (const p of [...new Set(over)]) {
-      const b = findBox(p);
-      const need = b ? textNeed(b, doc) : null;
+    for (const b of curSlide()?.boxes || []) {
+      if (b.kind !== 'text' || !b.src || b.free || !String(b.node?.text ?? '').trim()) continue;
+      const p = b.path;
+      const need = textNeed(b, doc);
+      if (!need || need <= b.rect.h + 0.02) continue;
       const key = `${p}:${need}`;
-      if (!b || b.kind !== 'text' || !need || S.autoFitTried.has(key)) continue;
+      if (S.autoFitTried.has(key)) continue;
       S.autoFitTried.add(key);
       todo.push(p);
     }
