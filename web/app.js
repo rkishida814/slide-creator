@@ -374,7 +374,7 @@ function setupFrame() {
     const edge = splitEdgeAt(e);
     if (edge) {
       e.preventDefault();
-      drag = { edge, x: e.clientX, y: e.clientY, moving: false };
+      drag = { edge, edges: linkedEdges(edge), x: e.clientX, y: e.clientY, moving: false };
       return;
     }
     // 背景では、いま開いている背景の枠だけをドラッグで選ぶ（別のボックスはクリックで開く）
@@ -410,7 +410,8 @@ function setupFrame() {
       if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 2) return;
       drag.moving = true;
       const p = canvasPoint(e);
-      return showGhost({ guides: [edgeGuide(drag.edge, edgePos(drag.edge, drag.edge.dir === 'rows' ? p.y : p.x))] });
+      const dd = edgeDelta(drag.edges, drag.edge.dir === 'rows' ? p.y : p.x);
+      return showGhost({ guides: drag.edges.map((x) => edgeGuide(x, x.at + dd)) });
     }
     if (drag.draw === 'line') {
       const dir = lineDir(drag.p0, canvasPoint(e));
@@ -455,7 +456,7 @@ function setupFrame() {
       dragged = true;
       if (!d.moving) return;
       const p = canvasPoint(e);
-      return moveSplitEdge(d.edge, d.edge.dir === 'rows' ? p.y : p.x);
+      return moveSplitEdges(d.edges, d.edge.dir === 'rows' ? p.y : p.x);
     }
     if (d.draw === 'line') {
       dragged = true;
@@ -1216,10 +1217,50 @@ function edgeGuide(ed, pos) {
   const R = ed.p.rect;
   return ed.dir === 'rows' ? { x1: R.x, y1: pos, x2: R.x + R.w, y2: pos } : { x1: pos, y1: R.y, x2: pos, y2: R.y + R.h };
 }
-function moveSplitEdge(ed, pos) {
+// 複数のボックスを選んでいるときは、選んだボックスを含む分割のうち、同じ向きで同じ位置にある境界もまとめて動かす
+// （例：各段の「時刻｜内容」の境界を、段を選んでまとめてずらす）
+function linkedEdges(ed) {
+  const sel = (S.sel || []).map(findBox).filter(Boolean);
+  if (sel.length < 2 || !sel.some((b) => within(b, ed.p))) return [ed];
+  const slide = curSlide();
+  const tol = pxToUnit(3);
+  const out = [ed];
+  for (const p of slide.boxes) {
+    if (p.path === ed.p.path || p.kind !== 'split' || !p.src || p.free || p.node?.split !== ed.dir) continue;
+    if (!sel.some((b) => within(b, p))) continue;
+    const kids = slide.boxes.filter((b) => b.parent === p.path);
+    if (kids.length < 2 || kids.length !== (p.node.children || []).length) continue;
+    for (let i = 0; i + 1 < kids.length; i++) {
+      const a = kids[i].rect;
+      const b = kids[i + 1].rect;
+      const at = ed.dir === 'rows' ? (a.y + a.h + b.y) / 2 : (a.x + a.w + b.x) / 2;
+      if (Math.abs(at - ed.at) <= tol) out.push({ p, kids, i, dir: ed.dir, at });
+    }
+  }
+  return out;
+}
+// 動かす量。どの境界も、両側のボックスが細くなりすぎない範囲にする
+function edgeDelta(eds, pos) {
+  let d = pos - eds[0].at;
+  for (const e of eds) {
+    const ok = edgePos(e, e.at + d) - e.at;
+    if (Math.abs(ok) < Math.abs(d)) d = ok;
+  }
+  return d;
+}
+function moveSplitEdges(eds, pos) {
+  const d = edgeDelta(eds, pos);
+  if (Math.abs(d) < 1e-4) return;
+  const files = new Set();
+  for (const e of eds) {
+    setProp(S.files[e.p.src.file].doc, e.p.src.path, 'ratio', edgeRatio(e, d));
+    files.add(e.p.src.file);
+  }
+  return Promise.all([...files].map((f) => fileChanged(f)));
+}
+function edgeRatio(ed, d) {
   const L = (b) => (ed.dir === 'rows' ? b.rect.h : b.rect.w);
   const lens = ed.kids.map(L);
-  const d = edgePos(ed, pos) - ed.at;
   lens[ed.i] += d;
   lens[ed.i + 1] -= d;
   // 長さで書いてあった部分（文字の高さに合わせたボックスなど）は長さのまま、ほかは長さを比にする
@@ -1230,7 +1271,7 @@ function moveSplitEdge(ed, pos) {
     const j = ed.kids.map((k, jj) => [k, jj]).reverse().find(([k]) => k.kind === 'empty')?.[1] ?? ratio.length - 1;
     ratio[j] = 1;
   }
-  return edit(ed.p, 'ratio', ratio);
+  return ratio;
 }
 
 const normRect = (p, q) => ({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(q.x - p.x), h: Math.abs(q.y - p.y) });
