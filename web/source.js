@@ -85,6 +85,54 @@ export class FolderSource {
   }
 }
 
+// フォルダを選ばずに新しく作ったプロジェクト。ファイルはメモリの中に置き、最初の保存でフォルダを選んで書き出す
+export class MemorySource {
+  constructor(name, files = {}) {
+    this.name = name;
+    this.writable = true;
+    this.memory = true;
+    this.files = new Map(Object.entries(files)); // 'layout.yaml' → 文字列か Blob
+    this.urls = new Map();
+  }
+
+  async exists(path) {
+    return this.files.has(path);
+  }
+
+  async readText(path) {
+    if (!this.files.has(path)) throw new Error(`${path} がありません`);
+    const d = this.files.get(path);
+    return typeof d === 'string' ? d : d.text();
+  }
+
+  async readBlob(path) {
+    if (!this.files.has(path)) throw new Error(`${path} がありません`);
+    const d = this.files.get(path);
+    return d instanceof Blob ? d : new Blob([d]);
+  }
+
+  async writeFile(path, data) {
+    this.files.set(path, data);
+    if (this.urls.has(path)) {
+      URL.revokeObjectURL(this.urls.get(path));
+      this.urls.delete(path);
+    }
+  }
+
+  async imageURL(path) {
+    if (!this.urls.has(path)) this.urls.set(path, URL.createObjectURL(await this.readBlob(path)));
+    return this.urls.get(path);
+  }
+
+  forgetImages() {}
+
+  // dir の下のファイル（depth は潜るフォルダの段数。FolderSource.list と同じ意味）
+  async list(dir, depth = 3) {
+    const pre = dir ? `${dir.replace(/\/$/, '')}/` : '';
+    return [...this.files.keys()].filter((p) => p.startsWith(pre) && p.slice(pre.length).split('/').length <= depth + 1).sort();
+  }
+}
+
 export class UrlSource {
   constructor(base, name) {
     this.base = base.endsWith('/') ? base : `${base}/`;

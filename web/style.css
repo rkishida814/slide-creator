@@ -323,3 +323,9 @@ legend { padding: 0 4px 0 0; }
 .support.collapsed > .support-pen { display: inline-flex !important; }
 /* 余白のメニュー：上・右・下・左の欄 */
 .rich-menu .pad-ic { color: var(--muted); font-size: 12px; }
+/* 左の設定欄を畳むボタン。畳んだときは細い帯だけを残す */
+aside { position: relative; }
+.aside-toggle { position: sticky; top: 0; align-self: flex-end; margin: 6px 6px -34px 0; z-index: 2; width: 28px; height: 28px; padding: 0; font-size: 16px; line-height: 1; }
+aside.collapsed { width: 40px; min-width: 40px; resize: none; overflow: hidden; }
+aside.collapsed > section { display: none; }
+aside.collapsed > .aside-toggle { align-self: center; margin: 8px 0 0; }

@@ -5,7 +5,7 @@ import { renderHTML, loadUsedFonts, measureUnderlines, hasImageUnderline, measur
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
 import { buildPPTX, finishPPTX } from '../src/core/pptx.js';
 import { PER_INCH, toUnit, defaultPadding, imagePadding, parseBox, isBgTree } from '../src/core/units.js';
-import { FolderSource, UrlSource, download } from './source.js';
+import { FolderSource, UrlSource, MemorySource, download } from './source.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { openCrop } from './crop.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
@@ -75,6 +75,7 @@ async function openSource(source) {
     S.source = source;
     S.files = files;
     S.saved = Object.fromEntries(Object.entries(files).map(([k, f]) => [k, f.text]));
+    if (source.memory) for (const f of Object.values(files)) f.dirty = true; // まだどのフォルダにも保存していない
     S.hist = [];
     S.histI = -1;
     pushHistory();
@@ -88,7 +89,7 @@ async function openSource(source) {
     S.heicJpegs.clear();
     S.slideId = null;
     setSel([]);
-    $('#project-name').textContent = source.name + (source.writable ? '' : '（見本）');
+    $('#project-name').textContent = source.name + (source.memory ? '（未保存）' : source.writable ? '' : '（見本）');
     document.title = `${source.name} — slide-creator`;
     $('#empty').hidden = true;
     for (const id of ['#btn-pptx', '#btn-pdf']) $(id).disabled = false;
@@ -5102,6 +5103,7 @@ function parseList(s) {
 
 async function save() {
   if (!S.source) return;
+  if (S.source.memory) return saveToFolder();
   const dirty = Object.entries(S.files).filter(([, f]) => f.dirty);
   if (!dirty.length) return;
   try {
@@ -5112,6 +5114,35 @@ async function save() {
     }
     $('#btn-save').disabled = true;
     status(S.source.writable ? '保存しました' : '見本はフォルダに保存できないため、ファイルをダウンロードしました');
+  } catch (e) {
+    status(`保存できません: ${e.message}`, true);
+  }
+}
+
+// フォルダを選ばずに作ったプロジェクトの、最初の保存。保存先のフォルダを選び、メモリの中のファイル（足した画像も）を全部書く
+async function saveToFolder() {
+  const mem = S.source;
+  let dst;
+  try {
+    dst = await FolderSource.pick();
+  } catch (e) {
+    if (e.name !== 'AbortError') status(e.message, true);
+    return;
+  }
+  try {
+    if ((await dst.exists('layout.yaml')) && !confirm(`${dst.name} にはすでに layout.yaml があります。上書きしますか？`)) return;
+    for (const [path, data] of mem.files) if (!(path in S.files)) await dst.writeFile(path, data);
+    for (const [name, f] of Object.entries(S.files)) {
+      await dst.writeFile(name, f.text);
+      f.dirty = false;
+    }
+    S.saved = Object.fromEntries(Object.entries(S.files).map(([k, f]) => [k, f.text]));
+    S.source = dst; // 読み込んだ画像の表示（S.imageURLs）はそのまま使う
+    IDB.set('lastFolder', dst.handle).catch(() => {});
+    $('#project-name').textContent = dst.name;
+    document.title = `${dst.name} — slide-creator`;
+    $('#btn-save').disabled = true;
+    status(`${dst.name} に保存しました`);
   } catch (e) {
     status(`保存できません: ${e.message}`, true);
   }
@@ -5133,7 +5164,7 @@ async function exportPPTX() {
     const pres = await buildPPTX(window.PptxGenJS, S.layout, async (src) => ({ data: await blobToDataURL(await (HEIC_RE.test(src) ? heicBlob(src) : S.source.readBlob(src))) }), { underlines, textBgs });
     const blob = await finishPPTX(pres, window.JSZip, 'blob');
     const name = `${S.source.name}.pptx`;
-    if (S.source.writable) {
+    if (S.source.writable && !S.source.memory) {
       await S.source.writeFile(`out/${name}`, blob);
       status(`out/${name} に書き出しました`);
     } else {
@@ -5391,16 +5422,30 @@ function clearSelection() {
 $('#btn-open').onclick = async () => {
   try {
     const src = await FolderSource.pick();
-    if (!(await src.exists('layout.yaml'))) {
-      if (!confirm(`${src.name} に layout.yaml がありません。新しく作りますか？`)) return;
-      const tpl = await (await fetch('../templates/init.yaml')).text();
-      await src.writeFile('layout.yaml', tpl);
-    }
+    // layout.yaml が無いフォルダは、聞かずに新しく作る
+    if (!(await src.exists('layout.yaml'))) await src.writeFile('layout.yaml', await (await fetch('../templates/init.yaml')).text());
     IDB.set('lastFolder', src.handle).catch(() => {});
     openSource(src);
   } catch (e) {
     if (e.name !== 'AbortError') status(e.message, true);
   }
+};
+// フォルダを選ばずに新しく作る。保存するときに保存先のフォルダを選ぶ
+$('#btn-new').onclick = async () => {
+  try {
+    const tpl = await (await fetch('../templates/init.yaml')).text();
+    openSource(new MemorySource('新しいスライド', { 'layout.yaml': tpl }));
+  } catch (e) {
+    status(e.message, true);
+  }
+};
+// 左の設定欄を畳む・開く（開いたときは既定で畳んである）
+$('#btn-aside').onclick = () => {
+  const a = $('aside');
+  const c = a.classList.toggle('collapsed');
+  $('#btn-aside').title = c ? '設定欄を開く' : '設定欄を畳む';
+  $('#btn-aside').textContent = c ? '»' : '«';
+  applyView();
 };
 $('#btn-save').onclick = save;
 $('#btn-pptx').onclick = exportPPTX;

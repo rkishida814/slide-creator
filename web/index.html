@@ -11,6 +11,7 @@
 <body>
 <header>
   <strong class="brand">slide-creator</strong>
+  <button id="btn-new" title="フォルダを選ばずに新しく作る（保存するときに保存先のフォルダを選ぶ）">新規作成</button>
   <button id="btn-open" title="layout.yaml と画像を入れたフォルダを開く">フォルダを開く</button>
   <button id="btn-reopen" hidden></button>
   <span class="sep"></span>
@@ -24,7 +25,8 @@
   <span id="status"></span>
 </header>
 <main>
-  <aside>
+  <aside class="collapsed">
+    <button id="btn-aside" class="aside-toggle" title="設定欄を開く">»</button>
     <section id="global"></section>
     <section id="node"></section>
   </aside>
@@ -48,7 +50,7 @@
       <iframe id="frame" title="プレビュー"></iframe>
       <div id="toast" hidden></div>
       <div id="empty" class="empty">
-        <p>「フォルダを開く」で、スライドの設定ファイル <code>layout.yaml</code> と画像を入れたフォルダを選んでください。<code>layout.yaml</code> が無いフォルダを選ぶと、新しく作ります。</p>
+        <p>「フォルダを開く」で、スライドの設定ファイル <code>layout.yaml</code> と画像を入れたフォルダを選んでください。<code>layout.yaml</code> が無いフォルダを選ぶと、新しく作ります。フォルダを選ばずに始めるときは「新規作成」を押し、保存するときに保存先のフォルダを選んでください。</p>
       </div>
     </div>
   </div>
