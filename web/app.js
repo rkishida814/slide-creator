@@ -1378,6 +1378,8 @@ function measureOverflow(doc) {
 // ---------------------------------------------------------------- 編集
 
 function fileChanged(file) {
+  // 自分で書き換えたとき（自動で高さを合わせた書き換えでないとき）は、「一度試した」記録を消す
+  if (!S.mergeHist) S.autoFitTried?.clear();
   const f = S.files[file];
   f.text = stringify(f.doc);
   f.dirty = f.text !== S.saved?.[file];
@@ -1418,6 +1420,7 @@ function undo() {
     S.undoing = false;
     return status('これ以上は戻せません');
   }
+  S.autoFitTried?.clear(); // 戻したあとに同じ操作をし直したときも、高さを合わせ直す
   restoreHistory(S.histI - 1).then(() => status('元に戻しました')).finally(() => (S.undoing = false));
 }
 
@@ -1426,6 +1429,7 @@ function redo() {
     S.undoing = false;
     return status('これ以上はやり直せません');
   }
+  S.autoFitTried?.clear();
   restoreHistory(S.histI + 1).then(() => status('やり直しました')).finally(() => (S.undoing = false));
 }
 
