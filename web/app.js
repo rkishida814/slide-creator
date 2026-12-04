@@ -648,6 +648,61 @@ function fitImageBelow(box) {
   return resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need));
 }
 
+// ボックスを d だけ下に伸ばす。上下の分割の中で、このボックスより下にある空きのボックスを近い順に縮めて、
+// 間にあるボックスを下にずらす。その分割の中の空きで足りなければ、分割そのものを伸ばし、外側の分割で同じことをする。
+// どこにも空きが足りなければ何もしない（null）。dry なら書き換えずに { h } を返す
+function growDown(box, d, dry = false) {
+  const u = S.layout.unit;
+  const MIN = toUnit('0.05cm', u);
+  const levels = [];
+  let grow = d;
+  for (let b = box; ; ) {
+    const c = sizeCtrl(b, 'rows');
+    if (!c || !c.p.src) return null;
+    const { p, kids, i } = c;
+    const lens = kids.map((k) => k.rect.h);
+    lens[i] += grow;
+    let left = grow;
+    for (let j = i + 1; j < kids.length && left > 1e-6; j++) {
+      if (kids[j].kind !== 'empty') continue;
+      const t = Math.min(Math.max(0, lens[j] - MIN), left);
+      lens[j] -= t;
+      left -= t;
+    }
+    levels.push({ p, kids, i, lens, direct: c.child.path === box.path });
+    if (left <= 1e-6) break;
+    grow = left; // この分割そのものを、足りない分だけ伸ばす
+    b = p;
+  }
+  if (dry) return { h: box.rect.h + d };
+  S.mergeHist = true;
+  const files = new Set();
+  for (const { p, kids, i, lens, direct } of levels) {
+    const r0 = Array.isArray(p.node?.ratio) && p.node.ratio.length === kids.length ? p.node.ratio : null;
+    // 長さで書いてあった部分は長さのまま、比で書いてあった部分は比のまま、新しい長さにする
+    const ratio = kids.map((_, j) => ((r0 && typeof r0[j] === 'string') || (direct && j === i) ? `${round2(lens[j])}${u}` : round4(lens[j])));
+    if (ratio.every((x) => typeof x === 'string')) {
+      // 全部が長さだと合計が合わないことがあるので、いちばん下の空きを残りの全部にする
+      const j = kids.map((k, jj) => [k, jj]).reverse().find(([k]) => k.kind === 'empty')?.[1] ?? kids.length - 1;
+      ratio[j] = 1;
+    }
+    setProp(S.files[p.src.file].doc, p.src.path, 'ratio', ratio);
+    files.add(p.src.file);
+  }
+  return Promise.all([...files].map((f) => fileChanged(f)));
+}
+
+// テキストのボックスが文字を収めるのに要る高さ（余白を含む）。測れなければ null
+function textNeed(box, doc = $('#frame').contentDocument) {
+  if (!box || box.kind !== 'text' || !doc || !S.view || !S.ppu) return null;
+  const el = [...doc.querySelectorAll('.txt')].find((x) => x.dataset.path === box.path);
+  if (!el || !el.firstElementChild) return null;
+  const u = S.layout.unit;
+  const textH = el.firstElementChild.getBoundingClientRect().height / (S.ppu * S.view.s);
+  const pad = parseBox((box.node || {}).padding ?? defaultPadding('text'), u);
+  return Math.ceil((textH + pad.t + pad.b) * 100) / 100;
+}
+
 // ボックスの高さを need にする。すでに上下の分割で高さが長さで決まり、すぐ下が空きなら、高さだけ合わせ直す。
 // そうでなければ、上下に分けて下を空きにする（余りが minRest に満たないときは分けない）
 function fitBoxHeight(box, need, minRest, dry = false) {
@@ -663,7 +718,12 @@ function fitBoxHeight(box, need, minRest, dry = false) {
   if (ours) {
     // 下の空きのボックスが無くならない範囲で、高さを合わせる
     const avail = box.rect.h + sibs[i + 1].rect.h;
-    const h = Math.min(need, Math.floor(avail * 0.95 * 100) / 100);
+    const cap = Math.floor(avail * 0.95 * 100) / 100;
+    if (need > cap + 0.01) {
+      const g = growDown(box, need - box.rect.h, dry);
+      if (g) return g;
+    }
+    const h = Math.min(need, cap);
     if (Math.abs(toUnit(ratio0[i], u) - h) < 0.01) return;
     if (dry) return { h };
     const ratio = [...ratio0];
@@ -671,6 +731,8 @@ function fitBoxHeight(box, need, minRest, dry = false) {
     S.mergeHist = true;
     return edit(parent, 'ratio', ratio);
   }
+  // 文字が入りきらないときは、下のボックスを押し下げて伸ばす（下の空きのボックスを詰める）
+  if (need > box.rect.h + 0.01) return growDown(box, need - box.rect.h, dry) || undefined;
   // 余りが 0.5 cm に満たないときは分けない
   if (box.rect.h - need < minRest) return;
   if (dry) return { h: need };
@@ -1047,7 +1109,13 @@ function edgePos(ed, pos) {
   const [s0] = k(ed.kids[ed.i]);
   const [s1, l1] = k(ed.kids[ed.i + 1]);
   const m = pxToUnit(12);
-  return Math.max(s0 + m, Math.min(s1 + l1 - m, pos));
+  // 上下の分割では、テキストのボックスを、文字と余白が収まる高さより縮めない
+  const need = (b) => (ed.dir === 'rows' ? textNeed(b) || 0 : 0);
+  let lo = s0 + Math.max(m, need(ed.kids[ed.i]));
+  let hi = s1 + l1 - Math.max(m, need(ed.kids[ed.i + 1]));
+  lo = Math.min(lo, ed.at); // すでに文字があふれていても、いまの位置からは動かせるようにする
+  hi = Math.max(hi, ed.at);
+  return Math.max(lo, Math.min(hi, pos));
 }
 function edgeGuide(ed, pos) {
   const R = ed.p.rect;
@@ -1059,8 +1127,15 @@ function moveSplitEdge(ed, pos) {
   const d = edgePos(ed, pos) - ed.at;
   lens[ed.i] += d;
   lens[ed.i + 1] -= d;
-  // 長さをそのまま比にする（長さで固定していた部分も比にする）
-  return edit(ed.p, 'ratio', lens.map(round4));
+  // 長さで書いてあった部分（文字の高さに合わせたボックスなど）は長さのまま、ほかは長さを比にする
+  const u = S.layout.unit;
+  const r0 = Array.isArray(ed.p.node?.ratio) && ed.p.node.ratio.length === lens.length ? ed.p.node.ratio : null;
+  const ratio = lens.map((l, j) => (r0 && typeof r0[j] === 'string' ? `${round2(l)}${u}` : round4(l)));
+  if (ratio.every((x) => typeof x === 'string')) {
+    const j = ed.kids.map((k, jj) => [k, jj]).reverse().find(([k]) => k.kind === 'empty')?.[1] ?? ratio.length - 1;
+    ratio[j] = 1;
+  }
+  return edit(ed.p, 'ratio', ratio);
 }
 
 const normRect = (p, q) => ({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(q.x - p.x), h: Math.abs(q.y - p.y) });
