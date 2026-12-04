@@ -367,6 +367,14 @@ function setupFrame() {
     if (S.tool && S.layer === 'main') {
       e.preventDefault();
       drag = { draw: S.tool, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
+      if (S.tool === 'line') drag.box = lineTarget(e);
+      return;
+    }
+    // 分割の境界の上で押したら、境界を動かす
+    const edge = splitEdgeAt(e);
+    if (edge) {
+      e.preventDefault();
+      drag = { edge, x: e.clientX, y: e.clientY, moving: false };
       return;
     }
     // 背景では、いま開いている背景の枠だけをドラッグで選ぶ（別のボックスはクリックで開く）
@@ -383,7 +391,32 @@ function setupFrame() {
     if (S.layer !== 'block' && drag.swap && (S.sel || []).length > 1 && S.sel.includes(b.path)) drag.row = rowSwapPlan();
   });
   doc.addEventListener('mousemove', (e) => {
-    if (!drag) return hover(S.layer === 'bg' ? bgHoverAt(e) : pickAt(e));
+    if (!drag) {
+      // 線で分割：マウスの下のボックスに、分ける位置の赤いガイド（横と縦）を出す
+      if (S.tool === 'line') {
+        const b = lineTarget(e);
+        const p = canvasPoint(e);
+        showGhost(b ? { guides: [{ ...lineGuide(b, p, 'rows'), dash: true }, { ...lineGuide(b, p, 'cols'), dash: true }] } : null);
+        return hover(null);
+      }
+      if (!S.tool) {
+        const ed = splitEdgeAt(e);
+        doc.body.style.cursor = ed ? (ed.dir === 'rows' ? 'row-resize' : 'col-resize') : '';
+        if (ed) return hover(null);
+      }
+      return hover(S.layer === 'bg' ? bgHoverAt(e) : pickAt(e));
+    }
+    if (drag.edge) {
+      if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 2) return;
+      drag.moving = true;
+      const p = canvasPoint(e);
+      return showGhost({ guides: [edgeGuide(drag.edge, edgePos(drag.edge, drag.edge.dir === 'rows' ? p.y : p.x))] });
+    }
+    if (drag.draw === 'line') {
+      const dir = lineDir(drag.p0, canvasPoint(e));
+      drag.moving = !!dir;
+      return showGhost(drag.box && dir ? { guides: [lineGuide(drag.box, drag.p0, dir)] } : null);
+    }
     if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       drag.moving = true;
       hover(null);
@@ -418,6 +451,20 @@ function setupFrame() {
     doc.body.style.cursor = '';
     showDrop(null);
     showGhost(null);
+    if (d.edge) {
+      dragged = true;
+      if (!d.moving) return;
+      const p = canvasPoint(e);
+      return moveSplitEdge(d.edge, d.edge.dir === 'rows' ? p.y : p.x);
+    }
+    if (d.draw === 'line') {
+      dragged = true;
+      doc.body.style.cursor = 'crosshair';
+      if (!d.box) return status('分けられるボックスの上でドラッグしてください', true);
+      const dir = lineDir(d.p0, canvasPoint(e));
+      if (!dir) return status('横か縦にドラッグしてください（横に引くと上下に、縦に引くと左右に分けます）', true);
+      return splitAtLine(d.box, d.p0, dir);
+    }
     if (d.draw) {
       // クリックだけ（ドラッグしなかった）なら、決まった大きさ・長さで置く
       dragged = true;
@@ -456,7 +503,10 @@ function setupFrame() {
     applyView();
     renderProps();
   });
-  doc.addEventListener('mouseleave', () => hover(null));
+  doc.addEventListener('mouseleave', () => {
+    hover(null);
+    if (S.tool === 'line' && !drag) showGhost(null);
+  });
   doc.addEventListener('click', (e) => {
     if (dragged) {
       dragged = false;
@@ -908,10 +958,16 @@ function setTool(t) {
   S.tool = S.tool === t ? null : t;
   $('#btn-add-text').classList.toggle('on', S.tool === 'text');
   $('#btn-add-arrow').classList.toggle('on', S.tool === 'arrow');
+  $('#btn-split-line').classList.toggle('on', S.tool === 'line');
   const d = $('#frame').contentDocument;
   if (d?.body) d.body.style.cursor = S.tool ? 'crosshair' : '';
-  if (S.tool) status(S.tool === 'text' ? 'プレビューでドラッグした範囲にテキストボックスを置きます（Esc でやめる）' : 'プレビューで始点から終点までドラッグすると矢印を引きます（Esc でやめる）');
-  else status('');
+  if (!S.tool) showGhost(null);
+  const msg = {
+    text: 'プレビューでドラッグした範囲にテキストボックスを置きます（Esc でやめる）',
+    arrow: 'プレビューで始点から終点までドラッグすると矢印を引きます（Esc でやめる）',
+    line: '分けたいボックスの上を、横か縦にドラッグすると、ドラッグを始めた位置で 2 つに分けます（Esc でやめる）',
+  };
+  status(S.tool ? msg[S.tool] : '');
 }
 // ドラッグ中の形を、プレビューに仮に描く（四角はテキストボックス、線は矢印）
 function showGhost(g) {
@@ -930,10 +986,83 @@ function showGhost(g) {
   el.setAttribute('viewBox', `0 0 ${W} ${H}`);
   Object.assign(el.style, { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none', zIndex: 12 });
   const sw = pxToUnit(2);
+  if (g.guides) {
+    el.innerHTML = g.guides.map((l) => `<line x1="${l.x1}" y1="${l.y1}" x2="${l.x2}" y2="${l.y2}" stroke="#dc2626" stroke-width="${sw}"${l.dash ? ` stroke-dasharray="${sw * 3} ${sw * 2}" opacity=".7"` : ''}/>`).join('');
+    return;
+  }
   el.innerHTML = g.rect
     ? `<rect x="${g.rect.x}" y="${g.rect.y}" width="${g.rect.w}" height="${g.rect.h}" fill="rgba(234,88,12,.1)" stroke="#ea580c" stroke-width="${sw}" stroke-dasharray="${sw * 3} ${sw * 2}"/>`
     : `<line x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}" stroke="#ea580c" stroke-width="${Math.max(sw, g.w || 0)}" stroke-dasharray="${sw * 3} ${sw * 2}"/><circle cx="${g.x2}" cy="${g.y2}" r="${sw * 2.5}" fill="#ea580c"/>`;
 }
+// ---- 線で分割：ボックスの上で横か縦にドラッグすると、ドラッグを始めた位置で 2 つに分ける
+function lineTarget(e) {
+  if (S.layer !== 'main') return null;
+  const b = leafAt(e);
+  return b && b.src && !b.free ? b : null;
+}
+// ドラッグの向き（横に引いたら上下に分ける線）。動きが小さいうちは null
+function lineDir(p0, p) {
+  const dx = Math.abs(p.x - p0.x);
+  const dy = Math.abs(p.y - p0.y);
+  if (Math.max(dx, dy) < pxToUnit(6)) return null;
+  return dx >= dy ? 'rows' : 'cols';
+}
+function lineGuide(b, p, dir) {
+  const r = b.rect;
+  return dir === 'rows' ? { x1: r.x, y1: p.y, x2: r.x + r.w, y2: p.y } : { x1: p.x, y1: r.y, x2: p.x, y2: r.y + r.h };
+}
+function splitAtLine(b, p0, dir) {
+  const r = b.rect;
+  const t = Math.max(0.05, Math.min(0.95, dir === 'rows' ? (p0.y - r.y) / r.h : (p0.x - r.x) / r.w));
+  setSel([]);
+  return splitBox(b, dir, 2, 1, [round4(t), round4(1 - t)]);
+}
+
+// ---- 分割の境界：境界の線をドラッグして、隣り合う 2 つの部分の長さを変える（ほかの部分の長さは変えない）
+function splitEdgeAt(e) {
+  const slide = curSlide();
+  if (!slide || !S.view || S.layer !== 'main') return null;
+  const { x, y } = canvasPoint(e);
+  const tol = pxToUnit(5);
+  let best = null;
+  for (const p of slide.boxes) {
+    const dir = p.node?.split;
+    if (p.kind !== 'split' || !p.src || p.free || (dir !== 'rows' && dir !== 'cols')) continue;
+    const kids = slide.boxes.filter((b) => b.parent === p.path);
+    if (kids.length < 2 || kids.length !== (p.node.children || []).length) continue;
+    const R = p.rect;
+    for (let i = 0; i + 1 < kids.length; i++) {
+      const a = kids[i].rect;
+      const b = kids[i + 1].rect;
+      const at = dir === 'rows' ? (a.y + a.h + b.y) / 2 : (a.x + a.w + b.x) / 2;
+      const hit = dir === 'rows' ? Math.abs(y - at) <= tol && x >= R.x && x <= R.x + R.w : Math.abs(x - at) <= tol && y >= R.y && y <= R.y + R.h;
+      if (hit && (!best || p.depth > best.p.depth)) best = { p, kids, i, dir, at };
+    }
+  }
+  return best;
+}
+// 境界を pos まで動かしたときの位置（両側の部分が細くなりすぎないように止める）
+function edgePos(ed, pos) {
+  const k = (b) => (ed.dir === 'rows' ? [b.rect.y, b.rect.h] : [b.rect.x, b.rect.w]);
+  const [s0] = k(ed.kids[ed.i]);
+  const [s1, l1] = k(ed.kids[ed.i + 1]);
+  const m = pxToUnit(12);
+  return Math.max(s0 + m, Math.min(s1 + l1 - m, pos));
+}
+function edgeGuide(ed, pos) {
+  const R = ed.p.rect;
+  return ed.dir === 'rows' ? { x1: R.x, y1: pos, x2: R.x + R.w, y2: pos } : { x1: pos, y1: R.y, x2: pos, y2: R.y + R.h };
+}
+function moveSplitEdge(ed, pos) {
+  const L = (b) => (ed.dir === 'rows' ? b.rect.h : b.rect.w);
+  const lens = ed.kids.map(L);
+  const d = edgePos(ed, pos) - ed.at;
+  lens[ed.i] += d;
+  lens[ed.i + 1] -= d;
+  // 長さをそのまま比にする（長さで固定していた部分も比にする）
+  return edit(ed.p, 'ratio', lens.map(round4));
+}
+
 const normRect = (p, q) => ({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(q.x - p.x), h: Math.abs(q.y - p.y) });
 // スライドの free: に 1 つ足し、それを選ぶ（テキストボックスなら、そのまま書けるようにする）
 async function addFree(item) {
@@ -1145,7 +1274,8 @@ function changeKind(box, kind, imagePath) {
 // 外側の枠に残す設定（余白は残さない。外側の枠はクリックで選べず、見えない余白になるため）
 const FRAME_KEYS = ['id', 'background', 'border'];
 const MOVE_TO_CHILD = ['padding', 'background_inset'];
-function splitBox(box, dir, n, cols = 1) {
+function splitBox(box, dir, n, cols = 1, ratio = null) {
+  const R = ratio ? { ratio } : {};
   // cols > 1：分けた各段を、さらに左右に cols 個に分ける（マス目で「行 × 列」を選んだとき）
   const grid = (kids, rest) => (cols > 1 ? kids.map((k, i) => ({ split: 'cols', children: [k, ...Array.from({ length: cols - 1 }, () => rest(i))] })) : kids);
   const { file, path, mode } = box.src;
@@ -1157,7 +1287,7 @@ function splitBox(box, dir, n, cols = 1) {
     const children = grid(Array.from({ length: n }, leaf), leaf);
     // 枠の余白は、分けた外側に残す（分けた枠は、余白の内側に並ぶ）
     const pad = plain((box.node || {}).padding);
-    replaceNode(doc, path, { split: dir, ...(pad != null ? { padding: pad } : {}), children });
+    replaceNode(doc, path, { split: dir, ...R, ...(pad != null ? { padding: pad } : {}), children });
     return fileChanged(file);
   }
   let pn = plain(box.node || {});
@@ -1170,11 +1300,12 @@ function splitBox(box, dir, n, cols = 1) {
   if (mode === 'direct') {
     const cur = getJS(doc, path);
     const keep = cur && typeof cur === 'object' ? Object.fromEntries(Object.entries(cur).filter(([k]) => FRAME_KEYS.includes(k))) : {};
-    replaceNode(doc, path, { ...keep, split: dir, children });
+    replaceNode(doc, path, { ...keep, split: dir, ...R, children });
   } else {
     for (const k of CONTENT_KEYS) setProp(doc, path, k, null);
     if (pad.padding != null) setProp(doc, path, 'padding', 0);
     setProp(doc, path, 'split', dir);
+    if (ratio) setProp(doc, path, 'ratio', ratio);
     setProp(doc, path, 'children', children);
   }
   return fileChanged(file);
@@ -2154,22 +2285,23 @@ function renderMulti(el) {
   const ent = lca.kind === 'split' ? splitEntries(lca, new Set(S.sel), { expandAll: true }) || splitEntries(lca, new Set(S.sel)) : null;
   if (ent && ent.i1 - ent.i0 + 1 >= 2) {
     const { entries, i0, i1 } = ent;
-    const ratio = entries.map((e) => (typeof e.ratio === 'number' ? Math.round(e.ratio * 10000) / 10000 : e.ratio));
+    // 長さで固定した部分（"3cm" など）があれば、いまの長さを比にして、全部を比で表す
+    const fixed = entries.some((e) => typeof e.ratio !== 'number');
+    const ratio = entries.map((e) => (fixed ? round2(e.len) : round4(e.ratio)));
     const parts = [];
     for (let i = i0; i <= i1; i++) {
       if (i > i0) parts.push(h('span', 'ratio-sep', ':'));
       const t = textEl(String(ratio[i]), '1', (x) => {
-        const pv = parseLen(x);
-        if (pv === undefined) return;
+        const pv = parseFloat(x);
+        if (!(pv > 0)) return status('比は 0 より大きい数で書いてください', true);
         ratio[i] = pv;
-        keepOneFlexible(ratio, i);
         setRatioEntries(lca, entries, ratio);
       });
       t.className = 'ratio-in';
       parts.push(t);
     }
     const fs = fieldset(lca.node.split === 'rows' ? '上下の比率' : '左右の比率');
-    fs.append(h2(...parts), h('div', 'note', `${lca.node.split === 'rows' ? '上から' : '左から'}順に並ぶ。「3cm」のように単位を付けると、その長さに固定される`));
+    fs.append(h2(...parts));
     el.append(fs);
   }
 
@@ -2419,7 +2551,22 @@ function copySelection() {
       children: kids.slice(i0, i1 + 1).map((k) => writtenNode(k)),
     };
   }
-  S.clip = { node: stripIds(node), w: r.w, h: r.h, count: (S.sel || []).length };
+  // クリップボードにも中の文字を入れておく。空のボックスに書いている途中の ⌘V（文字の貼り付けになる）で、
+  // クリップボードの文字がこれと同じなら、ボックスごと貼り付ける
+  const texts = [];
+  const walk = (n) => {
+    if (typeof n === 'string') return texts.push(n);
+    if (!n || typeof n !== 'object') return;
+    if (typeof n.text === 'string' && n.text.trim()) texts.push(n.text);
+    (n.children || []).forEach(walk);
+    (n.items || []).forEach(walk);
+  };
+  walk(node);
+  const plain = texts.map((t) => t.replace(/<[^>]*>/g, '')).join('\n') || '（slide-creator のボックス）';
+  S.clip = { node: stripIds(node), w: r.w, h: r.h, count: (S.sel || []).length, plain };
+  navigator.clipboard?.writeText(plain).catch(() => {
+    if (S.clip?.plain === plain) S.clip.plain = null; // クリップボードに書けなかった。⌘V では比べずにボックスを貼る
+  });
   status(`コピーしました（${fmt(r.w)} × ${fmt(r.h)} ${S.layout.unit}）`);
 }
 
@@ -2429,7 +2576,7 @@ function pasteSelection() {
   const r = selectionRect();
   const same = (a, b) => Math.abs(a - b) <= Math.max(a, b) * 0.005;
   const unit = S.layout.unit;
-  if (!same(r.w, S.clip.w) || !same(r.h, S.clip.h)) {
+  if (u.kind !== 'node' && (!same(r.w, S.clip.w) || !same(r.h, S.clip.h))) {
     return status(`大きさが違うので貼り付けられません（コピーしたもの ${fmt(S.clip.w)} × ${fmt(S.clip.h)} ${unit}、選択中 ${fmt(r.w)} × ${fmt(r.h)} ${unit}）`, true);
   }
   const node = structuredClone(S.clip.node);
@@ -2801,7 +2948,11 @@ function splitFields(box, node) {
   fs.append(
     row('向き', selectEl([['rows', '上下に並べる'], ['cols', '左右に並べる']], node.split, (v) => edit(box, 'split', v))),
     row('分ける数', numEl(n, '', (v) => setChildCount(box, 'children', +v))),
-    row('長さの比', textEl(fmtList(node.ratio), Array(n).fill(1).join(', '), (v) => edit(box, 'ratio', parseList(v))), '部分ごとの長さの比を「,」で区切って書く（例：1, 2）。「3cm」のように単位を付けた部分は、その長さに固定される'),
+    row('長さの比', textEl(fmtRatio(box, node), Array(n).fill(1).join(', '), (v) => {
+      const r = parseRatio(v, n);
+      if (r === null) return status(`比は 0 より大きい数を ${n} 個、「,」で区切って書いてください`, true);
+      return edit(box, 'ratio', r);
+    }), '部分ごとの長さの比を「,」で区切って書く（例：1, 2）'),
     row('部分の間隔', textEl(node.gap ?? '', '0', (v) => edit(box, 'gap', parseLen(v)))),
   );
   return fs;
@@ -3571,6 +3722,13 @@ function textCtl(opts, onCommit) {
   const pasteRich = (e) => {
     e.preventDefault();
     const plainIn = e.clipboardData.getData('text/plain');
+    // コピーしたボックスを、空のボックスに貼る（クリックで書く欄が開いているので、⌘V がここに来る）
+    if (S.clip && S.inline && (S.clip.plain == null || plainIn === S.clip.plain) && !ed.textContent.replace(/[\u200b\s]/g, '')) {
+      const path = S.inline.path;
+      select(null); // 書く欄を閉じてから貼る
+      setSel([path]);
+      return pasteSelection();
+    }
     let clip = null;
     try {
       clip = JSON.parse(e.clipboardData.getData(CLIP_TYPE) || 'null');
@@ -5093,6 +5251,21 @@ function parseLen(s) {
   if (s === '') return undefined;
   return /^-?[\d.]+$/.test(s) ? +s : s;
 }
+// 分割の比の欄。長さで固定した部分（"3cm" など）があれば、いまの長さを比にして見せる
+function fmtRatio(box, node) {
+  const r = node.ratio;
+  if (!Array.isArray(r) || r.every((x) => typeof x === 'number')) return fmtList(r);
+  const kids = curSlide().boxes.filter((b) => b.parent === box.path);
+  if (kids.length !== r.length) return fmtList(r);
+  return kids.map((b) => round2(node.split === 'rows' ? b.rect.h : b.rect.w)).join(', ');
+}
+// 比は数だけを受け付ける（単位を付けても長さには固定しない）。空なら外す（同じ比）。書けていなければ null
+function parseRatio(s, n) {
+  if (!s.trim()) return undefined;
+  const parts = s.split(/[,\s]+/).filter(Boolean).map((x) => parseFloat(x));
+  if (parts.length !== n || parts.some((x) => !(x > 0))) return null;
+  return parts;
+}
 function parseList(s) {
   if (s === '') return undefined;
   const parts = s.split(/[,\s]+/).filter(Boolean).map(parseLen);
@@ -5358,6 +5531,9 @@ function onKey(e) {
     return;
   }
   if (S.layer === 'bg' && mod && (e.code === 'KeyC' || e.code === 'KeyV')) return;
+  // 設定欄などの文字を選んでいるときの ⌘C は、ふつうの文字のコピーにする（ボックスのコピーにしない）
+  const tsel = e.target.ownerDocument === document ? window.getSelection() : null;
+  if (mod && e.code === 'KeyC' && tsel && !tsel.isCollapsed && String(tsel).trim()) return;
   if (mod && e.code === 'KeyC' && (S.sel || []).length) {
     e.preventDefault();
     copySelection();
@@ -5456,6 +5632,7 @@ $('#btn-dup').onclick = () => duplicateRow();
 $('#btn-delete').onclick = () => removeSelection();
 $('#btn-add-text').onclick = () => setTool('text');
 $('#btn-add-arrow').onclick = () => setTool('arrow');
+$('#btn-split-line').onclick = () => setTool('line');
 // 虫眼鏡：選んだボックスを左上に寄せ、いまの縦横比のまま、縦か横がプレビューいっぱいになるまで拡大する（つまみもそこまで動く）
 $('#btn-zoom-fit').onclick = () => {
   const r = S.dragSel?.rect || selectionRect();
