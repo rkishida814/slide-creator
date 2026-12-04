@@ -3845,6 +3845,11 @@ function textCtl(opts, onCommit) {
   const pasteRich = (e) => {
     e.preventDefault();
     const plainIn = e.clipboardData.getData('text/plain');
+    // 描き直しを待っているあいだの貼り付けは、打った文字と同じく、順に覚えておいて描き直したあとに入れる
+    if (S.fitPending) {
+      if (plainIn) S.typeQueue.push(['text', plainIn]);
+      return;
+    }
     // コピーしたボックスを、空のボックスに貼る（クリックで書く欄が開いているので、⌘V がここに来る）
     if (S.clip && S.inline && (S.clip.plain == null || plainIn === S.clip.plain) && !ed.textContent.replace(/[\u200b\s]/g, '')) {
       const path = S.inline.path;
@@ -3970,8 +3975,13 @@ function textCtl(opts, onCommit) {
       // ボックスを合わせて描き直すあいだに打った文字は、書く欄に入れずに覚えておき、描き直したあとに入れる
       ed.addEventListener('beforeinput', (e) => {
         if (!S.fitPending || composing || e.isComposing) return;
-        if (e.inputType === 'insertText' && e.data) S.typeQueue.push(['text', e.data]);
-        else if (e.inputType === 'insertParagraph') S.typeQueue.push(['para']);
+        // 消す操作も、打った順に覚える（Alfred などのスニペットは、キーワードを Backspace で消してから貼り付ける）
+        const t = e.inputType;
+        if (t === 'insertText' && e.data) S.typeQueue.push(['text', e.data]);
+        else if (t === 'insertParagraph') S.typeQueue.push(['para']);
+        else if (t === 'deleteContentBackward') S.typeQueue.push(['del']);
+        else if (t === 'deleteContentForward') S.typeQueue.push(['fdel']);
+        else if (t === 'insertFromPaste') return; // 貼り付けは pasteRich で覚える
         else return;
         e.preventDefault();
       });
@@ -4226,7 +4236,8 @@ function releaseFit() {
   const ed = S.inline?.ed;
   if (!ed || !q.length) return;
   const D = ed.ownerDocument;
-  for (const [k, v] of q) D.execCommand(k === 'para' ? 'insertParagraph' : 'insertText', false, v);
+  const CMD = { para: 'insertParagraph', del: 'delete', fdel: 'forwardDelete', text: 'insertText' };
+  for (const [k, v] of q) D.execCommand(CMD[k], false, v);
 }
 
 // 書くのを終える。書いた文字を書き込み、プレビューを描き直して、文字の高さにボックスを合わせる
