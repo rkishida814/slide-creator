@@ -2587,7 +2587,14 @@ function pasteSelection() {
     const cur = getJS(doc, box.src.path);
     // 貼り付け先の id は残す（CLI やテンプレートの fill が使う名前のため）
     if (cur && typeof cur === 'object' && cur.id) node.id = cur.id;
-    replaceNode(doc, box.src.path, node);
+    // 貼り付け先のほうが大きければ、コピーしたときの大きさで左上に置き、残り（右・下）は空のボックスにする
+    let put = node;
+    const id = put.id;
+    delete put.id;
+    if (S.clip.w < r.w && !same(r.w, S.clip.w)) put = { split: 'cols', ratio: [round4(S.clip.w), round4(r.w - S.clip.w)], children: [put, {}] };
+    if (S.clip.h < r.h && !same(r.h, S.clip.h)) put = { split: 'rows', ratio: [round4(S.clip.h), round4(r.h - S.clip.h)], children: [put, {}] };
+    if (id) put = { id, ...put };
+    replaceNode(doc, box.src.path, put);
     setSel([]);
     return fileChanged(box.src.file).then(() => status('貼り付けました'));
   }
