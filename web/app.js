@@ -564,6 +564,22 @@ function setupFrame() {
   }
   if (S.support && S.layer === 'main') startInline(rs && rs.path === S.support.path ? { pos: rs.pos, focus: rs.focus } : { focus: false });
   if (S.fitPending) releaseFit();
+  // 文字がボックスからはみ出していれば（ほかの操作で縮んだときなど）、下を押し下げて伸ばす。
+  // 同じボックスを同じ高さで 2 度は試さない（伸ばせなかったときに繰り返さない）
+  if (S.layer === 'main' && !(S.pendingFit && S.pendingFit.length)) {
+    S.autoFitTried ||= new Set();
+    const over = (S.overflow || []).filter((o) => !/横に/.test(o.msg)).map((o) => o.path);
+    const todo = [];
+    for (const p of [...new Set(over)]) {
+      const b = findBox(p);
+      const need = b ? textNeed(b, doc) : null;
+      const key = `${p}:${need}`;
+      if (!b || b.kind !== 'text' || !need || S.autoFitTried.has(key)) continue;
+      S.autoFitTried.add(key);
+      todo.push(p);
+    }
+    if (todo.length) S.pendingFit = todo;
+  }
   // 文字の高さに合わせ直すボックスを、1 つずつ処理する（書き換えると描き直され、ここに戻って次を処理する）
   while (S.pendingFit && S.pendingFit.length) {
     const p = S.pendingFit.shift();
@@ -663,11 +679,12 @@ function growDown(box, d, dry = false) {
     const lens = kids.map((k) => k.rect.h);
     lens[i] += grow;
     let left = grow;
+    // 下のボックスの中（貼り付けなどで入れ子になった上下の分割の中）の空きも使う
     for (let j = i + 1; j < kids.length && left > 1e-6; j++) {
-      if (kids[j].kind !== 'empty') continue;
-      const t = Math.min(Math.max(0, lens[j] - MIN), left);
-      lens[j] -= t;
-      left -= t;
+      const r = takeSpace(kids[j], left, MIN);
+      lens[j] -= r.taken;
+      left -= r.taken;
+      levels.push(...r.edits);
     }
     levels.push({ p, kids, i, lens, direct: c.child.path === box.path });
     if (left <= 1e-6) break;
@@ -690,6 +707,28 @@ function growDown(box, d, dry = false) {
     files.add(p.src.file);
   }
   return Promise.all([...files].map((f) => fileChanged(f)));
+}
+
+// ボックス b の中の空きのボックスを、上から順に、合わせて amount まで縮める。
+// 縮めた量と、書き換える上下の分割（{ p, kids, lens }）を返す。左右の分割の中は使わない
+function takeSpace(b, amount, MIN) {
+  const none = { taken: 0, edits: [] };
+  if (amount <= 1e-6 || !b) return none;
+  if (b.kind === 'empty') return { taken: Math.min(Math.max(0, b.rect.h - MIN), amount), edits: [] };
+  if (b.kind !== 'split' || !b.src || b.node?.split !== 'rows') return none;
+  const kids = curSlide().boxes.filter((x) => x.parent === b.path);
+  if (kids.length !== (b.node.children || []).length) return none;
+  const lens = kids.map((k) => k.rect.h);
+  let left = amount;
+  const edits = [];
+  for (let j = 0; j < kids.length && left > 1e-6; j++) {
+    const r = takeSpace(kids[j], left, MIN);
+    lens[j] -= r.taken;
+    left -= r.taken;
+    edits.push(...r.edits);
+  }
+  if (amount - left > 1e-6) edits.push({ p: b, kids, lens });
+  return { taken: amount - left, edits };
 }
 
 // テキストのボックスが文字を収めるのに要る高さ（余白を含む）。測れなければ null
