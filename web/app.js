@@ -676,7 +676,8 @@ function growDown(box, d, dry = false) {
   let grow = d;
   for (let b = box; ; ) {
     const c = sizeCtrl(b, 'rows');
-    if (!c || !c.p.src) return null;
+    // 外側まで探しても空きが足りなければ、使える空きの分だけ伸ばす
+    if (!c || !c.p.src) return b !== box && grow < d - 0.01 ? growDown(box, d - grow, dry) : null;
     const { p, kids, i } = c;
     const lens = kids.map((k) => k.rect.h);
     lens[i] += grow;
@@ -694,21 +695,69 @@ function growDown(box, d, dry = false) {
     b = p;
   }
   if (dry) return { h: box.rect.h + d };
+  return writeRowLevels(levels);
+}
+
+// 上下の分割の、部分ごとの新しい高さ（lens）を書き込む。中身のある部分は長さで書き（外側の大きさが変わっても高さを保つ）、
+// 空きの部分は比で書く（残りを受け持つ）。空きが無ければ、いちばん下の部分を残りの全部にする
+function writeRowLevels(levels) {
+  const u = S.layout.unit;
   S.mergeHist = true;
   const files = new Set();
-  for (const { p, kids, i, lens, direct } of levels) {
-    const r0 = Array.isArray(p.node?.ratio) && p.node.ratio.length === kids.length ? p.node.ratio : null;
-    // 長さで書いてあった部分は長さのまま、比で書いてあった部分は比のまま、新しい長さにする
-    const ratio = kids.map((_, j) => ((r0 && typeof r0[j] === 'string') || (direct && j === i) ? `${round2(lens[j])}${u}` : round4(lens[j])));
-    if (ratio.every((x) => typeof x === 'string')) {
-      // 全部が長さだと合計が合わないことがあるので、いちばん下の空きを残りの全部にする
-      const j = kids.map((k, jj) => [k, jj]).reverse().find(([k]) => k.kind === 'empty')?.[1] ?? kids.length - 1;
-      ratio[j] = 1;
-    }
+  for (const { p, kids, lens } of levels) {
+    const ratio = kids.map((k, j) => (k.kind === 'empty' ? round4(lens[j]) : `${round2(lens[j])}${u}`));
+    if (ratio.every((x) => typeof x === 'string')) ratio[ratio.length - 1] = 1;
     setProp(S.files[p.src.file].doc, p.src.path, 'ratio', ratio);
     files.add(p.src.file);
   }
   return Promise.all([...files].map((f) => fileChanged(f)));
+}
+
+// ボックス b の中で、いちばん上の空きのボックスに amount を足す（上下の分割の中も探す）。足せなければ null
+function giveSpace(b, amount) {
+  if (!b) return null;
+  if (b.kind === 'empty') return { edits: [] };
+  if (b.kind !== 'split' || !b.src || b.node?.split !== 'rows') return null;
+  const kids = curSlide().boxes.filter((x) => x.parent === b.path);
+  if (kids.length !== (b.node.children || []).length) return null;
+  for (let j = 0; j < kids.length; j++) {
+    const r = giveSpace(kids[j], amount);
+    if (!r) continue;
+    const lens = kids.map((k) => k.rect.h);
+    lens[j] += amount;
+    return { edits: [...r.edits, { p: b, kids, lens }] };
+  }
+  return null;
+}
+
+// 文字より高くなっている段を、文字（と余白）の高さまで縮め、余った分を下の空きのボックスに渡す（下のボックスは上にずれる）。
+// 段の中が、段の高さいっぱいのテキストのボックス（上揃え）だけのときに限る。縮められなければ null
+function shrinkToText(box, dry = false) {
+  const c = sizeCtrl(box, 'rows');
+  if (!c || !c.p.src) return null;
+  const row = c.child;
+  const leaves = curSlide().boxes.filter((b) => isLeaf(b) && within(b, row));
+  let need = 0;
+  for (const l of leaves) {
+    if (l.kind === 'empty') continue;
+    if (l.kind !== 'text' || Math.abs(l.rect.h - row.rect.h) > 0.01) return null;
+    if ((l.style?.valign || 'top') !== 'top' || l.node?.split_below === false) return null;
+    const n = textNeed(l);
+    if (!n) return null;
+    need = Math.max(need, n);
+  }
+  const slack = row.rect.h - need;
+  if (!(need > 0) || slack <= 0.02) return null;
+  for (let j = c.i + 1; j < c.kids.length; j++) {
+    const r = giveSpace(c.kids[j], slack);
+    if (!r) continue;
+    if (dry) return { h: need };
+    const lens = c.kids.map((k) => k.rect.h);
+    lens[c.i] -= slack;
+    lens[j] += slack;
+    return writeRowLevels([...r.edits.map((e) => (e.p.path === c.kids[j].path ? { ...e, lens: e.lens } : e)), { p: c.p, kids: c.kids, lens }]);
+  }
+  return null;
 }
 
 // ボックス b の中の空きのボックスを、上から順に、合わせて amount まで縮める。
@@ -774,6 +823,11 @@ function fitBoxHeight(box, need, minRest, dry = false) {
   }
   // 文字が入りきらないときは、下のボックスを押し下げて伸ばす（下の空きのボックスを詰める）
   if (need > box.rect.h + 0.01) return growDown(box, need - box.rect.h, dry) || undefined;
+  // 余りがあれば、まず段ごと縮めて、余りを下の空きのボックスに渡す
+  if (box.rect.h - need > 0.02) {
+    const sh = shrinkToText(box, dry);
+    if (sh) return sh;
+  }
   // 余りが 0.5 cm に満たないときは分けない
   if (box.rect.h - need < minRest) return;
   if (dry) return { h: need };
@@ -2708,7 +2762,7 @@ function pasteSelection() {
     const id = put.id;
     delete put.id;
     if (S.clip.w < r.w && !same(r.w, S.clip.w)) put = { split: 'cols', ratio: [round4(S.clip.w), round4(r.w - S.clip.w)], children: [put, {}] };
-    if (S.clip.h < r.h && !same(r.h, S.clip.h)) put = { split: 'rows', ratio: [round4(S.clip.h), round4(r.h - S.clip.h)], children: [put, {}] };
+    if (S.clip.h < r.h && !same(r.h, S.clip.h)) put = { split: 'rows', ratio: [`${round2(S.clip.h)}${unit}`, 1], children: [put, {}] };
     if (id) put = { id, ...put };
     replaceNode(doc, box.src.path, put);
     setSel([]);
@@ -5806,6 +5860,6 @@ window.addEventListener('beforeunload', (e) => {
   if (anyDirty()) e.preventDefault();
 });
 initReopen();
-window.slideCreator = { state: S, buildPPTX, finishPPTX, parse, rebuild, setSel, removeSelection, mergeSelection, curSlide }; // 開発者ツールからの確認用
+window.slideCreator = { state: S, openSource, UrlSource, buildPPTX, finishPPTX, parse, rebuild, setSel, removeSelection, mergeSelection, curSlide }; // 開発者ツールからの確認用
 // 開発用：URL に ?demo を付けると examples/demo を開く（画面にボタンは出さない）
 if (new URLSearchParams(location.search).has('demo')) openSource(new UrlSource('../examples/demo/', 'demo'));
