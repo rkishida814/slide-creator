@@ -508,6 +508,23 @@ function setupFrame() {
     hover(null);
     if (S.tool === 'line' && !drag) showGhost(null);
   });
+  // Finder などから画像のファイルをドラッグしてきたら、離した先のボックスに画像を置く
+  doc.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    const t = imageDropTarget(e);
+    e.dataTransfer.dropEffect = t ? 'copy' : 'none';
+    showDrop(t);
+  });
+  doc.addEventListener('dragleave', (e) => {
+    if (!e.relatedTarget) showDrop(null);
+  });
+  doc.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    showDrop(null);
+    dropImage(imageDropTarget(e), [...e.dataTransfer.files]);
+  });
   doc.addEventListener('click', (e) => {
     if (dragged) {
       dragged = false;
@@ -3425,6 +3442,11 @@ async function pickImageFile() {
     input.click();
   });
   if (!file) return null;
+  return importImageFile(file);
+}
+
+// 画像のファイルを layout.yaml と同じフォルダに写し、そのパスを返す（Finder から選んだもの・ドラッグしてきたもの）
+async function importImageFile(file) {
   const name = file.name.replace(/[\\/:*?"<>|]/g, '_');
   const m = name.match(/^(.*?)(\.[^.]+)?$/);
   let path = name;
@@ -3449,6 +3471,39 @@ async function pickImageFile() {
   S.pickMsg = `画像 ${path} をフォルダに入れました`;
   return path;
 }
+
+// ドラッグしているものにファイルが入っているか
+function hasFiles(e) {
+  return [...(e.dataTransfer?.types || [])].includes('Files');
+}
+
+// ドラッグしてきた画像を置ける、マウスの下のボックス（空・文字・画像のボックス。文字のボックスでは文字の裏に置く）
+function imageDropTarget(e) {
+  if (S.layer !== 'main') return null;
+  const b = leafAt(e);
+  return b && b.src && ['empty', 'text', 'image'].includes(b.kind) ? b : null;
+}
+
+async function dropImage(box, files) {
+  if (!box) return status(S.layer === 'main' ? '画像は、空・文字・画像のボックスの上で離してください' : '画像のドラッグは、ふつうの編集の画面でだけ使えます', true);
+  const file = files.find((f) => f.type.startsWith('image/') || HEIC_RE.test(f.name));
+  if (!file) return status('画像のファイルではありません（png・jpeg・gif・svg・webp・heic を置けます）', true);
+  if (!S.source?.writable) return status('画像は、フォルダを開いているときだけ足せます', true);
+  const path = await importImageFile(file);
+  if (!path) return;
+  const pairs = [['image', path]];
+  if ((box.node || {}).crop != null) pairs.push(['crop', undefined]);
+  try {
+    await editMany(box, pairs);
+  } catch (e) {
+    return status(`画像を置けません: ${e.message}`, true);
+  }
+  status(S.pickMsg || `画像 ${path} を置きました`);
+}
+
+// プレビューの外に落としたファイルを、ブラウザがそのまま開いて編集中の画面から離れないようにする
+window.addEventListener('dragover', (e) => hasFiles(e) && e.preventDefault());
+window.addEventListener('drop', (e) => hasFiles(e) && e.preventDefault());
 
 // HEIC の写真を JPEG に変える。変換のライブラリ（heic-to。中の libheif が新しく、最近の iPhone の写真も読める）は、初めて使うときに読み込む
 let heicLib = null;
