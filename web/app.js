@@ -32,6 +32,22 @@ function dblFromLast(e) {
   return true;
 }
 document.addEventListener('mousedown', dblFromLast, true);
+// マウスの位置が、書く欄の文字の上（文字の行の範囲）にあるか
+function onGlyph(ed, e) {
+  if (!ed.textContent.trim()) return false;
+  // 段落の div の枠（横いっぱい）を拾わないよう、文字のノードごとに、文字が占める範囲だけを見る
+  const D = ed.ownerDocument;
+  const walker = D.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+  const r = D.createRange();
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!n.nodeValue.trim()) continue;
+    r.selectNodeContents(n);
+    for (const q of r.getClientRects()) {
+      if (q.width > 0 && e.clientX >= q.left - 2 && e.clientX <= q.right + 2 && e.clientY >= q.top - 2 && e.clientY <= q.bottom + 2) return true;
+    }
+  }
+  return false;
+}
 
 // HEIC（iPhone の写真）。layout.yaml には HEIC のまま書く。ブラウザでは表示できないので、プレビューと書き出しのときだけメモリの中で JPEG に変える（フォルダには何も書かない）
 const HEIC_RE = /\.(heic|heif)$/i;
@@ -394,6 +410,12 @@ function setupFrame() {
     // 動かす・入れ替えるボックスは、押したまま少し待つか動かし始めたら、つかんだことを色で示す
     if ((drag.free && !drag.free.end) || (drag.swap && !drag.row)) {
       drag.p0 ||= canvasPoint(e);
+      // グループ：子は親の左上を通る十字のレールの上だけを動く。親は子を連れて動く
+      if (drag.free && isFreeText(b)) {
+        const par = groupParentOf(b);
+        if (par) drag.rail = { x: par.rect.x, y: par.rect.y };
+        drag.kids = groupChildrenOf(b);
+      }
       const d0 = drag;
       d0.hold = setTimeout(() => drag === d0 && grabOn(d0), 200);
     }
@@ -404,6 +426,7 @@ function setupFrame() {
     if (d.grabbed) return;
     d.grabbed = true;
     showGrab(d.box);
+    if (d.rail) showGhost(railGuides(d.rail));
     doc.body.style.cursor = d.swap ? 'grabbing' : 'move';
   };
   doc.addEventListener('mousemove', (e) => {
@@ -444,8 +467,10 @@ function setupFrame() {
     // つかんだボックスは、文字・画像ごとマウスについて動かす
     if (drag.grabbed) {
       const p = canvasPoint(e);
-      shiftBox(drag.box, p.x - drag.p0.x, p.y - drag.p0.y);
-      showGrab({ rect: { ...drag.box.rect, x: drag.box.rect.x + p.x - drag.p0.x, y: drag.box.rect.y + p.y - drag.p0.y } });
+      const { dx, dy } = railDelta(drag, p.x - drag.p0.x, p.y - drag.p0.y);
+      for (const b of [drag.box, ...(drag.kids || [])]) shiftBox(b, dx, dy);
+      showGrab({ rect: { ...drag.box.rect, x: drag.box.rect.x + dx, y: drag.box.rect.y + dy } });
+      if (drag.rail) showGhost(railGuides(drag.rail));
     }
     if (drag.draw || drag.free) {
       const p = canvasPoint(e);
@@ -482,7 +507,7 @@ function setupFrame() {
       const t = pickAt(e);
       return t && t.path !== d.box.path && canSwap(d.box, t);
     })()));
-    if (d.grabbed && !keepShift) shiftBox(d.box, 0, 0);
+    if (d.grabbed && !keepShift) for (const b of [d.box, ...(d.kids || [])]) shiftBox(b, 0, 0);
     if (d.edge) {
       dragged = true;
       if (!d.moving) return;
@@ -514,7 +539,9 @@ function setupFrame() {
     dragged = true;
     if (d.free) {
       const p = canvasPoint(e);
-      return Promise.resolve(moveFree(d.box, p.x - d.p0.x, p.y - d.p0.y, d.free.end)).then(() => select(d.box.path));
+      if (d.box.kind === 'arrow') return Promise.resolve(moveFree(d.box, p.x - d.p0.x, p.y - d.p0.y, d.free.end)).then(() => select(d.box.path));
+      const { dx, dy } = railDelta(d, p.x - d.p0.x, p.y - d.p0.y);
+      return Promise.resolve(moveFreeGroup(d.box, dx, dy)).then(() => select(d.box.path));
     }
     if (d.swap && d.row) {
       const t = leafAt(e);
@@ -563,12 +590,13 @@ function setupFrame() {
     }
     // ダブルクリック：画像のあるボックスなら、画像を見ながらトリミングする画面を開く。
     // 1 回目のクリックで描き直される（書いていた文字を書き込むなど）と、ブラウザの dblclick は届かないので、
-    // 直前のクリックの時刻と位置を覚えておき、それと比べて決める。書いている文字の中に文字があるときは、ふつうの語の選択にする
+    // 直前のクリックの時刻と位置を覚えておき、それと比べて決める。書いている文字の上なら、ふつうの語の選択にする
+    // （文字のあるボックスでも、文字の無いところ＝画像の上なら、トリミングの画面を開く）
     if (S.layer === 'main') {
       const inEd0 = S.inline && S.inline.ed.contains(e.target);
       const c = S.lastClick;
       S.lastClick = { t: Date.now(), x: e.screenX, y: e.screenY, path: inEd0 ? S.inline.path : pickAt(e)?.path || null };
-      if (c && c.path && Date.now() - c.t < 500 && Math.hypot(e.screenX - c.x, e.screenY - c.y) < 6 && !(inEd0 && S.inline.ed.textContent.trim())) {
+      if (c && c.path && Date.now() - c.t < 500 && Math.hypot(e.screenX - c.x, e.screenY - c.y) < 6 && !(inEd0 && onGlyph(S.inline.ed, e))) {
         const cb = findBox(c.path);
         if (cb && (cb.node || {}).image != null) {
           S.lastClick = null;
@@ -1165,7 +1193,7 @@ function applyView() {
   $('#btn-split').disabled = !(one && one.src && isLeaf(one) && !one.free);
   $('#btn-zoom-fit').disabled = !(S.sel || []).length;
   $('#layer').value = S.layer;
-  $('#btn-dup').disabled = !dupPlan();
+  syncDupBtn(one);
   $('#btn-merge').disabled = !((S.sel || []).length > 1 && selectionUnit());
   syncSupport();
   $('#btn-delete').disabled = !((S.sel || []).length > 1 ? selectionUnit() : one && canRemove(one));
@@ -1427,6 +1455,89 @@ function moveFree(box, dx, dy, end) {
     return edit(box, 'arrow', v.map(round2));
   }
   return editMany(box, [['x', round2(box.rect.x + dx)], ['y', round2(box.rect.y + dy)]]);
+}
+// ---- グループ：自由な位置のテキストボックス（親）から、十字のレールの上に子のテキストボックスを足す。
+// 子は group: 親の id を持ち、親の左上を通る横の線か縦の線の上にだけ動かせる。親を動かすと、子も一緒に動く
+const isFreeText = (b) => !!(b && b.free && b.src && b.kind !== 'arrow');
+function groupParentOf(box) {
+  const g = box?.node?.group;
+  if (!g) return null;
+  return curSlide().boxes.find((b) => isFreeText(b) && b.id === g && b.path !== box.path) || null;
+}
+function groupChildrenOf(box) {
+  if (!box?.id) return [];
+  return curSlide().boxes.filter((b) => isFreeText(b) && b.node?.group === box.id && b.path !== box.path);
+}
+// 子を動かすときの、レールに沿った移動量（親の左上を通る縦の線と横の線のうち、近いほうに乗せる）
+function railDelta(d, dx, dy) {
+  if (!d.rail) return { dx, dy };
+  const r = d.box.rect;
+  let nx = r.x + dx;
+  let ny = r.y + dy;
+  if (Math.abs(nx - d.rail.x) <= Math.abs(ny - d.rail.y)) nx = d.rail.x;
+  else ny = d.rail.y;
+  return { dx: nx - r.x, dy: ny - r.y };
+}
+// レールのガイド（親の左上を通る十字の線）
+function railGuides(rail) {
+  const W = S.layout.width;
+  const H = S.layout.height;
+  return { guides: [{ x1: 0, y1: rail.y, x2: W, y2: rail.y, dash: true }, { x1: rail.x, y1: 0, x2: rail.x, y2: H, dash: true }] };
+}
+// 親の下・右・上・左の順に、レールの上の空いた場所を探して、親の文字と書式を写した子を置く
+async function addGroupChild(box) {
+  const { file, path } = box.src;
+  const doc = S.files[file].doc;
+  const slide = curSlide();
+  let id = box.id;
+  if (!id) {
+    const used = new Set(slide.boxes.map((b) => b.id).filter(Boolean));
+    let k = 1;
+    while (used.has(`g${k}`)) k++;
+    id = `g${k}`;
+  }
+  const P = box.rect;
+  const W = S.layout.width;
+  const H = S.layout.height;
+  const others = slide.boxes.filter((b) => isFreeText(b) && b.path !== box.path).map((b) => b.rect);
+  const hit = (a, b) => a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6 && a.y < b.y + b.h - 1e-6 && b.y < a.y + a.h - 1e-6;
+  let at = null;
+  for (const [ux, uy] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    for (let k = 1; !at; k++) {
+      const r = { x: P.x + ux * k * P.w, y: P.y + uy * k * P.h, w: P.w, h: P.h };
+      if (r.x < -1e-6 || r.y < -1e-6 || r.x + r.w > W + 1e-6 || r.y + r.h > H + 1e-6) break;
+      if (!others.some((o) => hit(o, r))) at = r;
+    }
+    if (at) break;
+  }
+  if (!at) return status('親のボックスの上下左右に、子を置ける空きがありません', true);
+  const child = plain(getJS(doc, path)) || {};
+  delete child.id;
+  Object.assign(child, { x: round2(at.x), y: round2(at.y), group: id });
+  if (!box.id) setProp(doc, path, 'id', id);
+  const list = doc.getIn(path.slice(0, -1), true);
+  const node = doc.createNode(child);
+  node.flow = true;
+  list.items.push(node);
+  const k = list.items.length - 1;
+  await fileChanged(file);
+  select(`${S.slideId}/free${k}`);
+  status('グループに子のテキストボックスを足しました（親の左上から上下左右の線の上だけを動きます）');
+}
+function leaveGroup(box) {
+  return edit(box, 'group', undefined).then(() => status('グループから外しました（ふつうのテキストボックスになりました）'));
+}
+// 自由な位置の要素を動かす。親なら、グループの子も同じだけ動かす（まとめて 1 回で書き込む）
+function moveFreeGroup(box, dx, dy) {
+  const kids = groupChildrenOf(box);
+  if (!kids.length) return moveFree(box, dx, dy);
+  const { file } = box.src;
+  for (const b of [box, ...kids]) {
+    if (b.src.file !== file) continue;
+    setProp(S.files[file].doc, b.src.path, 'x', round2(b.rect.x + dx));
+    setProp(S.files[file].doc, b.src.path, 'y', round2(b.rect.y + dy));
+  }
+  return fileChanged(file);
 }
 function removeFree(box) {
   const { file, path } = box.src;
@@ -6007,7 +6118,32 @@ $('#btn-pptx').onclick = exportPPTX;
 $('#btn-pdf').onclick = exportPDF;
 $('#btn-split').onclick = openSplitGrid;
 $('#btn-merge').onclick = () => mergeSelection();
-$('#btn-dup').onclick = () => duplicateRow();
+// 「複製して追加」ボタン：自由な位置のテキストボックスを 1 つ選んでいるときは、グループ追加（子なら、グループ離脱）にする
+function dupMode(one) {
+  if (!isFreeText(one) || (S.sel || []).length !== 1 || S.layer !== 'main') return null;
+  return one.node?.group ? 'leave' : 'group';
+}
+function syncDupBtn(one) {
+  const b = $('#btn-dup');
+  if (!b.dataset.label) {
+    b.dataset.label = b.textContent;
+    b.dataset.tip = b.title;
+  }
+  const m = dupMode(one);
+  b.textContent = { group: 'グループ追加', leave: 'グループ離脱' }[m] || b.dataset.label;
+  b.title = {
+    group: '下・右・上・左の順に、空いている場所に、このテキストボックスの文字を写した子のテキストボックスを足す（子は、このボックスの左上から上下左右の線の上だけを動く）',
+    leave: 'このテキストボックスをグループから外し、ふつうのテキストボックスにする',
+  }[m] || b.dataset.tip;
+  b.disabled = !(m || dupPlan());
+}
+$('#btn-dup').onclick = () => {
+  const one = S.selected ? findBox(S.selected) : null;
+  const m = dupMode(one);
+  if (m === 'group') return addGroupChild(one);
+  if (m === 'leave') return leaveGroup(one);
+  return duplicateRow();
+};
 $('#btn-delete').onclick = () => removeSelection();
 $('#btn-add-text').onclick = () => setTool('text');
 $('#btn-add-arrow').onclick = () => setTool('arrow');
