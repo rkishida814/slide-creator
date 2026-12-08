@@ -407,7 +407,7 @@ function setupFrame() {
       drag.free = { end: b.kind === 'arrow' && S.selected === b.path ? arrowEndAt(b, drag.p0) : null };
     }
     // 複数選んだ行（横いっぱい）の中から ⌘ドラッグを始めたら、行ごと入れ替える
-    if (S.layer !== 'block' && drag.swap && (S.sel || []).length > 1 && S.sel.includes(b.path)) drag.row = rowSwapPlan();
+    if (S.layer !== 'block' && drag.swap && !b.free && (S.sel || []).length > 1 && S.sel.includes(b.path)) drag.row = rowSwapPlan();
     // 動かす・入れ替えるボックスは、押したまま少し待つか動かし始めたら、つかんだことを色で示す
     if ((drag.free && !drag.free.end) || (drag.swap && !drag.row)) {
       drag.p0 ||= canvasPoint(e);
@@ -416,6 +416,7 @@ function setupFrame() {
         const par = groupParentOf(b);
         if (par) drag.rail = { x: par.rect.x, y: par.rect.y };
         drag.kids = groupChildrenOf(b);
+        drag.even = evenPlanOf(b);
       }
       const d0 = drag;
       d0.hold = setTimeout(() => drag === d0 && grabOn(d0), 200);
@@ -468,6 +469,20 @@ function setupFrame() {
     // つかんだボックスは、文字・画像ごとマウスについて動かす
     if (drag.grabbed) {
       const p = canvasPoint(e);
+      if (drag.even) {
+        // 等間隔モード：親は動かさず、間隔をそろえたまま並び全体を広げる・縮める
+        const ev = drag.even;
+        const pos = ev.axis === 'rows' ? 'y' : 'x';
+        const d = ev.axis === 'rows' ? p.y - drag.p0.y : p.x - drag.p0.x;
+        const g = evenGapFor(ev.members, ev.root, ev.axis, drag.box, drag.box.rect[pos] + d);
+        const at = evenPositions(ev.members, ev.root, ev.axis, g);
+        ev.at = at;
+        ev.members.forEach((b, i) => shiftBox(b, pos === 'x' ? at[i] - b.rect.x : 0, pos === 'y' ? at[i] - b.rect.y : 0));
+        const k = ev.members.findIndex((b) => b.path === drag.box.path);
+        showGrab({ rect: { ...drag.box.rect, [pos]: at[k] } });
+        showGhost(railGuides(drag.rail));
+        return;
+      }
       const { dx, dy } = railDelta(drag, p.x - drag.p0.x, p.y - drag.p0.y);
       for (const b of [drag.box, ...(drag.kids || [])]) shiftBox(b, dx, dy);
       showGrab({ rect: { ...drag.box.rect, x: drag.box.rect.x + dx, y: drag.box.rect.y + dy } });
@@ -508,7 +523,7 @@ function setupFrame() {
       const t = pickAt(e);
       return t && t.path !== d.box.path && canSwap(d.box, t);
     })()));
-    if (d.grabbed && !keepShift) for (const b of [d.box, ...(d.kids || [])]) shiftBox(b, 0, 0);
+    if (d.grabbed && !keepShift) for (const b of [d.box, ...(d.kids || []), ...(d.even?.members || [])]) shiftBox(b, 0, 0);
     if (d.edge) {
       dragged = true;
       if (!d.moving) return;
@@ -541,6 +556,7 @@ function setupFrame() {
     if (d.free) {
       const p = canvasPoint(e);
       if (d.box.kind === 'arrow') return Promise.resolve(moveFree(d.box, p.x - d.p0.x, p.y - d.p0.y, d.free.end)).then(() => select(d.box.path));
+      if (d.even?.at) return Promise.resolve(writeEven(d.even.members, d.even.axis, d.even.at)).then(() => select(d.box.path));
       const { dx, dy } = railDelta(d, p.x - d.p0.x, p.y - d.p0.y);
       return Promise.resolve(moveFreeGroup(d.box, dx, dy)).then(() => select(d.box.path));
     }
@@ -630,6 +646,8 @@ function setupFrame() {
       const owner = r ? bgOwnerOf(bgHostOf(r)) : null;
       if (owner && owner.path !== S.bgEdit && hasOwnBg(owner)) return switchBgHost(owner, canvasPoint(e));
     }
+    // ⌘クリック：グループのテキストボックスを、いくつも選ぶ（上下か左右の、どちらかの並びだけ）
+    if ((e.metaKey || e.ctrlKey) && S.layer === 'main' && b && isFreeText(b)) return groupMultiSelect(b);
     select(b ? b.path : null);
     // ボックスを選んだだけでは、カーソルを出さない（ダブルクリックか、文字を打ったときに出す）。
     // 打った文字がプレビューに届くよう、プレビューにキーの入力を向ける
@@ -1499,6 +1517,124 @@ function railGuides(rail) {
   const H = S.layout.height;
   return { guides: [{ x1: 0, y1: rail.y, x2: W, y2: rail.y, dash: true }, { x1: rail.x, y1: 0, x2: rail.x, y2: H, dash: true }] };
 }
+// グループの親（親ならそれ自身）。グループに入っていなければ null
+function groupRootOf(box) {
+  if (!isFreeText(box)) return null;
+  if (box.node?.group) return groupParentOf(box);
+  return groupChildrenOf(box).length ? box : null;
+}
+// 子が親のどちらのレールに乗っているか：'rows'（縦の線＝上下に並ぶ）・'cols'（横の線＝左右に並ぶ）。親は null
+const RAIL_EPS = 0.005;
+function railAxis(root, b) {
+  if (b.path === root.path) return null;
+  if (Math.abs(b.rect.x - root.rect.x) < RAIL_EPS) return 'rows';
+  if (Math.abs(b.rect.y - root.rect.y) < RAIL_EPS) return 'cols';
+  return null;
+}
+// ⌘クリックで選べる組か。よければ { root, axis }、だめならエラーの文
+function groupSelCheck(boxes) {
+  if (boxes.some((b) => !isFreeText(b))) return 'グループのテキストボックスだけを、⌘クリックでいっしょに選べます';
+  const roots = new Set(boxes.map((b) => groupRootOf(b)?.path || null));
+  if (roots.has(null)) return 'グループに入っていないテキストボックスは、⌘クリックでいっしょに選べません';
+  if (roots.size > 1) return '別のグループのテキストボックスは、いっしょに選べません';
+  const root = groupRootOf(boxes[0]);
+  const axes = new Set(boxes.map((b) => railAxis(root, b)).filter(Boolean));
+  if (axes.size > 1) return '上下に並んだボックスと左右に並んだボックスは、いっしょに選べません';
+  return { root, axis: [...axes][0] || null };
+}
+function groupMultiSelect(b) {
+  const cur = (S.sel || []).map(findBox).filter(Boolean);
+  if (cur.some((x) => x.path === b.path)) {
+    const rest = cur.filter((x) => x.path !== b.path);
+    setSel(rest.map((x) => x.path));
+  } else {
+    const next = cur.length ? [...cur, b] : [b];
+    const ok = groupSelCheck(next);
+    if (typeof ok === 'string') return status(ok, true);
+    setSel(next.map((x) => x.path));
+  }
+  applyView();
+  renderProps();
+}
+// 等間隔モードの向き（親の group_even に書く。'rows' と 'cols' の両方を持てる）
+function evenAxes(root) {
+  const v = root?.node?.group_even;
+  return Array.isArray(v) ? v : v ? [v] : [];
+}
+// 親と、その向きのレールに乗った子を、並びの順に
+function evenMembers(root, axis) {
+  const pos = axis === 'rows' ? 'y' : 'x';
+  return [root, ...groupChildrenOf(root).filter((b) => railAxis(root, b) === axis)].sort((a, b) => a.rect[pos] - b.rect[pos]);
+}
+// 間隔 g（ボックスの縁と縁のあいだ）で並べたときの、各ボックスの位置。親は動かさない
+function evenPositions(members, root, axis, g) {
+  const pos = axis === 'rows' ? 'y' : 'x';
+  const size = axis === 'rows' ? 'h' : 'w';
+  const ri = members.findIndex((b) => b.path === root.path);
+  const at = members.map((b) => b.rect[pos]);
+  for (let i = ri + 1; i < members.length; i++) at[i] = at[i - 1] + members[i - 1].rect[size] + g;
+  for (let i = ri - 1; i >= 0; i--) at[i] = at[i + 1] - g - members[i].rect[size];
+  return at;
+}
+// 子 b を、並びの向きに target（位置）へ動かしたときの間隔（親は動かさず、間隔をそろえたまま広げる・縮める）
+function evenGapFor(members, root, axis, b, target) {
+  const pos = axis === 'rows' ? 'y' : 'x';
+  const size = axis === 'rows' ? 'h' : 'w';
+  const ri = members.findIndex((x) => x.path === root.path);
+  const k = members.findIndex((x) => x.path === b.path);
+  if (k < 0 || k === ri) return null;
+  let g;
+  if (k > ri) {
+    let sum = 0;
+    for (let j = ri; j < k; j++) sum += members[j].rect[size];
+    g = (target - root.rect[pos] - sum) / (k - ri);
+  } else {
+    let sum = 0;
+    for (let j = k; j < ri; j++) sum += members[j].rect[size];
+    g = (root.rect[pos] - sum - target) / (ri - k);
+  }
+  return Math.max(0, g);
+}
+// 並びを書き込む（1 回の書き込みにまとめる）
+function writeEven(members, axis, at) {
+  const pos = axis === 'rows' ? 'y' : 'x';
+  const files = new Set();
+  members.forEach((b, i) => {
+    if (Math.abs(b.rect[pos] - at[i]) < 1e-6) return;
+    setProp(S.files[b.src.file].doc, b.src.path, pos, round2(at[i]));
+    files.add(b.src.file);
+  });
+  return Promise.all([...files].map((f) => fileChanged(f)));
+}
+// 等間隔モードを入れる（いまの間隔の平均にそろえる）・外す
+async function toggleEven(root, axis) {
+  const axes = evenAxes(root);
+  if (axes.includes(axis)) {
+    const rest = axes.filter((a) => a !== axis);
+    await edit(root, 'group_even', rest.length ? rest : undefined);
+    return status('等間隔モードを外しました');
+  }
+  const members = evenMembers(root, axis);
+  const pos = axis === 'rows' ? 'y' : 'x';
+  const size = axis === 'rows' ? 'h' : 'w';
+  const gaps = members.slice(1).map((b, i) => b.rect[pos] - (members[i].rect[pos] + members[i].rect[size]));
+  const g = gaps.length ? Math.max(0, gaps.reduce((a, c) => a + c, 0) / gaps.length) : 0;
+  const at = evenPositions(members, root, axis, g);
+  members.forEach((b, i) => {
+    if (b.path !== root.path && Math.abs(b.rect[pos] - at[i]) >= 1e-6) setProp(S.files[b.src.file].doc, b.src.path, pos, round2(at[i]));
+  });
+  setProp(S.files[root.src.file].doc, root.src.path, 'group_even', [...axes, axis]);
+  await fileChanged(root.src.file);
+  status(`等間隔モードにしました（間隔 ${fmt(g)} ${S.layout.unit}）。子をドラッグすると、親は動かさずに、間隔をそろえたまま広げたり縮めたりします`);
+}
+// 子 b が等間隔モードの並びに入っていれば、その並び { root, axis, members }
+function evenPlanOf(b) {
+  const root = groupRootOf(b);
+  if (!root || root.path === b.path) return null;
+  const axis = railAxis(root, b);
+  if (!axis || !evenAxes(root).includes(axis)) return null;
+  return { root, axis, members: evenMembers(root, axis) };
+}
 // 親の下・右・上・左の順に、レールの上の空いた場所を探して、親の文字と書式を写した子を置く
 async function addGroupChild(box) {
   const { file, path } = box.src;
@@ -1557,6 +1693,15 @@ function moveFreeGroup(box, dx, dy) {
 // 矢印キーで動かす。グループの子は、十字のレールの上だけ。親は子を連れて動く
 function nudgeFree(box, dx, dy) {
   if (box.kind === 'arrow') return moveFree(box, dx, dy);
+  // 等間隔モードの並びの子：並びの向きの矢印で、間隔をそろえたまま広げる・縮める
+  const ev = evenPlanOf(box);
+  if (ev) {
+    const d = ev.axis === 'rows' ? dy : dx;
+    if (!d) return;
+    const pos = ev.axis === 'rows' ? 'y' : 'x';
+    const g = evenGapFor(ev.members, ev.root, ev.axis, box, box.rect[pos] + d);
+    return writeEven(ev.members, ev.axis, evenPositions(ev.members, ev.root, ev.axis, g));
+  }
   const par = groupParentOf(box);
   const m = railDelta({ box, rail: par ? { x: par.rect.x, y: par.rect.y } : null }, dx, dy);
   if (Math.abs(m.dx) < 1e-9 && Math.abs(m.dy) < 1e-9) return;
@@ -6218,8 +6363,18 @@ $('#btn-split').onclick = openSplitGrid;
 $('#btn-merge').onclick = () => mergeSelection();
 // 「複製して追加」ボタン：自由な位置のテキストボックスを 1 つ選んでいるときは、グループ追加（子なら、グループ離脱）にする
 function dupMode(one) {
-  if (!isFreeText(one) || (S.sel || []).length !== 1 || S.layer !== 'main') return null;
+  if (S.layer !== 'main') return null;
+  // グループのテキストボックスを、同じ並びでいくつも選んでいるときは、等間隔モードの切り替え
+  if ((S.sel || []).length > 1) {
+    const ok = groupSelCheck(S.sel.map(findBox).filter(Boolean));
+    return typeof ok === 'object' && ok.axis ? 'even' : null;
+  }
+  if (!isFreeText(one) || (S.sel || []).length !== 1) return null;
   return one.node?.group ? 'leave' : 'group';
+}
+function evenSel() {
+  const ok = groupSelCheck((S.sel || []).map(findBox).filter(Boolean));
+  return typeof ok === 'object' && ok.axis ? ok : null;
 }
 function syncDupBtn(one) {
   const b = $('#btn-dup');
@@ -6228,8 +6383,12 @@ function syncDupBtn(one) {
     b.dataset.tip = b.title;
   }
   const m = dupMode(one);
-  b.textContent = { group: 'グループ追加', leave: 'グループ離脱' }[m] || b.dataset.label;
+  const ev = m === 'even' ? evenSel() : null;
+  const evOn = !!(ev && evenAxes(ev.root).includes(ev.axis));
+  b.classList.toggle('on', evOn);
+  b.textContent = { group: 'グループ追加', leave: 'グループ離脱', even: evOn ? '等間隔モード：オン' : '等間隔モード' }[m] || b.dataset.label;
   b.title = {
+    even: evOn ? '押すと等間隔モードを外す' : '押すと、選んだ並びのボックスを、いまの間隔の平均にそろえる（親は動かさない）。そのあとは、子をドラッグすると、間隔をそろえたまま広げたり縮めたりする',
     group: '下・右・上・左の順に、空いている場所に、このテキストボックスの文字を写した子のテキストボックスを足す（子は、このボックスの左上から上下左右の線の上だけを動く）',
     leave: 'このテキストボックスをグループから外し、ふつうのテキストボックスにする',
   }[m] || b.dataset.tip;
@@ -6240,6 +6399,10 @@ $('#btn-dup').onclick = () => {
   const m = dupMode(one);
   if (m === 'group') return addGroupChild(one);
   if (m === 'leave') return leaveGroup(one);
+  if (m === 'even') {
+    const ev = evenSel();
+    return ev && toggleEven(ev.root, ev.axis);
+  }
   return duplicateRow();
 };
 $('#btn-delete').onclick = () => removeSelection();
