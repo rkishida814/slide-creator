@@ -9,6 +9,7 @@ import { FolderSource, UrlSource, MemorySource, download } from './source.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { openCrop } from './crop.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
+import { VERSION } from './version.js';
 
 const $ = (s) => document.querySelector(s);
 const IMAGE_RE = /\.(png|jpe?g|gif|svg|webp)$/i;
@@ -5986,7 +5987,28 @@ window.addEventListener('resize', () => applyView());
 window.addEventListener('beforeunload', (e) => {
   if (anyDirty()) e.preventDefault();
 });
+// 左上に、いま動いているバージョンを出す。公開されている最新（version.js をキャッシュを使わずに読み直したもの）と違えば、
+// 古いと知らせ、押すと読み込み直す
+function showVersion() {
+  const el = $('#version');
+  if (!el) return;
+  el.textContent = VERSION;
+  el.title = 'いま動いているバージョン';
+  fetch(new URL('version.js', import.meta.url), { cache: 'no-store' })
+    .then((r) => (r.ok ? r.text() : ''))
+    .then((t) => {
+      const latest = t.match(/VERSION = '([^']*)'/)?.[1];
+      if (!latest || latest === VERSION) return;
+      el.textContent = `${VERSION} ← 最新は ${latest}`;
+      el.title = '押すと読み込み直して最新にする（保存していない変更があれば、先に保存してください）';
+      el.classList.add('old');
+      el.onclick = () => location.reload();
+    })
+    .catch(() => {});
+}
+
 initReopen();
+showVersion();
 window.slideCreator = { state: S, openSource, UrlSource, buildPPTX, finishPPTX, parse, rebuild, setSel, removeSelection, mergeSelection, curSlide }; // 開発者ツールからの確認用
 // 開発用：URL に ?demo を付けると examples/demo を開く（画面にボタンは出さない）
 if (new URLSearchParams(location.search).has('demo')) openSource(new UrlSource('../examples/demo/', 'demo'));

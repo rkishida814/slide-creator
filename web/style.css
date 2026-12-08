@@ -28,7 +28,9 @@ header {
   display: flex; align-items: center; gap: 8px; padding: 8px 12px;
   background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap;
 }
-.brand { margin-right: 8px; }
+.brand { margin-right: 2px; }
+#version { color: var(--muted); font-size: 12px; margin-right: 8px; white-space: nowrap; }
+#version.old { color: var(--err); cursor: pointer; text-decoration: underline; }
 .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 .chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
 #project-name { margin-left: auto; color: var(--muted); }
