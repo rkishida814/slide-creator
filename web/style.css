@@ -298,6 +298,8 @@ legend { padding: 0 4px 0 0; }
 .support { position: fixed; z-index: 50; width: 420px; max-width: calc(100vw - 16px); background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.18); padding: 0 8px 8px; font-size: 14px; }
 .support-head { display: flex; align-items: center; gap: 6px; padding: 4px 0; cursor: move; color: var(--muted); font-size: 12px; user-select: none; touch-action: none; }
 .support-head .grip { letter-spacing: -2px; }
+.support-close { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
+.support-close:hover { background: #eef0f3; color: inherit; }
 .support .rich-bar { margin-bottom: 4px; }
 .support-more summary { cursor: pointer; color: var(--muted); font-size: 12px; margin: 4px 0; }
 .support-more .row, .support-fonts .row { grid-template-columns: var(--label-w, 7em) minmax(0, 1fr); }

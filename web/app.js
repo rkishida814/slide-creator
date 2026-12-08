@@ -241,10 +241,11 @@ body.bgedit .txt, body.bgedit .img:not(.bg) { opacity: .25; }
 body { background: transparent !important; overflow: auto; margin: 0; }
 .zoom-space { position: absolute; left: 0; top: 0; pointer-events: none; }
 section.slide { position: absolute; left: 0; top: 0; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
-.sel, .drop, .hov { position: absolute; pointer-events: none; display: none; }
+.sel, .drop, .hov, .grab { position: absolute; pointer-events: none; display: none; }
 .hov { z-index: 9; }
 .sel { z-index: 10; }
 .drop { z-index: 11; }
+.grab { z-index: 12; }
 `;
 
 function renderPreview() {
@@ -334,7 +335,7 @@ function setupFrame() {
   doc.body.classList.toggle('bgedit', S.layer === 'bg');
   if (S.tool) doc.body.style.cursor = 'crosshair';
   S.ppu = sec.getBoundingClientRect().width / S.layout.width; // キャンバスの単位あたりの px
-  for (const cls of ['hov', 'sel', 'drop']) {
+  for (const cls of ['hov', 'sel', 'drop', 'grab']) {
     const d = doc.createElement('div');
     d.className = cls;
     sec.append(d);
@@ -390,7 +391,21 @@ function setupFrame() {
     }
     // 複数選んだ行（横いっぱい）の中から ⌘ドラッグを始めたら、行ごと入れ替える
     if (S.layer !== 'block' && drag.swap && (S.sel || []).length > 1 && S.sel.includes(b.path)) drag.row = rowSwapPlan();
+    // 動かす・入れ替えるボックスは、押したまま少し待つか動かし始めたら、つかんだことを色で示す
+    if ((drag.free && !drag.free.end) || (drag.swap && !drag.row)) {
+      drag.p0 ||= canvasPoint(e);
+      const d0 = drag;
+      d0.hold = setTimeout(() => drag === d0 && grabOn(d0), 200);
+    }
   });
+  // つかんだ印：ボックスをオレンジの線で囲み、カーソルを変える
+  const grabOn = (d) => {
+    clearTimeout(d.hold);
+    if (d.grabbed) return;
+    d.grabbed = true;
+    showGrab(d.box);
+    doc.body.style.cursor = d.swap ? 'grabbing' : 'move';
+  };
   doc.addEventListener('mousemove', (e) => {
     if (!drag) {
       // 線で分割：マウスの下のボックスに、分ける位置の赤いガイド（横と縦）を出す
@@ -423,15 +438,22 @@ function setupFrame() {
       drag.moving = true;
       hover(null);
       if (drag.swap) doc.body.style.cursor = 'grabbing';
+      if (drag.hold) grabOn(drag);
     }
     if (!drag.moving) return;
+    // つかんだボックスは、文字・画像ごとマウスについて動かす
+    if (drag.grabbed) {
+      const p = canvasPoint(e);
+      shiftBox(drag.box, p.x - drag.p0.x, p.y - drag.p0.y);
+      showGrab({ rect: { ...drag.box.rect, x: drag.box.rect.x + p.x - drag.p0.x, y: drag.box.rect.y + p.y - drag.p0.y } });
+    }
     if (drag.draw || drag.free) {
       const p = canvasPoint(e);
       if (drag.draw === 'text') return showGhost({ rect: normRect(drag.p0, p) });
       if (drag.draw === 'arrow') return showGhost({ x1: drag.p0.x, y1: drag.p0.y, x2: p.x, y2: p.y });
       const dx = p.x - drag.p0.x;
       const dy = p.y - drag.p0.y;
-      if (drag.box.kind !== 'arrow') return showGhost({ rect: { ...drag.box.rect, x: drag.box.rect.x + dx, y: drag.box.rect.y + dy } });
+      if (drag.box.kind !== 'arrow') return;
       const a = arrowEl(drag.box);
       const end = drag.free.end;
       return showGhost({ x1: a.x1 + (end !== 1 ? dx : 0), y1: a.y1 + (end !== 1 ? dy : 0), x2: a.x2 + (end !== 0 ? dx : 0), y2: a.y2 + (end !== 0 ? dy : 0), w: a.wu });
@@ -453,6 +475,14 @@ function setupFrame() {
     doc.body.style.cursor = '';
     showDrop(null);
     showGhost(null);
+    clearTimeout(d.hold);
+    showGrab(null);
+    // 動かした先に書き込むとき（自由な位置の要素を動かした・入れ替えた）は、描き直すまで動かした位置に見せておく
+    const keepShift = d.moving && (d.free || (d.swap && !d.row && (() => {
+      const t = pickAt(e);
+      return t && t.path !== d.box.path && canSwap(d.box, t);
+    })()));
+    if (d.grabbed && !keepShift) shiftBox(d.box, 0, 0);
     if (d.edge) {
       dragged = true;
       if (!d.moving) return;
@@ -993,6 +1023,28 @@ function showDrop(box) {
   const s = S.view?.s || 1;
   el.style.outline = `${3 / s}px dashed #ea580c`;
   el.style.background = 'rgba(234, 88, 12, .12)';
+}
+
+// つかんだボックス（動かす・入れ替える）を示す。box が null なら消す
+function showGrab(box) {
+  const el = frameEl('grab');
+  if (!el) return;
+  placeIn(el, box ? box.rect : null);
+  const s = S.view?.s || 1;
+  el.style.outline = `${2.5 / s}px solid #ea580c`;
+  el.style.background = 'rgba(234, 88, 12, .08)';
+}
+
+// ボックスの中身（文字・画像・背景・枠線、内側のボックスのものも）を、描き直さずに dx, dy（キャンバスの単位）だけずらして見せる。0, 0 で戻す
+function shiftBox(box, dx, dy) {
+  const sec = $('#frame').contentDocument?.querySelector('section.slide');
+  if (!sec || !S.ppu) return;
+  // style.translate は transform とは別に効く（要素がもともと持つ transform を消さない）。S.ppu は拡大率 1 のときの単位あたりの px
+  const t = dx || dy ? `${dx * S.ppu}px ${dy * S.ppu}px` : '';
+  for (const el of sec.querySelectorAll('[data-path]')) {
+    const p = el.dataset.path;
+    if (p === box.path || p.startsWith(`${box.path}/`)) el.style.translate = t;
+  }
 }
 
 // 入れ替えられるのは、どちらも YAML にそのまま書かれたボックスで、外側と内側の関係にないもの
@@ -4538,7 +4590,7 @@ function caretRect(fr) {
 }
 
 function buildSupport(box) {
-  const wasOpen = !!(S.support?.open && S.support.path === box.path); // 開いたまま作り直すときは、開いたままにする
+  const wasOpen = !!S.supportOpen; // 開いていたら、作り直しても・別のボックスを選んでも開いたままにする
   closeSupport();
   const path = box.path;
   const cur = () => findBox(path);
@@ -4839,8 +4891,8 @@ function buildSupport(box) {
       return unfitTextBelow(b);
     })),
   );
-  // ふだんは鉛筆のアイコンだけを小さく出し、マウスを乗せると開く。離すと畳む
-  // （パネルの中の欄に書いている途中・色を選ぶ画面を開いている途中は畳まない。欄から出たときに畳む）
+  // ふだんは鉛筆のアイコンだけを小さく出し、マウスを乗せると開く。マウスが離れても開いたままにし、左上の × で畳む
+  // （開いているか畳んでいるかは、別のボックスを選んでも引き継ぐ）
   const pen = h('button', 'support-pen');
   pen.type = 'button';
   pen.title = '書式（マウスを乗せると開く）';
@@ -4851,46 +4903,35 @@ function buildSupport(box) {
   document.body.append(el);
   requestAnimationFrame(fitSupportLabels);
   S.support = { path, el, ctl, moved: false };
-  let hover = false;
-  let shut = null;
-  const busy = () => {
-    const a = document.activeElement;
-    return !!(a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.nodeName));
-  };
   const expand = () => {
-    clearTimeout(shut);
     if (!el.classList.contains('collapsed')) return;
     el.classList.remove('collapsed');
     S.support && (S.support.open = true);
+    S.supportOpen = true;
     fitSupportLabels();
     // 開いたパネルが画面からはみ出すときは、内側に寄せる
     const r = el.getBoundingClientRect();
     if (r.right > innerWidth - 4) el.style.left = `${Math.max(4, Math.round(innerWidth - 4 - r.width))}px`;
     if (r.bottom > innerHeight - 4) el.style.top = `${Math.max(4, Math.round(innerHeight - 4 - r.height))}px`;
   };
-  const collapse = () => {
-    clearTimeout(shut);
-    shut = setTimeout(() => {
-      if (hover || busy() || !el.isConnected) return;
-      el.querySelectorAll('.rich-menu').forEach((m) => (m.hidden = true));
-      el.classList.add('collapsed');
-      if (S.support) S.support.open = false;
-      positionSupport();
-    }, 300);
+  el.onmouseenter = expand;
+  const close = h('button', 'support-close', '×');
+  close.type = 'button';
+  close.title = '畳む（もう一度マウスを乗せると開く）';
+  close.onmousedown = (e) => e.preventDefault();
+  close.onpointerdown = (e) => e.stopPropagation(); // つまみのドラッグにしない
+  close.onclick = () => {
+    // パネルの中の欄に書いていたら、書いた値を入れてから畳む
+    const a = document.activeElement;
+    if (a && el.contains(a)) a.blur();
+    el.querySelectorAll('.rich-menu').forEach((m) => (m.hidden = true));
+    el.classList.add('collapsed');
+    if (S.support) S.support.open = false;
+    S.supportOpen = false;
+    positionSupport();
   };
-  el.onmouseenter = () => {
-    hover = true;
-    expand();
-  };
-  el.onmouseleave = () => {
-    hover = false;
-    collapse();
-  };
-  el.addEventListener('focusout', () => setTimeout(() => !hover && collapse(), 0));
-  if (wasOpen) {
-    hover = el.matches(':hover');
-    expand();
-  }
+  head.prepend(close);
+  if (wasOpen) expand();
 
   // ドラッグで動かす（つまみを持って動かす）
   head.onpointerdown = (e) => {
