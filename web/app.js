@@ -376,8 +376,9 @@ function setupFrame() {
     const ae = document.activeElement;
     if (ae && ae !== document.body && ae !== frame) ae.blur();
     if (e.button !== 0) return;
-    // 書いている文字の中を押したら、ふつうの文字の選択（ドラッグで範囲を選ぶ）にする
-    if (S.inline && S.inline.ed.contains(e.target)) {
+    // カーソルを出して書いているときに、その文字の中を押したら、ふつうの文字の選択（ドラッグで範囲を選ぶ）にする。
+    // 選んだだけ（カーソルを出していない）のときは、ボックスの操作（動かす・選ぶ）にする
+    if (S.inline && S.inline.ed.contains(e.target) && edFocused()) {
       downInEd = true;
       return;
     }
@@ -596,17 +597,23 @@ function setupFrame() {
       const inEd0 = S.inline && S.inline.ed.contains(e.target);
       const c = S.lastClick;
       S.lastClick = { t: Date.now(), x: e.screenX, y: e.screenY, path: inEd0 ? S.inline.path : pickAt(e)?.path || null };
-      if (c && c.path && Date.now() - c.t < 500 && Math.hypot(e.screenX - c.x, e.screenY - c.y) < 6 && !(inEd0 && onGlyph(S.inline.ed, e))) {
+      if (c && c.path && Date.now() - c.t < 500 && Math.hypot(e.screenX - c.x, e.screenY - c.y) < 6) {
         const cb = findBox(c.path);
-        if (cb && (cb.node || {}).image != null) {
+        if (cb && (cb.node || {}).image != null && !(inEd0 && onGlyph(S.inline.ed, e))) {
           S.lastClick = null;
           downInEd = false;
           return openImageCrop(cb);
         }
+        // 文字を書けるボックス：ダブルクリックで、押した位置にカーソルを出す（エクセルのセルと同じ）
+        if (cb && S.inline && S.inline.path === cb.path && !edFocused()) {
+          S.lastClick = null;
+          downInEd = false;
+          return placeCaret(S.inline.ed, { point: { x: e.clientX, y: e.clientY } });
+        }
       }
     }
     // 書いている文字の中（カーソルはそのまま）。文字の中で押してボックスの外まで選んで離したときも、ほかのボックスを選ばない
-    if (downInEd || (S.inline && S.inline.ed.contains(e.target))) {
+    if (downInEd || (S.inline && S.inline.ed.contains(e.target) && edFocused())) {
       downInEd = false;
       return;
     }
@@ -624,8 +631,12 @@ function setupFrame() {
       if (owner && owner.path !== S.bgEdit && hasOwnBg(owner)) return switchBgHost(owner, canvasPoint(e));
     }
     select(b ? b.path : null);
-    // ボックスを選んだら、そのまま書けるようにする（クリックした位置にカーソルを置く）
-    if (b && S.layer === 'main') startInline({ point: { x: e.clientX, y: e.clientY } });
+    // ボックスを選んだだけでは、カーソルを出さない（ダブルクリックか、文字を打ったときに出す）。
+    // 打った文字がプレビューに届くよう、プレビューにキーの入力を向ける
+    if (b && S.layer === 'main') {
+      startInline({ focus: false });
+      frame.focus({ preventScroll: true });
+    }
   });
   doc.addEventListener('keydown', onKey);
   applyView();
@@ -1443,7 +1454,11 @@ async function addFree(item) {
   await fileChanged('layout.yaml');
   const p = `${S.slideId}/free${k}`;
   select(p);
-  if (item.arrow == null) startInline({ focus: true });
+  // 置いたテキストボックスは、選んだ状態にする（すぐ動かせる）。文字を打てば、そのまま入る
+  if (item.arrow == null) {
+    startInline({ focus: false });
+    $('#frame').focus({ preventScroll: true });
+  }
 }
 // ドラッグで動かした自由な要素を書き込む。end：矢印の端だけを動かす（0 は始点、1 は終点）
 function moveFree(box, dx, dy, end) {
@@ -1538,6 +1553,14 @@ function moveFreeGroup(box, dx, dy) {
     setProp(S.files[file].doc, b.src.path, 'y', round2(b.rect.y + dy));
   }
   return fileChanged(file);
+}
+// 矢印キーで動かす。グループの子は、十字のレールの上だけ。親は子を連れて動く
+function nudgeFree(box, dx, dy) {
+  if (box.kind === 'arrow') return moveFree(box, dx, dy);
+  const par = groupParentOf(box);
+  const m = railDelta({ box, rail: par ? { x: par.rect.x, y: par.rect.y } : null }, dx, dy);
+  if (Math.abs(m.dx) < 1e-9 && Math.abs(m.dy) < 1e-9) return;
+  return moveFreeGroup(box, m.dx, m.dy);
 }
 function removeFree(box) {
   const { file, path } = box.src;
@@ -3815,8 +3838,17 @@ function textCtl(opts, onCommit) {
     if (!hasSel() && (cmd === 'bold' || cmd === 'italic') && opts.onBoxToggle) return opts.onBoxToggle(cmd);
     if (!ed) return;
     restoreSel();
+    const wasRange = hasSel();
     D.execCommand('styleWithCSS', false, false);
     D.execCommand(cmd);
+    // 選んだ範囲を上付き・下付きにしたら、カーソルをその後ろ（外）に置く。続けて打つ文字は、ふつうの文字にする
+    if ((cmd === 'superscript' || cmd === 'subscript') && wasRange) {
+      const s = D.getSelection();
+      if (s.rangeCount) {
+        s.collapseToEnd();
+        escapeScript(ed);
+      }
+    }
     commit();
   };
   // ▾ のメニュー。開くと、テキストの欄の選択を覚えておく
@@ -4582,6 +4614,8 @@ function placeCaret(ed, how) {
     r.collapse(false);
   }
   if (how.focus === false && !how.point) {
+    // 選んだだけの状態：書く欄からカーソルを外す
+    if (D.activeElement === ed) ed.blur();
     if (r) {
       D.getSelection().removeAllRanges();
       D.getSelection().addRange(r);
@@ -4594,8 +4628,42 @@ function placeCaret(ed, how) {
   if (r) {
     D.getSelection().removeAllRanges();
     D.getSelection().addRange(r);
+    // 押した位置・末尾にカーソルを出したときは、上付き・下付きの末尾にいても、その外から書き始める
+    if (!how.pos) escapeScript(ed);
   }
   positionSupport(); // カーソルの位置に合わせてパネルを置く（ボックスが大きいとき）
+}
+// カーソルを出して書いているか（選んだだけの状態でないか）
+function edFocused() {
+  const ed = S.inline?.ed;
+  return !!(ed && ed.ownerDocument.activeElement === ed);
+}
+// 選んだだけの状態から、末尾にカーソルを出す
+function caretAtEnd() {
+  if (S.inline) placeCaret(S.inline.ed, { focus: true });
+}
+// カーソルが上付き・下付きの末尾にあれば、その外（すぐ後ろ）に出す。続けて打った文字が上付き・下付きにならないように。
+// Chrome は要素の後ろの位置を中の末尾に寄せてしまうので、後ろに幅の無い空白（書き出すときに消す）を置き、その後ろに出す
+function escapeScript(ed) {
+  const D = ed.ownerDocument;
+  const sel = D.getSelection();
+  if (!sel.rangeCount || !sel.isCollapsed) return;
+  const r = sel.getRangeAt(0);
+  const at = r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer;
+  let sc = at?.closest?.('sup, sub');
+  if (!sc || !ed.contains(sc)) return;
+  const rest = D.createRange();
+  rest.setStart(r.startContainer, r.startOffset);
+  rest.setEnd(sc, sc.childNodes.length);
+  if (rest.toString().replace(/\u200b/g, '')) return; // 後ろにまだ上付き・下付きの文字がある（途中にいる）
+  for (let up = sc.parentElement?.closest('sup, sub'); up && ed.contains(up); up = up.parentElement?.closest('sup, sub')) sc = up;
+  const z = D.createTextNode('\u200b');
+  sc.after(z);
+  const c = D.createRange();
+  c.setStart(z, 1);
+  c.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(c);
 }
 
 // ボックスを合わせ終えた（描き直した）。待たせていた文字を、書いている欄に入れる
@@ -6039,6 +6107,34 @@ function onKey(e) {
     e.preventDefault();
     pasteSelection();
     return;
+  }
+  // 選んだだけの状態（カーソルを出していない）での操作
+  const one1 = S.layer === 'main' && (S.sel || []).length === 1 && S.selected ? findBox(S.selected) : null;
+  if (one1 && !mod && !e.altKey) {
+    // 矢印キー：自由な位置の要素を少しずつ動かす（Shift を押しながらだと大きく）
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (dir && one1.free && one1.src) {
+      e.preventDefault();
+      const step = toUnit(e.shiftKey ? '1cm' : '0.1cm', S.layout.unit);
+      return nudgeFree(one1, dir[0] * step, dir[1] * step);
+    }
+    // 文字を打つと、カーソルを出して、今の文字の続き（末尾）に入れる（上書きはしない）。Enter・F2 は、末尾にカーソルを出すだけ
+    // （ボタンなどにキーの入力が向いているときは打たない。プレビューか画面の地の部分に向いているときだけ）
+    const onBody = e.target === e.target.ownerDocument?.body || e.target === e.target.ownerDocument?.documentElement || e.target === $('#frame');
+    if (S.inline && S.inline.path === one1.path && !e.isComposing && onBody) {
+      if (e.key === 'Enter' || e.key === 'F2') {
+        e.preventDefault();
+        return caretAtEnd();
+      }
+      if (e.key.length === 1) {
+        e.preventDefault();
+        caretAtEnd();
+        S.inline?.ed.ownerDocument.execCommand('insertText', false, e.key);
+        return;
+      }
+      // 日本語入力：カーソルを出し、変換はその欄で続ける
+      if (e.key === 'Process') return caretAtEnd();
+    }
   }
   if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && (S.sel || []).length && S.layer !== 'bg') {
     e.preventDefault();
