@@ -615,6 +615,14 @@ function fitTextBelow(path, doc, dry = false) {
   const box = findBox(path);
   if (!box || !box.src || !(box.kind === 'text' || (dry && box.kind === 'empty'))) return;
   const node = box.node || {};
+  // 自由な位置のテキストボックスは、幅と高さを文字に合わせ、4 辺の余白を設定の値にする（下に空きのボックスは作らない）
+  if (box.free) {
+    if (dry || !String(node.text ?? '').trim()) return;
+    const f = freeFitSize(box, doc);
+    if (!f) return;
+    editMany(box, [['w', f.w], ['h', f.h]]);
+    return true;
+  }
   if (node.split_below === false || (!dry && !String(node.text ?? '').trim())) return;
   const v = box.style?.valign || 'top';
   if (v !== 'top') return; // 中央・下に揃えた文字は、下に余白を作らない
@@ -624,13 +632,32 @@ function fitTextBelow(path, doc, dry = false) {
   const textH = el.firstElementChild.getBoundingClientRect().height / (S.ppu * S.view.s);
   const pad = parseBox(node.padding ?? defaultPadding('text'), u);
   const need = Math.ceil((textH + pad.t + pad.b) * 100) / 100;
-  // 自由な位置のテキストボックスは、文字が入りきらないときだけ高さを伸ばす（下に空きのボックスは作らない）
-  if (box.free) {
-    if (dry || need <= box.rect.h + 1e-6) return;
-    edit(box, 'h', need);
-    return true;
-  }
   return fitBoxHeight(box, need, toUnit('0.5cm', u), dry);
+}
+
+// 自由な位置のテキストボックスを文字に合わせた大きさ { w, h }（余白を含む）。いまの大きさと同じなら null。
+// 幅は、文字を折り返さずに並べた幅（改行したところでは折り返す）。スライドの右端を越えるときは右端までにして、そこで折り返す
+function freeFitSize(box, doc) {
+  const el = [...doc.querySelectorAll('.txt')].find((x) => x.dataset.path === box.path);
+  const src = el?.firstElementChild;
+  if (!src || !S.view || !S.ppu) return null;
+  const u = S.layout.unit;
+  const px = S.ppu * S.view.s; // 単位あたりの px
+  const pad = parseBox((box.node || {}).padding ?? defaultPadding('text'), u);
+  // 書いている欄を写した見えない要素で測る（書いている欄そのものは動かさない）
+  const m = src.cloneNode(true);
+  m.removeAttribute('contenteditable');
+  Object.assign(m.style, { position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none', maxWidth: 'none', width: 'max-content' });
+  el.append(m);
+  const maxInner = Math.max(0.01, S.layout.width - box.rect.x - pad.l - pad.r);
+  const innerW = Math.min(m.getBoundingClientRect().width / px + 1 / px, maxInner); // 1 px の余裕（丸めで折り返さないように）
+  m.style.width = `${innerW * px}px`;
+  const innerH = m.getBoundingClientRect().height / px;
+  m.remove();
+  const w = Math.ceil((innerW + pad.l + pad.r) * 100) / 100;
+  const h = Math.ceil((innerH + pad.t + pad.b) * 100) / 100;
+  if (Math.abs(w - box.rect.w) < 0.01 && Math.abs(h - box.rect.h) < 0.01) return null;
+  return { w, h };
 }
 
 // 画像のボックスの高さを、表示している画像の高さ（余白を含む）まで縮め、下に余った部分を別のボックス（空き）にする
