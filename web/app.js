@@ -1069,8 +1069,9 @@ function hover(box) {
   const show = box && !(S.sel || []).includes(box.path) && !(S.layer === 'block' && blockLeafPaths(box).every((p) => S.sel.includes(p)));
   placeIn(el, show ? box.rect : null);
   const s = S.view?.s || 1;
-  el.style.outline = `${1.5 / s}px solid rgba(37, 99, 235, .7)`;
-  el.style.background = 'rgba(37, 99, 235, .14)';
+  // 乗せたときの印は、選んだときより弱くする（線を細く薄く、塗りはごく薄く）
+  el.style.outline = `${1 / s}px solid rgba(37, 99, 235, .4)`;
+  el.style.background = 'rgba(37, 99, 235, .04)';
 }
 
 function showDrop(box) {
@@ -1216,8 +1217,9 @@ function applyView() {
 
   const selEl = sec.querySelector('.sel');
   placeIn(selEl, selRect);
-  selEl.style.outline = `${2.5 / s}px solid #2563eb`;
-  selEl.style.background = 'rgba(37, 99, 235, .08)';
+  // 選んだ印：中身が見えるよう、線は少し透かし、塗りはごく薄くする
+  selEl.style.outline = `${2 / s}px solid rgba(37, 99, 235, .5)`;
+  selEl.style.background = 'rgba(37, 99, 235, .035)';
   const one = S.selected ? findBox(S.selected) : null;
   $('#btn-split').disabled = !(one && one.src && isLeaf(one) && !one.free);
   $('#btn-zoom-fit').disabled = !(S.sel || []).length;
