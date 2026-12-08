@@ -1,3 +1,3 @@
 // 画面の左上に出すバージョン。web/ か src/ を変えてコミットするたびに書き換える
 // （番号は、そのコミットを含めたコミットの数＝ git rev-list --count HEAD。日時はコミットした時刻）
-export const VERSION = 'v129（2026-12-08 14:30）';
+export const VERSION = 'v130（2026-12-08 14:34）';

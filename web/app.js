@@ -602,9 +602,28 @@ function setupFrame() {
     if (todo.length) S.pendingFit = todo;
   }
   // 文字の高さに合わせ直すボックスを、1 つずつ処理する（書き換えると描き直され、ここに戻って次を処理する）
+  let fitting = false;
   while (S.pendingFit && S.pendingFit.length) {
     const p = S.pendingFit.shift();
-    if (fitTextBelow(p, doc)) break;
+    if (fitTextBelow(p, doc)) {
+      fitting = true;
+      break;
+    }
+  }
+  // 自由な位置のテキストボックスで、文字より大きいままのもの（開いたときなど）を、文字に合わせて縮める。
+  // 横には伸ばさない（幅を決めて折り返している段落を 1 行に伸ばさないため）。1 つずつ処理する
+  if (!fitting && S.layer === 'main') {
+    S.autoFitTried ||= new Set();
+    for (const b of curSlide()?.boxes || []) {
+      if (b.kind !== 'text' || !b.src || !b.free || !String(b.node?.text ?? '').trim()) continue;
+      const f = freeFitSize(b, doc, false);
+      if (!f) continue;
+      const key = `${b.path}:${f.w}x${f.h}`;
+      if (S.autoFitTried.has(key)) continue;
+      S.autoFitTried.add(key);
+      editMany(b, [['w', f.w], ['h', f.h]]);
+      break;
+    }
   }
 }
 
@@ -637,22 +656,25 @@ function fitTextBelow(path, doc, dry = false) {
 }
 
 // 自由な位置のテキストボックスを文字に合わせた大きさ { w, h }（余白を含む）。いまの大きさと同じなら null。
-// 幅は、文字を折り返さずに並べた幅（改行したところでは折り返す）。スライドの右端を越えるときは右端までにして、そこで折り返す
-function freeFitSize(box, doc) {
+// 幅は、文字を折り返さずに並べた幅（改行したところでは折り返す）。スライドの右端を越えるときは右端までにして、そこで折り返す。
+// grow が false なら、いまの幅より広げない（いまの幅で折り返している文字は、そのまま折り返す）
+function freeFitSize(box, doc, grow = true) {
   const el = [...doc.querySelectorAll('.txt')].find((x) => x.dataset.path === box.path);
   const src = el?.firstElementChild;
   if (!src || !S.view || !S.ppu) return null;
   const u = S.layout.unit;
-  const px = S.ppu * S.view.s; // 単位あたりの px
+  const px = S.ppu * S.view.s; // 画面に見えている、単位あたりの px（getBoundingClientRect は表示の拡大率を含む）
   const pad = parseBox((box.node || {}).padding ?? defaultPadding('text'), u);
   // 書いている欄を写した見えない要素で測る（書いている欄そのものは動かさない）
   const m = src.cloneNode(true);
   m.removeAttribute('contenteditable');
-  Object.assign(m.style, { position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none', maxWidth: 'none', width: 'max-content' });
+  Object.assign(m.style, { position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none', maxWidth: 'none', minHeight: '0', height: 'auto', width: 'max-content' });
   el.append(m);
-  const maxInner = Math.max(0.01, S.layout.width - box.rect.x - pad.l - pad.r);
+  let maxInner = Math.max(0.01, S.layout.width - box.rect.x - pad.l - pad.r);
+  if (!grow) maxInner = Math.min(maxInner, Math.max(0.01, box.rect.w - pad.l - pad.r));
   const innerW = Math.min(m.getBoundingClientRect().width / px + 1 / px, maxInner); // 1 px の余裕（丸めで折り返さないように）
-  m.style.width = `${innerW * px}px`;
+  // CSS の幅は、表示の拡大率をかける前の px で書く（S.ppu は拡大率 1 のときの単位あたりの px）
+  m.style.width = `${innerW * S.ppu}px`;
   const innerH = m.getBoundingClientRect().height / px;
   m.remove();
   const w = Math.ceil((innerW + pad.l + pad.r) * 100) / 100;
