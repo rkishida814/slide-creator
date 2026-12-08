@@ -129,8 +129,14 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     dlg.returnValue = '';
     dlg.showModal();
     // Enter は適用（form の既定では、最初のボタン「トリミングを外す」になってしまう）
+    // Backspace・Delete は、画像を削除（ボックスから外す）
     dlg.onkeydown = (e) => {
-      if (e.key !== 'Enter' || e.isComposing) return;
+      if (e.isComposing) return;
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        return dlg.close('remove');
+      }
+      if (e.key !== 'Enter') return;
       e.preventDefault();
       dlg.close('ok');
     };
@@ -142,6 +148,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
         const full = l <= 0.0005 && t <= 0.0005 && r >= 0.9995 && b >= 0.9995;
         resolve({ crop: full ? 'clear' : [r3(l), r3(t), r3(r), r3(b)], fit: fitSel.value });
       } else if (v === 'clear') resolve({ crop: 'clear', fit: fitSel.value });
+      else if (v === 'remove') resolve({ remove: true });
       else resolve(null);
     };
   });

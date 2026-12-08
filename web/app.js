@@ -3557,6 +3557,8 @@ async function cropDialog(box, node, el) {
     fitOpts: FIT_OPTS,
   });
   if (!result) return;
+  // 画像を削除：ボックスから画像とトリミングを外す（フォルダの画像のファイルは残す）
+  if (result.remove) return editMany(box, [['image', undefined], ['crop', undefined]]).then(() => status('画像を削除しました（⌘Z で戻せます）'));
   const pairs = [['crop', result.crop === 'clear' ? undefined : result.crop]];
   if (result.fit !== (node.fit ?? box.inherited?.fit ?? 'contain')) pairs.push(['fit', result.fit]);
   return editMany(box, pairs);
