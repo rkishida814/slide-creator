@@ -5938,8 +5938,16 @@ function buildSupport(box) {
   const showSpace = () => {
     if (!spaceIn || document.activeElement === spaceIn) return;
     const v = ctl.paraSpaceAt();
-    spaceIn.value = String(v ?? node().para_space ?? inh().para_space ?? 0);
+    spaceIn.value = String(v ?? boxSpaceShown());
   };
+  // カーソルを置く前に欄に出す値：2 つ目以降の段落の前の、実際の間隔（段落に書いた <space N> を含む）。そろっていなければ ''
+  const boxSpaceShown = () => {
+    const box = node().para_space ?? inh().para_space ?? 0;
+    const vs = [...new Set(paragraphs(node().text).slice(1).map((p) => paraSpaceOf(p) ?? box))];
+    return vs.length > 1 ? '' : vs.length ? vs[0] : box;
+  };
+  // 段落の頭の <space N> を外した文字（最初の段落の頭のものも外す）
+  const stripParaSpaces = (text) => paragraphs(text).map((p) => p.replace(/^((?:<li(?:\s+hidden)?>|<space\s+[\d.]+\s*(?:pt)?\s*>)*)/i, (m) => m.replace(/<space\s+[\d.]+\s*(?:pt)?\s*>/gi, ''))).join('\n');
   // フォントは、畳まずに書式のボタンのすぐ下に出す（選んだボックスの文字のフォント）
   const fonts = h('div', 'support-fonts');
   fonts.append(
@@ -5947,11 +5955,20 @@ function buildSupport(box) {
     row('フォント（日本語）', selectEl(JA_FONT_OPTS, f0.family_ja ?? DEFAULT_FONT_JA, (v) => set(['font', 'family_ja'], v))),
   );
   // 段落の間隔：書く欄で選んだ段落だけを変える（複数の段落を選べば、その中の段落どうしの間。1 つの段落の中なら、その段落の前）。
-  // 書く欄にカーソルを置く前は、ボックス全体の段落の間隔を変える
-  spaceIn = numEl(n0.para_space ?? i0.para_space ?? 0, '', (v) => {
+  // 書く欄にカーソルを置く前は、ボックス全体の段落の間隔を変える（段落ごとに書いた <space N> も外して、全部の段落をその間隔にする）
+  spaceIn = numEl(boxSpaceShown(), '', (v) => {
     const n = +v > 0 ? +v : 0;
     if (ctl.applyParaSpace(n)) return;
-    set('para_space', n > 0 ? n : undefined);
+    const b = cur();
+    if (!b) return;
+    const pairs = [['para_space', n > 0 ? n : undefined]];
+    const t = node().text;
+    if (typeof t === 'string') {
+      const t2 = stripParaSpaces(t);
+      if (t2 !== t) pairs.push(['text', t2]);
+    }
+    if (b.kind === 'text') S.pendingFit = [b.path];
+    return editMany(b, pairs);
   });
   spaceIn.min = '0';
   spaceIn.title = 'ドラッグで選んだ段落どうしの間隔（1 つの段落の中なら、その段落の前の間隔）';
