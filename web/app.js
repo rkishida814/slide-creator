@@ -4872,6 +4872,9 @@ function placeCaret(ed, how) {
   if (how.point) {
     r = D.caretRangeFromPoint(how.point.x, how.point.y);
     if (r && !ed.contains(r.startContainer)) r = null;
+    // 押した瞬間は、ボックスを動かすための仕掛けが文字の上に重なっていて、ブラウザが文字の位置を拾えないことがある。
+    // そのときは、文字の位置を 1 文字ずつ測って、押した位置にいちばん近い文字の切れ目を探す
+    if (!r) r = caretByRects(ed, how.point.x, how.point.y);
   }
   if (!r && how.pos) r = rangeAt(ed, how.pos);
   if (!r && (how.point || how.focus)) {
@@ -4899,6 +4902,32 @@ function placeCaret(ed, how) {
     if (!how.pos || how.inScript === false) escapeScript(ed);
   }
   positionSupport(); // カーソルの位置に合わせてパネルを置く（ボックスが大きいとき）
+}
+// 押した位置（画面の座標）にいちばん近い、文字の切れ目。同じ行（縦の範囲に入る行）を先に探し、その中で横にいちばん近いところ
+function caretByRects(ed, x, y) {
+  const D = ed.ownerDocument;
+  const walker = D.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+  const q = D.createRange();
+  let best = null;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    for (let i = 0; i < n.nodeValue.length; i++) {
+      if (n.nodeValue[i] === '\u200b') continue;
+      q.setStart(n, i);
+      q.setEnd(n, i + 1);
+      const b = q.getBoundingClientRect();
+      if (!b.width && !b.height) continue;
+      const dy = y < b.top ? b.top - y : y > b.bottom ? y - b.bottom : 0;
+      const after = x > b.left + b.width / 2;
+      const dx = Math.abs(x - (after ? b.right : b.left));
+      const score = dy * 1e6 + dx;
+      if (!best || score < best.score) best = { score, n, off: after ? i + 1 : i };
+    }
+  }
+  if (!best) return null;
+  const r = D.createRange();
+  r.setStart(best.n, best.off);
+  r.collapse(true);
+  return r;
 }
 // カーソルが上付き・下付きの中（幅の無い空白だけの中も含む）にあるか
 function caretInScript(ed) {
