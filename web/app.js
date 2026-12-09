@@ -656,6 +656,12 @@ function setupFrame() {
       const owner = r ? bgOwnerOf(bgHostOf(r)) : null;
       if (owner && owner.path !== S.bgEdit && hasOwnBg(owner)) return switchBgHost(owner, canvasPoint(e));
     }
+    // すでに選んでいるボックスの文字の上を、もう一度クリック：押した位置にカーソルを出す（空のボックスなら、どこを押しても）
+    const inl = S.inline;
+    if (b && inl && S.layer === 'main' && !(e.metaKey || e.ctrlKey) && (S.sel || []).length === 1 && S.selected === b.path && inl.path === b.path && !edFocused()
+      && (onGlyph(inl.ed, e) || !inl.ed.textContent.replace(/\u200b/g, '').trim())) {
+      return placeCaret(inl.ed, { point: { x: e.clientX, y: e.clientY } });
+    }
     // ⌘クリック：グループのテキストボックスを、いくつも選ぶ（上下か左右の、どちらかの並びだけ）
     if ((e.metaKey || e.ctrlKey) && S.layer === 'main' && b && isFreeText(b)) return groupMultiSelect(b);
     select(b ? b.path : null);
@@ -6551,7 +6557,14 @@ function showVersion() {
       el.textContent = `${VERSION} ← 最新は ${latest}`;
       el.title = '押すと読み込み直して最新にする（保存していない変更があれば、先に保存してください）';
       el.classList.add('old');
-      el.onclick = () => location.reload();
+      // Chrome の読み込み直しは、ページ本体しか新しくせず、app.js などはキャッシュの古いものを使う。
+      // このページが読み込んだ同じサイトのファイルを、キャッシュを使わずに取り直してから読み込み直す
+      el.onclick = async () => {
+        el.textContent = '最新を読み込んでいます…';
+        const urls = new Set([location.href, ...performance.getEntriesByType('resource').map((x) => x.name)]);
+        await Promise.all([...urls].filter((u) => u.startsWith(location.origin)).map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
+        location.reload();
+      };
     })
     .catch(() => {});
 }
