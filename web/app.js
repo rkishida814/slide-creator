@@ -4292,6 +4292,7 @@ async function cropDialog(box, node, el) {
     scalebar: node.scalebar ?? null,
     ...scalebarCtx(box),
     otherImages: otherImageBoxes(box).length,
+    gapOpt: true,
   });
   if (!result) return;
   // 画像を削除：ボックスから画像とトリミングを外す（フォルダの画像のファイルは残す）
@@ -4324,7 +4325,13 @@ async function cropDialog(box, node, el) {
       setProp(doc, o.src.path, 'crop', full ? undefined : [r3(l), r3(t), r3(l + w), r3(t + h)]);
     }
   }
-  return editMany(box, pairs);
+  await editMany(box, pairs);
+  // 切り替えが入っていれば、描き直したあとの画像の高さに合わせて、上下の余白を詰める（ほかの画像にも適用したなら、それらも）
+  if (result.fitGap) {
+    const paths = [box.path, ...(result.cropAll ? otherImageBoxes(findBox(box.path) || box).map((o) => o.path) : [])];
+    const gaps = paths.filter((p) => { const b = findBox(p); return b && b.kind === 'image' && imageHasGap(b); });
+    if (gaps.length) await fitImagesBelow(gaps);
+  }
 }
 
 // 同じスライドの、ほかの画像のボックス（layout.yaml に直接書いたもの）

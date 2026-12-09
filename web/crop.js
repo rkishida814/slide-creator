@@ -5,7 +5,7 @@ import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx, SB_DEFAULT } fr
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets, otherImages = 0 }) {
+export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets, otherImages = 0, gapOpt = false }) {
   const dlg = $('#crop-dialog');
   const img = $('#crop-img');
   const rectEl = $('#crop-rect');
@@ -22,6 +22,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     // はみ出た部分を切る収め方では、範囲をボックスの縦横比に合わせる
     lock.checked = fitSel.value === 'cover';
     applyLock(null);
+    showGap();
     draw();
   };
   let [l, t, r, b] = crop;
@@ -101,6 +102,13 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   const cropAllChk = $('#crop-all');
   cropAllChk.checked = false;
   $('#crop-all-row').hidden = !otherImages;
+  // 適用したあと、画像の上下の余白を詰める（前回の選択を覚えておく）。切らずに全体を収めるときだけ効く
+  const gapChk = $('#crop-gap');
+  gapChk.checked = gapOpt && localStorage.getItem('crop-gap') === '1';
+  gapChk.onchange = () => localStorage.setItem('crop-gap', gapChk.checked ? '1' : '0');
+  const gapRow = $('#crop-gap-row');
+  const showGap = () => { gapRow.hidden = !gapOpt || fitSel.value !== 'contain'; };
+  showGap();
   let sb = scalebar && typeof scalebar === 'object' ? JSON.parse(JSON.stringify(scalebar)) : null;
   let calib = sb?.calib && metersPerPx(sb.calib) ? { ...sb.calib } : null;
   let sbDrag = null;
@@ -405,6 +413,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     lenIn.value = o.len;
     lock.checked = o.lock;
     fitSel.value = o.fit;
+    showGap();
     draw();
     if (sbOK) {
       showCalib();
@@ -480,8 +489,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
       const v = dlg.returnValue;
       if (v === 'ok') {
         const full = l <= 0.0005 && t <= 0.0005 && r >= 0.9995 && b >= 0.9995;
-        resolve({ crop: full ? 'clear' : [r3(l), r3(t), r3(r), r3(b)], fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked });
-      } else if (v === 'clear') resolve({ crop: 'clear', fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked });
+        resolve({ crop: full ? 'clear' : [r3(l), r3(t), r3(r), r3(b)], fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, fitGap: !gapRow.hidden && gapChk.checked });
+      } else if (v === 'clear') resolve({ crop: 'clear', fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, fitGap: !gapRow.hidden && gapChk.checked });
       else if (v === 'remove') resolve({ remove: true });
       else resolve(null);
     };
