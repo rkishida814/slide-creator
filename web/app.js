@@ -423,7 +423,6 @@ function setupFrame() {
               mk();
             }
             d0.resize.pending = false;
-            S.carryDrag = null;
           });
         }
       }
@@ -574,7 +573,6 @@ function setupFrame() {
         flattenForSel(S.sel, [sdir]).then((ns) => {
           if (ns) sl.plans = {};
           sl.pending = false;
-          S.carryDrag = null;
         });
         return;
       }
@@ -628,7 +626,7 @@ function setupFrame() {
     } else if (drag.swap) {
       showDrop(t && canSwap(drag.box, t) ? t : null);
     } else if (t) {
-      S.dragSel = rectSelect(drag.box, t);
+      S.dragSel = rectSelect(drag.box, settleEnd(drag.box, t, canvasPoint(e)));
       applyView();
     }
   });
@@ -636,6 +634,7 @@ function setupFrame() {
     if (!drag) return;
     const d = drag;
     drag = null;
+    if (S.carryDrag === d) S.carryDrag = null;
     doc.body.style.cursor = '';
     showDrop(null);
     showGhost(null);
@@ -1302,6 +1301,24 @@ function rectSelect(a, b) {
     if (same) return { rect: r, leaves: inc };
   }
   return { rect: r, leaves: leaves.filter((l) => hits(l.rect, r)) };
+}
+
+// 範囲選択の終点：隣のボックスの端に少し入っただけなら（画像の右下まで引いて、少し行き過ぎたなど）、手前のボックスを終点とする
+function settleEnd(a, t, p) {
+  if (!a || !t || a === t || !isLeaf(t) || t.free) return t;
+  const leafAt = (x, y) => curSlide().boxes.find((l) => isLeaf(l) && !l.free && x >= l.rect.x && x <= l.rect.x + l.rect.w && y >= l.rect.y && y <= l.rect.y + l.rect.h && l !== t);
+  const r = t.rect;
+  const c = { x: a.rect.x + a.rect.w / 2, y: a.rect.y + a.rect.h / 2 };
+  const tol = (len) => Math.min(pxToUnit(20), len * 0.2);
+  const e = pxToUnit(1);
+  let x = p.x;
+  let y = p.y;
+  if (c.x < r.x && p.x - r.x < tol(r.w)) x = r.x - e;
+  else if (c.x > r.x + r.w && r.x + r.w - p.x < tol(r.w)) x = r.x + r.w + e;
+  if (c.y < r.y && p.y - r.y < tol(r.h)) y = r.y - e;
+  else if (c.y > r.y + r.h && r.y + r.h - p.y < tol(r.h)) y = r.y + r.h + e;
+  if (x === p.x && y === p.y) return t;
+  return leafAt(x, y) || t;
 }
 
 function selectionRect() {
