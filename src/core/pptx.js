@@ -65,7 +65,7 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
           const tw = Math.max(w, e.sizeU * e.label.length) + e.sizeU * 2;
           const glow = e.glow ? { color: hex(e.glow.color, 'FFFFFF'), size: e.glow.size, opacity: e.glow.opacity } : undefined;
           slide.addText(e.label, {
-            x: (x + w / 2 - tw / 2) * k, y: (e.y - e.wu / 2 - (e.gapU ?? e.sizeU * 0.15) - lh) * k, w: tw * k, h: lh * k,
+            x: (x + w / 2 + (e.dxU || 0) - tw / 2) * k, y: (e.y - e.wu / 2 - (e.gapU ?? e.sizeU * 0.15) - lh) * k, w: tw * k, h: lh * k,
             fontFace: 'Arial', fontSize: e.size, bold: !!e.bold, color: hex(e.color, '000000'), align: 'center', valign: 'bottom', margin: 0,
             wrap: false, fit: 'none', ...(glow ? { glow } : {}), objectName: `${e.path} スケールバーの文字`,
           });

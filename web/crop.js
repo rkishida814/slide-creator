@@ -103,6 +103,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   let sbDrag = null;
   let copiedCalib = false;
   let textDrag = null;
+  let barDrag = null;
+  let textDx = 0; // 文字の横のずれ（pt）。文字をドラッグして変える
   sbBtn.hidden = !sbOK;
   sbTools.hidden = true;
   sbBtn.classList.remove('on');
@@ -117,6 +119,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     widthIn.value = String(st.width);
     gapIn.value = String(st.gap);
     boldChk.checked = st.bold;
+    textDx = st.dx;
   };
   setFields(sb);
   lenIn.value = sb?.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '';
@@ -132,6 +135,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     width: Math.max(0.5, num(widthIn, SB_DEFAULT.width)),
     gap: Math.max(0, num(gapIn, SB_DEFAULT.gap)),
     bold: boldChk.checked,
+    dx: textDx,
   });
   const showCalib = () => {
     calibInfo.textContent = calib
@@ -147,6 +151,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     const kn = W / natural.w; // 元画像の 1 画素 → px
     layer.replaceChildren();
     layer.hidden = !sbOK || (!sb && !preview && sbTools.hidden);
+    // 新しく線を引けるのは、スケールバーの道具を開いているときだけ。できている線と文字は、いつでもつかめる
     layer.style.pointerEvents = sbTools.hidden ? 'none' : 'auto';
     if (preview) {
       const d = document.createElement('div');
@@ -169,22 +174,33 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
       filter: st.glow ? [0.25, 0.5, 1].map((m) => `drop-shadow(0 0 ${st.glow.size * k * m}px ${st.glow.color})`).join(' ') : '',
     });
     layer.append(line);
+    // 線をつかむ所（細い線でもつかめるよう、上下に広げた透明の帯）。つかむと、文字ごと動く
+    const hit = document.createElement('div');
+    const hh = Math.max(14, lw + 10);
+    Object.assign(hit.style, { position: 'absolute', left: `${x}px`, top: `${y - hh / 2}px`, width: `${w}px`, height: `${hh}px`, cursor: 'move', pointerEvents: 'auto' });
+    hit.title = 'ドラッグして、線と文字を一緒に動かす';
+    hit.onpointerdown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      barDrag = { p0: natPt(e), x0: sb.x, y0: sb.y, wN: px / natural.w };
+    };
+    layer.append(hit);
     const label = sb.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '';
     if (label) {
       const lh = st.size * 1.2 * k;
       const t = document.createElement('div');
       t.className = 'sb-label';
       t.textContent = label;
-      t.title = '上下にドラッグして、線との間隔を変える';
+      t.title = 'ドラッグして、文字だけを動かす';
       Object.assign(t.style, {
-        position: 'absolute', left: `${x + w / 2}px`, top: `${y - lw / 2 - st.gap * k - lh}px`, transform: 'translateX(-50%)', whiteSpace: 'nowrap',
+        position: 'absolute', left: `${x + w / 2 + st.dx * k}px`, pointerEvents: 'auto', cursor: 'move', userSelect: 'none', top: `${y - lw / 2 - st.gap * k - lh}px`, transform: 'translateX(-50%)', whiteSpace: 'nowrap',
         fontFamily: 'Arial, Helvetica, sans-serif', fontSize: `${st.size * k}px`, fontWeight: st.bold ? '700' : '400', lineHeight: `${lh}px`, color: st.color,
         textShadow: st.glow ? shadow(st.glow, k) : 'none',
       });
       t.onpointerdown = (e) => {
         e.preventDefault();
         e.stopPropagation();
-        textDrag = { y: e.clientY, gap: look().gap };
+        textDrag = { x: e.clientX, y: e.clientY, gap: look().gap, dx: textDx };
       };
       layer.append(t);
     }
@@ -262,6 +278,14 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   const onSbMove = (e) => {
     if (textDrag) {
       gapIn.value = String(Math.max(0, Math.round((textDrag.gap - (e.clientY - textDrag.y) / pxPerPt()) * 2) / 2));
+      textDx = Math.round((textDrag.dx + (e.clientX - textDrag.x) / pxPerPt()) * 2) / 2;
+      return drawSB();
+    }
+    if (barDrag) {
+      const p = natPt(e);
+      const r4 = (v) => Math.round(v * 10000) / 10000;
+      sb.x = r4(Math.min(Math.max(0, barDrag.x0 + (p.x - barDrag.p0.x) / natural.w), Math.max(0, 1 - barDrag.wN)));
+      sb.y = r4(Math.min(Math.max(0, barDrag.y0 + (p.y - barDrag.p0.y) / natural.h), 1));
       return drawSB();
     }
     if (!sbDrag) return;
@@ -270,6 +294,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   };
   const onSbUp = () => {
     textDrag = null;
+    barDrag = null;
     if (!sbDrag) return;
     const d = sbDrag;
     sbDrag = null;
@@ -312,6 +337,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     for (const key of ['size', 'width']) if (o[key] === SB_DEFAULT[key]) delete o[key];
     if (o.gap === SB_DEFAULT.gap) delete o.gap;
     if (!o.bold) delete o.bold;
+    if (!o.dx) delete o.dx;
     return o;
   };
   const sbLook = () => (sbOK ? look() : null);
