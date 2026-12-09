@@ -4051,14 +4051,17 @@ function textCtl(opts, onCommit) {
         rest.append(frag);
         z.after(rest);
       }
-      if (cur.nodeName.toLowerCase() === tag) put(z);
-      else {
+      if (cur.nodeName.toLowerCase() === tag) {
+        put(z);
+        S.scriptLive = false;
+      } else {
         // 上付きの中で x₂（またはその逆）：反対の付き方に切り替える
         const el = D.createElement(tag);
         const zz = D.createTextNode('\u200b');
         el.append(zz);
         z.after(el);
         put(zz);
+        S.scriptLive = true;
       }
     } else {
       const el = D.createElement(tag);
@@ -4066,6 +4069,7 @@ function textCtl(opts, onCommit) {
       el.append(z);
       r.insertNode(el);
       put(z);
+      S.scriptLive = true;
     }
     saveSel();
     markScript();
@@ -4602,7 +4606,15 @@ function textCtl(opts, onCommit) {
     saved = null;
     sizeIn.value = String(baseNow());
     ed.onfocus = () => D.execCommand('defaultParagraphSeparator', false, 'div');
+    // 押してカーソルを動かしたら、x²・x₂ で入れた上付き・下付きは続けない
+    ed.onmousedown = () => {
+      S.scriptLive = false;
+    };
     ed.onkeydown = (e) => {
+      // 上付き・下付きの文字のすぐ後ろで打った文字は、x²・x₂ を押して入れたばかりのとき以外、上付き・下付きの外に入れる
+      // （ブラウザは、上付き・下付きの末尾にカーソルを置くと、続きも上付き・下付きにしてしまう）
+      if (!composing && !e.metaKey && !e.ctrlKey && (e.key.length === 1 || e.key === 'Process') && !S.scriptLive) escapeScript(ed);
+      if (/^Arrow|^(Home|End|PageUp|PageDown)$/.test(e.key)) S.scriptLive = false;
       if (e.key === 'Enter' && e.shiftKey) {
         e.preventDefault();
         insertSoftBreak();
@@ -4676,7 +4688,7 @@ function textCtl(opts, onCommit) {
     composing = false;
     if (D) D.removeEventListener('selectionchange', onSel);
     if (ed) {
-      ed.onkeydown = ed.oninput = ed.onblur = ed.onpaste = ed.oncopy = ed.oncut = ed.onfocus = null;
+      ed.onkeydown = ed.onmousedown = ed.oninput = ed.onblur = ed.onpaste = ed.oncopy = ed.oncut = ed.onfocus = null;
     }
     ed = null;
   };
@@ -4844,6 +4856,8 @@ function startInline(how = {}) {
   const el = doc && [...doc.querySelectorAll('.txt')].find((x) => x.dataset.path === sp.path);
   const ed = el?.firstElementChild;
   if (!ed) return;
+  // 描き直しで書く欄を作り直したとき以外は、x²・x₂ で入れた上付き・下付きを続けない
+  if (!how.inScript) S.scriptLive = false;
   if (S.inline?.ed === ed) return placeCaret(ed, how);
   ed.contentEditable = 'true';
   ed.spellcheck = false;
