@@ -1291,7 +1291,14 @@ function overlaps(q, r) {
 function rectSelect(a, b) {
   const lca = a.path === b.path ? a : commonAncestor([a, b]);
   const leaves = curSlide().boxes.filter((l) => isLeaf(l) && !l.free && (!lca || within(l, lca)));
-  const hits = overlaps;
+  // 選んだ範囲に少しかかるだけのボックスは入れない。段ごとに比率がわずかに違うと、隣の列の端が 0.0x cm 重なり、
+  // 右の空きまで巻き込んでいた。重なりが、そのボックスの幅（高さ）の 1/4 と画面の 8px の小さい方に満たなければ、重なりとみなさない
+  const hits = (q, r) => {
+    if (!overlaps(q, r)) return false;
+    const ox = Math.min(q.x + q.w, r.x + r.w) - Math.max(q.x, r.x);
+    const oy = Math.min(q.y + q.h, r.y + r.h) - Math.max(q.y, r.y);
+    return ox >= Math.min(q.w * 0.25, pxToUnit(8)) && oy >= Math.min(q.h * 0.25, pxToUnit(8));
+  };
   let r = unionRect([a.rect, b.rect]);
   for (let k = 0; k < 50; k++) {
     const inc = leaves.filter((l) => hits(l.rect, r));
