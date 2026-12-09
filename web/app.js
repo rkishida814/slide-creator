@@ -537,7 +537,7 @@ function setupFrame() {
       const p = canvasPoint(e);
       const dir = lineDir(drag.p0, p);
       drag.moving = !!dir;
-      return showGhost(drag.box && dir ? { guides: lineBoxes(drag.box, drag.p0, p, dir).map((b) => lineGuide(b, drag.p0, dir)) } : null);
+      return showGhost(dir ? { guides: lineBoxes(drag.box, drag.p0, p, dir).map((b) => lineGuide(b, drag.p0, dir)) } : null);
     }
     if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       clearTimeout(drag.slideArm); // つかむ前に動かし始めたら、ふつうの範囲の選択にする
@@ -668,10 +668,11 @@ function setupFrame() {
     if (d.draw === 'line') {
       dragged = true;
       doc.body.style.cursor = 'crosshair';
-      if (!d.box) return status('分けられるボックスの上でドラッグしてください', true);
       const dir = lineDir(d.p0, canvasPoint(e));
       if (!dir) return status('横か縦にドラッグしてください（横に引くと上下に、縦に引くと左右に分けます）', true);
-      return splitAtLines(lineBoxes(d.box, d.p0, canvasPoint(e), dir), d.p0, dir);
+      const bs = lineBoxes(d.box, d.p0, canvasPoint(e), dir);
+      if (!bs.length) return status('線が通る、分けられるボックスがありません', true);
+      return splitAtLines(bs, d.p0, dir);
     }
     if (d.draw) {
       // クリックだけ（ドラッグしなかった）なら、決まった大きさ・長さで置く
@@ -1874,19 +1875,21 @@ async function applySlide(plan, d) {
   applyView();
   renderProps();
 }
-// 線が通るボックス：始めたボックスに加え、分ける位置（横に引けば始めた高さ）で、引いた範囲にかかるボックス
+// 線が通るボックス：分ける位置（横に引けば始めた高さ）で、引いた範囲にかかるボックス。
+// 始めた位置はボックスの中でなくてよい（境界の上・スライドの外から引き始めてよい）。端に触れるだけのボックスは分けない
 function lineBoxes(b0, p0, p, dir) {
   const slide = curSlide();
-  const out = [b0];
+  const out = [];
   const eps = 1e-6;
+  const touch = pxToUnit(2);
   const lo = Math.min(dir === 'rows' ? p0.x : p0.y, dir === 'rows' ? p.x : p.y);
   const hi = Math.max(dir === 'rows' ? p0.x : p0.y, dir === 'rows' ? p.x : p.y);
   for (const b of slide?.boxes || []) {
-    if (b === b0 || !b.src || b.free || !['text', 'image', 'empty'].includes(b.kind)) continue;
+    if (S.layer !== 'main' || !b.src || b.free || !['text', 'image', 'empty'].includes(b.kind)) continue;
     const r = b.rect;
     const on = dir === 'rows' ? r.y + eps < p0.y && p0.y < r.y + r.h - eps : r.x + eps < p0.x && p0.x < r.x + r.w - eps;
     const [a0, a1] = dir === 'rows' ? [r.x, r.x + r.w] : [r.y, r.y + r.h];
-    if (on && a1 > lo && a0 < hi) out.push(b);
+    if (on && a1 > lo + touch && a0 < hi - touch) out.push(b);
   }
   return out;
 }
