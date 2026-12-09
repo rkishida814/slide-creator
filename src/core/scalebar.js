@@ -11,6 +11,7 @@
 //     width: 2.5     # 線の太さ（pt）
 //     size: 20       # 文字の大きさ（pt）
 //     gap: 3         # 文字と線の間（pt）
+//     bold: true     # 文字を太字にする
 
 const FACTOR = { pm: 1e-12, nm: 1e-9, 'µm': 1e-6, um: 1e-6, 'μm': 1e-6, mm: 1e-3, cm: 1e-2, m: 1 };
 const LADDER = ['nm', 'µm', 'mm'];
@@ -76,5 +77,6 @@ export function sbStyle(sb) {
     width: Number(sb.width ?? SB_DEFAULT.width),
     size: Number(sb.size ?? SB_DEFAULT.size),
     gap: Number(sb.gap ?? SB_DEFAULT.gap),
+    bold: !!sb.bold,
   };
 }

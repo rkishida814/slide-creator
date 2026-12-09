@@ -95,11 +95,13 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   const sizeIn = $('#sb-size');
   const widthIn = $('#sb-width');
   const gapIn = $('#sb-gap');
+  const boldChk = $('#sb-bold');
   const presetSel = $('#sb-preset');
   const allChk = $('#sb-all');
   let sb = scalebar && typeof scalebar === 'object' ? JSON.parse(JSON.stringify(scalebar)) : null;
   let calib = sb?.calib && metersPerPx(sb.calib) ? { ...sb.calib } : null;
   let sbDrag = null;
+  let copiedCalib = false;
   let textDrag = null;
   sbBtn.hidden = !sbOK;
   sbTools.hidden = true;
@@ -114,6 +116,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     sizeIn.value = String(st.size);
     widthIn.value = String(st.width);
     gapIn.value = String(st.gap);
+    boldChk.checked = st.bold;
   };
   setFields(sb);
   lenIn.value = sb?.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '';
@@ -128,10 +131,11 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     size: Math.max(4, num(sizeIn, SB_DEFAULT.size)),
     width: Math.max(0.5, num(widthIn, SB_DEFAULT.width)),
     gap: Math.max(0, num(gapIn, SB_DEFAULT.gap)),
+    bold: boldChk.checked,
   });
   const showCalib = () => {
     calibInfo.textContent = calib
-      ? `較正：${Math.round(calib.px * 10) / 10} 画素 = ${fmtLen(calib.len, calib.unit)}（バーを横にドラッグすると、切りのよい長さに合わせる）`
+      ? `較正：${Math.round(calib.px * 10) / 10} 画素 = ${fmtLen(calib.len, calib.unit)}${copiedCalib ? '（ほかのバーから写した較正。倍率が違う画像なら「較正をやり直す」）' : '（バーを横にドラッグすると、切りのよい長さに合わせる）'}`
       : '画像にもとからあるスケールバーの上を、端から端まで横にドラッグし、その長さを「長さ」に入れてください（これで較正します）';
     recalBtn.hidden = !calib;
   };
@@ -174,7 +178,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
       t.title = '上下にドラッグして、線との間隔を変える';
       Object.assign(t.style, {
         position: 'absolute', left: `${x + w / 2}px`, top: `${y - lw / 2 - st.gap * k - lh}px`, transform: 'translateX(-50%)', whiteSpace: 'nowrap',
-        fontFamily: 'Arial, Helvetica, sans-serif', fontSize: `${st.size * k}px`, lineHeight: `${lh}px`, color: st.color,
+        fontFamily: 'Arial, Helvetica, sans-serif', fontSize: `${st.size * k}px`, fontWeight: st.bold ? '700' : '400', lineHeight: `${lh}px`, color: st.color,
         textShadow: st.glow ? shadow(st.glow, k) : 'none',
       });
       t.onpointerdown = (e) => {
@@ -199,6 +203,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   recalBtn.onclick = () => {
     // 次にドラッグした線で、較正し直す
     calib = null;
+    copiedCalib = false;
     showCalib();
   };
   // 長さを書き換えた：較正済みならバーの長さを変える。未較正なら、いまのバー（なぞった線）でこの長さとして較正する
@@ -214,16 +219,33 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     showCalib();
     drawSB();
   };
-  for (const el of [colorSel, glowChk, glowSize, sizeIn, widthIn, gapIn]) el.oninput = el.onchange = () => drawSB();
+  for (const el of [colorSel, glowChk, glowSize, sizeIn, widthIn, gapIn, boldChk]) el.oninput = el.onchange = () => drawSB();
   colorSel.onchange = () => {
     // 光彩の既定：黒は有り、白は無し
     glowChk.checked = colorSel.value === 'black';
     drawSB();
   };
+  // ほかのバーの設定を使う：見た目に加えて、位置（画像の中の割合）と長さも写す。
+  // この画像をまだ較正していなければ、そのバーの較正も写す（倍率が違う画像なら、較正をやり直す）
   presetSel.onchange = () => {
     const p = (sbPresets || [])[+presetSel.value];
-    if (p) setFields(p.sb);
     presetSel.value = '';
+    if (!p) return;
+    const src = p.sb;
+    setFields(src);
+    sb = { ...(sb || {}) };
+    if (src.x != null && src.y != null) Object.assign(sb, { x: src.x, y: src.y });
+    else if (sb.x == null) Object.assign(sb, { x: 0.05, y: 0.92 });
+    if (src.len > 0 && src.unit) {
+      Object.assign(sb, { len: src.len, unit: src.unit });
+      lenIn.value = fmtLen(src.len, src.unit);
+    }
+    if (!calib && src.calib && metersPerPx(src.calib)) {
+      calib = { ...src.calib };
+      copiedCalib = true;
+    }
+    if (calib) delete sb.px;
+    showCalib();
     drawSB();
   };
   $('#sb-del').onclick = () => {
@@ -289,6 +311,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     if (o.glow === (colorSel.value === 'white' ? 0 : SB_DEFAULT.glow)) delete o.glow;
     for (const key of ['size', 'width']) if (o[key] === SB_DEFAULT[key]) delete o[key];
     if (o.gap === SB_DEFAULT.gap) delete o.gap;
+    if (!o.bold) delete o.bold;
     return o;
   };
   const sbLook = () => (sbOK ? look() : null);

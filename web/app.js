@@ -4263,7 +4263,7 @@ async function cropDialog(box, node, el) {
     for (const o of curSlide().boxes) {
       if (o.path === box.path || !o.src || !o.node?.scalebar || typeof o.node.scalebar !== 'object') continue;
       const doc = S.files[o.src.file].doc;
-      for (const k of ['color', 'glow', 'size', 'width', 'gap']) setProp(doc, o.src.path, ['scalebar', k], lk[k]);
+      for (const k of ['color', 'glow', 'size', 'width', 'gap', 'bold']) setProp(doc, o.src.path, ['scalebar', k], lk[k]);
     }
   }
   return editMany(box, pairs);
