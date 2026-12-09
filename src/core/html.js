@@ -188,7 +188,7 @@ function scalebarHTML(e, L) {
   const x = Math.min(e.x1, e.x2);
   const w = Math.abs(e.x2 - e.x1);
   const lh = e.sizeU * 1.2;
-  const top = e.y - e.wu / 2 - e.sizeU * 0.15 - lh;
+  const top = e.y - e.wu / 2 - (e.gapU ?? e.sizeU * 0.15) - lh;
   const line = `<div class="sbar" style="position:absolute;left:${L(x)};top:${L(e.y - e.wu / 2)};width:${L(w)};height:${L(e.wu)};background:${e.color};pointer-events:none;${filt}"></div>`;
   const text = e.label
     ? `<div class="sbar" style="position:absolute;left:${L(x + w / 2)};top:${L(top)};transform:translateX(-50%);white-space:nowrap;font-family:Arial,Helvetica,sans-serif;font-size:${e.size}pt;line-height:${L(lh)};color:${e.color};pointer-events:none;${g ? `text-shadow:${glowCSS(g)};` : ''}">${esc(e.label)}</div>`

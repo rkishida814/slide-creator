@@ -99,8 +99,14 @@ button.tool.on { background: var(--text); color: #fff; border-color: var(--text)
 .sb-tools { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line, #ddd); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
 .sb-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .sb-hint { color: var(--muted); }
-#sb-btn.on, #sb-calib.on { background: #dbe8fb; border-color: #4a7fd6; }
-#sb-layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; cursor: crosshair; overflow: visible; }
+#sb-btn { color: var(--text, #222); }
+#sb-btn.on { background: #dbe8fb; border-color: #4a7fd6; color: #1d4ed8; }
+.sb-tools { color: var(--text, #222); }
+.sb-tools input[type=number] { width: 4.5em; }
+.sb-tools .sep { flex: 1; }
+.sb-link { background: none; border: 0; color: #2563eb; text-decoration: underline; padding: 0; cursor: pointer; }
+.sb-label { cursor: ns-resize; user-select: none; }
+#sb-layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; cursor: crosshair; overflow: visible; line-height: normal; }
 .crop-buttons { display: flex; gap: 6px; margin-top: 10px; align-items: center; }
 .crop-buttons .sep { flex: 1; background: none; }
 

@@ -3934,6 +3934,7 @@ async function cropDialog(box, node, el) {
     fit: node.fit ?? box.inherited?.fit ?? 'contain',
     fitOpts: FIT_OPTS,
     scalebar: node.scalebar ?? null,
+    ...scalebarCtx(box),
   });
   if (!result) return;
   // 画像を削除：ボックスから画像とトリミングを外す（フォルダの画像のファイルは残す）
@@ -3941,7 +3942,28 @@ async function cropDialog(box, node, el) {
   const pairs = [['crop', result.crop === 'clear' ? undefined : result.crop]];
   if (result.fit !== (node.fit ?? box.inherited?.fit ?? 'contain')) pairs.push(['fit', result.fit]);
   if (result.scalebar !== undefined && JSON.stringify(result.scalebar) !== JSON.stringify(node.scalebar ?? null)) pairs.push(['scalebar', result.scalebar ?? undefined]);
+  // このスライドのほかのスケールバーにも、同じ見た目（色・光彩・文字・線・間隔）を書く
+  if (result.sbAll && result.sbLook) {
+    const lk = result.sbLook;
+    for (const o of curSlide().boxes) {
+      if (o.path === box.path || !o.src || !o.node?.scalebar || typeof o.node.scalebar !== 'object') continue;
+      const doc = S.files[o.src.file].doc;
+      for (const k of ['color', 'glow', 'size', 'width', 'gap']) setProp(doc, o.src.path, ['scalebar', k], lk[k]);
+    }
+  }
   return editMany(box, pairs);
+}
+
+// トリミング画面のスケールバーに渡すもの：スライドでの 1 画素あたりの大きさ（pt）と、同じスライドのほかのスケールバーの設定
+function scalebarCtx(box) {
+  const slide = curSlide();
+  const e = slide?.elements.find((x) => x.type === 'image' && x.path === box.path);
+  const u = S.layout.unit;
+  const ptPerNatural = e ? ((e.rect.w / PER_INCH[u]) * 72) / ((e.crop[2] - e.crop[0]) * e.natural.w) : null;
+  const sbPresets = (slide?.boxes || [])
+    .filter((o) => o.path !== box.path && o.node?.scalebar && typeof o.node.scalebar === 'object')
+    .map((o) => ({ label: `${String(o.node.image || o.path).split('/').pop()} のバー`, sb: plain(o.node.scalebar) }));
+  return { ptPerNatural, sbPresets };
 }
 
 function wrapWhole(text, f) {

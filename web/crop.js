@@ -1,11 +1,11 @@
 // トリミング画面。元画像の上で範囲を動かし、[左, 上, 右, 下]（0〜1）を返す。
 // 戻り値：{ crop: 配列 | 'clear'（外す）, fit: 収め方 }（適用・外す）/ null（取り消し）
-import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx } from '../src/core/scalebar.js';
+import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx, SB_DEFAULT } from '../src/core/scalebar.js';
 
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit, fitOpts, scalebar }) {
+export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets }) {
   const dlg = $('#crop-dialog');
   const img = $('#crop-img');
   const rectEl = $('#crop-rect');
@@ -81,90 +81,107 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   };
 
   // ---- スケールバー（scalebar が undefined のとき＝画像のボックスでないときは、ボタンを出さない）
+  // 表示はスライドと同じ描き方（線は drop-shadow、文字は text-shadow の光彩）。大きさは、スライドでの見え方と同じ割合にする
   const sbOK = scalebar !== undefined;
   const sbBtn = $('#sb-btn');
   const sbTools = $('#sb-tools');
   const layer = $('#sb-layer');
-  const calibIn = $('#sb-calib-len');
-  const calibBtn = $('#sb-calib');
   const calibInfo = $('#sb-calib-info');
+  const recalBtn = $('#sb-recal');
   const lenIn = $('#sb-len');
   const colorSel = $('#sb-color');
   const glowChk = $('#sb-glow');
   const glowSize = $('#sb-glow-size');
+  const sizeIn = $('#sb-size');
+  const widthIn = $('#sb-width');
+  const gapIn = $('#sb-gap');
+  const presetSel = $('#sb-preset');
+  const allChk = $('#sb-all');
   let sb = scalebar && typeof scalebar === 'object' ? JSON.parse(JSON.stringify(scalebar)) : null;
-  let calib = sb?.calib ? { ...sb.calib } : null;
-  let calibrating = false;
-  let pendingCalibPx = null;
+  let calib = sb?.calib && metersPerPx(sb.calib) ? { ...sb.calib } : null;
   let sbDrag = null;
+  let textDrag = null;
   sbBtn.hidden = !sbOK;
   sbTools.hidden = true;
   sbBtn.classList.remove('on');
-  calibBtn.classList.remove('on');
-  // 入力欄の初期値
-  calibIn.value = calib ? fmtLen(calib.len, calib.unit) : '';
-  lenIn.value = sb?.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '';
-  colorSel.value = sb?.color === 'white' ? 'white' : 'black';
-  {
-    const st = sbStyle(sb || {});
+  allChk.checked = false;
+  // 設定の欄（線・文字の見た目）
+  const setFields = (o) => {
+    const st = sbStyle(o || {});
+    colorSel.value = o?.color === 'white' ? 'white' : 'black';
     glowChk.checked = !!st.glow;
-    glowSize.value = String(st.glow?.size ?? 3);
-  }
+    glowSize.value = String(st.glow?.size ?? SB_DEFAULT.glow);
+    sizeIn.value = String(st.size);
+    widthIn.value = String(st.width);
+    gapIn.value = String(st.gap);
+  };
+  setFields(sb);
+  lenIn.value = sb?.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '';
+  // 同じスライドのほかのスケールバーの設定
+  presetSel.replaceChildren(new Option('—', ''), ...(sbPresets || []).map((p, i) => new Option(p.label, String(i))));
+  presetSel.parentElement.hidden = !(sbPresets || []).length;
+  allChk.parentElement.hidden = !(sbPresets || []).length;
+  const num = (el, d) => (Number.isFinite(+el.value) && el.value !== '' ? +el.value : d);
+  const look = () => ({
+    color: colorSel.value,
+    glow: glowChk.checked ? Math.max(0.5, num(glowSize, SB_DEFAULT.glow)) : 0,
+    size: Math.max(4, num(sizeIn, SB_DEFAULT.size)),
+    width: Math.max(0.5, num(widthIn, SB_DEFAULT.width)),
+    gap: Math.max(0, num(gapIn, SB_DEFAULT.gap)),
+  });
   const showCalib = () => {
-    const mpp = metersPerPx(calib);
-    calibInfo.textContent = calibrating
-      ? '画像にもとからあるスケールバーの端から端までを、横にドラッグしてください'
-      : mpp
-        ? `${Math.round(calib.px * 10) / 10} 画素 = ${fmtLen(calib.len, calib.unit)}`
-        : pendingCalibPx
-          ? `${Math.round(pendingCalibPx)} 画素をなぞりました。左の欄に、その長さ（例：10 µm）を入れてください`
-          : 'まだ較正していません（長さを自動で出すには、先に較正します）';
+    calibInfo.textContent = calib
+      ? `較正：${Math.round(calib.px * 10) / 10} 画素 = ${fmtLen(calib.len, calib.unit)}（バーを横にドラッグすると、切りのよい長さに合わせる）`
+      : '画像にもとからあるスケールバーの上を、端から端まで横にドラッグし、その長さを「長さ」に入れてください（これで較正します）';
+    recalBtn.hidden = !calib;
   };
-  const tryCalib = () => {
-    const v = parseLen(calibIn.value);
-    if (!v || !pendingCalibPx) return;
-    calib = { px: Math.round(pendingCalibPx * 100) / 100, len: v.len, unit: v.unit };
-    pendingCalibPx = null;
-    if (sb) {
-      sb.calib = calib;
-      // 長さが決まっていれば、その長さで描き直す。画素で置いていたバーは、切りのよい長さにする
-      if (!(sb.len > 0 && sb.unit) && sb.px > 0) Object.assign(sb, niceLen(sb.px, calib));
-      if (sb.len > 0) delete sb.px;
-      lenIn.value = sb.len > 0 ? fmtLen(sb.len, sb.unit) : lenIn.value;
-    }
-  };
-  const glowValue = () => (glowChk.checked ? Math.max(0.5, +glowSize.value || 3) : 0);
-  const svgNS = 'http://www.w3.org/2000/svg';
-  const mk = (tag, attrs) => {
-    const el = document.createElementNS(svgNS, tag);
-    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-    return el;
-  };
+  // 画面の 1 pt が、このダイアログの画像の上で何 px か
+  const pxPerPt = () => (img.clientWidth / natural.w) / (ptPerNatural || 0.05);
+  const shadow = (g, k) => [0.12, 0.12, 0.2, 0.2, 0.3, 0.3, 0.45, 0.65, 1].map((b) => `0 0 ${(g.size * b * k).toFixed(2)}px ${g.color}`).join(',');
   const drawSB = (preview) => {
     const W = img.clientWidth;
-    const k = W / natural.w;
+    const kn = W / natural.w; // 元画像の 1 画素 → px
     layer.replaceChildren();
     layer.hidden = !sbOK || (!sb && !preview && sbTools.hidden);
     layer.style.pointerEvents = sbTools.hidden ? 'none' : 'auto';
     if (preview) {
-      layer.append(mk('line', { x1: preview.x1 * k, y1: preview.y * k, x2: preview.x2 * k, y2: preview.y * k, stroke: preview.calib ? '#ff3b30' : '#2563eb', 'stroke-width': 3 }));
+      const d = document.createElement('div');
+      Object.assign(d.style, { position: 'absolute', left: `${Math.min(preview.x1, preview.x2) * kn}px`, top: `${preview.y * kn - 1.5}px`, width: `${Math.abs(preview.x2 - preview.x1) * kn}px`, height: '3px', background: '#2563eb' });
+      layer.append(d);
       return;
     }
     if (!sb) return;
-    const px = barPx(sb);
+    const px = barPx({ ...sb, calib });
     if (!px) return;
-    const st = sbStyle({ ...sb, glow: glowValue() });
-    const x = sb.x * natural.w * k;
-    const y = sb.y * natural.h * k;
-    const w = px * k;
-    const halo = st.glow ? st.glow.color : 'none';
-    const hw = st.glow ? Math.max(2, st.glow.size) : 0;
-    if (st.glow) layer.append(mk('line', { x1: x, y1: y, x2: x + w, y2: y, stroke: halo, 'stroke-width': 4 + 2 * hw, 'stroke-opacity': 0.7 }));
-    layer.append(mk('line', { x1: x, y1: y, x2: x + w, y2: y, stroke: st.color, 'stroke-width': 4 }));
+    const st = sbStyle({ ...sb, ...look() });
+    const k = pxPerPt();
+    const x = sb.x * natural.w * kn;
+    const y = sb.y * natural.h * kn;
+    const w = px * kn;
+    const lw = st.width * k;
+    const line = document.createElement('div');
+    Object.assign(line.style, {
+      position: 'absolute', left: `${x}px`, top: `${y - lw / 2}px`, width: `${w}px`, height: `${lw}px`, background: st.color, pointerEvents: 'none',
+      filter: st.glow ? [0.25, 0.5, 1].map((m) => `drop-shadow(0 0 ${st.glow.size * k * m}px ${st.glow.color})`).join(' ') : '',
+    });
+    layer.append(line);
     const label = sb.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '';
     if (label) {
-      const t = mk('text', { x: x + w / 2, y: y - 7, 'text-anchor': 'middle', 'font-family': 'Arial, Helvetica, sans-serif', 'font-size': 16, fill: st.color, stroke: halo, 'stroke-width': hw, 'paint-order': 'stroke', 'stroke-linejoin': 'round' });
+      const lh = st.size * 1.2 * k;
+      const t = document.createElement('div');
+      t.className = 'sb-label';
       t.textContent = label;
+      t.title = '上下にドラッグして、線との間隔を変える';
+      Object.assign(t.style, {
+        position: 'absolute', left: `${x + w / 2}px`, top: `${y - lw / 2 - st.gap * k - lh}px`, transform: 'translateX(-50%)', whiteSpace: 'nowrap',
+        fontFamily: 'Arial, Helvetica, sans-serif', fontSize: `${st.size * k}px`, lineHeight: `${lh}px`, color: st.color,
+        textShadow: st.glow ? shadow(st.glow, k) : 'none',
+      });
+      t.onpointerdown = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        textDrag = { y: e.clientY, gap: look().gap };
+      };
       layer.append(t);
     }
   };
@@ -179,37 +196,36 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     showCalib();
     drawSB();
   };
-  calibBtn.onclick = () => {
-    calibrating = !calibrating;
-    calibBtn.classList.toggle('on', calibrating);
+  recalBtn.onclick = () => {
+    // 次にドラッグした線で、較正し直す
+    calib = null;
     showCalib();
   };
-  calibIn.onchange = () => {
-    const v = parseLen(calibIn.value);
-    if (pendingCalibPx) tryCalib();
-    else if (v && calib) {
-      // 較正の長さだけを直した
-      calib = { ...calib, len: v.len, unit: v.unit };
-      if (sb) sb.calib = calib;
-    }
-    showCalib();
-    drawSB();
-  };
+  // 長さを書き換えた：較正済みならバーの長さを変える。未較正なら、いまのバー（なぞった線）でこの長さとして較正する
   lenIn.onchange = () => {
     const v = parseLen(lenIn.value);
-    if (!sb || !v) return;
+    if (!sb || !v) return drawSB();
+    if (!calib && sb.px > 0) {
+      calib = { px: sb.px, len: v.len, unit: v.unit };
+      delete sb.px;
+    }
     sb.len = v.len;
     sb.unit = v.unit;
-    if (metersPerPx(calib)) delete sb.px;
+    showCalib();
     drawSB();
   };
+  for (const el of [colorSel, glowChk, glowSize, sizeIn, widthIn, gapIn]) el.oninput = el.onchange = () => drawSB();
   colorSel.onchange = () => {
-    if (sb) sb.color = colorSel.value;
     // 光彩の既定：黒は有り、白は無し
     glowChk.checked = colorSel.value === 'black';
     drawSB();
   };
-  glowChk.onchange = glowSize.oninput = () => drawSB();
+  presetSel.onchange = () => {
+    const p = (sbPresets || [])[+presetSel.value];
+    if (p) setFields(p.sb);
+    presetSel.value = '';
+    drawSB();
+  };
   $('#sb-del').onclick = () => {
     sb = null;
     lenIn.value = '';
@@ -222,38 +238,40 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     sbDrag = { x0: p.x, y: p.y, x1: p.x };
   };
   const onSbMove = (e) => {
+    if (textDrag) {
+      gapIn.value = String(Math.max(0, Math.round((textDrag.gap - (e.clientY - textDrag.y) / pxPerPt()) * 2) / 2));
+      return drawSB();
+    }
     if (!sbDrag) return;
     sbDrag.x1 = natPt(e).x;
-    drawSB({ x1: sbDrag.x0, x2: sbDrag.x1, y: sbDrag.y, calib: calibrating });
+    drawSB({ x1: sbDrag.x0, x2: sbDrag.x1, y: sbDrag.y });
   };
   const onSbUp = () => {
+    textDrag = null;
     if (!sbDrag) return;
     const d = sbDrag;
     sbDrag = null;
     const px = Math.abs(d.x1 - d.x0);
     const left = Math.min(d.x0, d.x1);
     if (px < 3) return drawSB();
-    if (calibrating) {
-      calibrating = false;
-      calibBtn.classList.remove('on');
-      pendingCalibPx = px;
-      tryCalib();
-      showCalib();
-      return drawSB();
-    }
     const r4 = (v) => Math.round(v * 10000) / 10000;
-    sb = { ...(sb || {}), x: r4(left / natural.w), y: r4(d.y / natural.h), color: colorSel.value };
-    if (metersPerPx(calib)) {
-      // 較正済み：なぞった長さを、切りのよい長さにし、バーもその長さにする
-      sb.calib = calib;
+    sb = { ...(sb || {}), x: r4(left / natural.w), y: r4(d.y / natural.h) };
+    if (calib) {
+      // 較正済み：引いた長さを、切りのよい長さにし、バーもその長さにする
       Object.assign(sb, niceLen(px, calib));
       delete sb.px;
       lenIn.value = fmtLen(sb.len, sb.unit);
     } else {
+      // 未較正：引いた線（もとのバーをなぞった線）を、長さの欄の値として較正する
       sb.px = Math.round(px * 10) / 10;
       const v = parseLen(lenIn.value);
-      if (v) Object.assign(sb, v);
+      if (v) {
+        calib = { px: sb.px, len: v.len, unit: v.unit };
+        Object.assign(sb, v);
+        delete sb.px;
+      } else lenIn.focus();
     }
+    showCalib();
     drawSB();
   };
   window.addEventListener('pointermove', onSbMove);
@@ -263,15 +281,17 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     if (!sbOK) return undefined;
     lenIn.onchange();
     if (!sb) return null;
-    const out = { ...sb, color: colorSel.value };
-    const g = glowValue();
-    const dflt = colorSel.value === 'white' ? 0 : 3;
-    if (g === dflt) delete out.glow;
-    else out.glow = g;
-    if (out.color === 'black') delete out.color;
-    if (calib && metersPerPx(calib)) out.calib = calib;
-    return out;
+    const o = { ...sb, ...look() };
+    if (calib) o.calib = calib;
+    else delete o.calib;
+    // 既定と同じ値は書かない
+    if (o.color === 'black') delete o.color;
+    if (o.glow === (colorSel.value === 'white' ? 0 : SB_DEFAULT.glow)) delete o.glow;
+    for (const key of ['size', 'width']) if (o[key] === SB_DEFAULT[key]) delete o[key];
+    if (o.gap === SB_DEFAULT.gap) delete o.gap;
+    return o;
   };
+  const sbLook = () => (sbOK ? look() : null);
 
   let drag = null;
   const onDown = (e) => {
@@ -349,8 +369,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
       const v = dlg.returnValue;
       if (v === 'ok') {
         const full = l <= 0.0005 && t <= 0.0005 && r >= 0.9995 && b >= 0.9995;
-        resolve({ crop: full ? 'clear' : [r3(l), r3(t), r3(r), r3(b)], fit: fitSel.value, scalebar: sbResult() });
-      } else if (v === 'clear') resolve({ crop: 'clear', fit: fitSel.value, scalebar: sbResult() });
+        resolve({ crop: full ? 'clear' : [r3(l), r3(t), r3(r), r3(b)], fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked });
+      } else if (v === 'clear') resolve({ crop: 'clear', fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked });
       else if (v === 'remove') resolve({ remove: true });
       else resolve(null);
     };
