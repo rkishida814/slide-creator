@@ -10,9 +10,12 @@ import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { openCrop } from './crop.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
 import { VERSION } from './version.js';
+import { tiffToPng } from './tiff.js';
 
 const $ = (s) => document.querySelector(s);
-const IMAGE_RE = /\.(png|jpe?g|gif|svg|webp)$/i;
+const IMAGE_RE = /\.(png|jpe?g|gif|svg|webp|tiff?)$/i;
+// Chrome が表示できないので、読み込むときに変換する画像（HEIC は JPEG に、TIFF は PNG に）
+const CONV_RE = /\.(heic|heif|tiff?)$/i;
 // 画像のあるボックスで、画像を見ながらトリミングする画面を開く
 function openImageCrop(b) {
   const el = curSlide().elements.find((x) => x.path === b.path && x.type === 'image');
@@ -67,6 +70,7 @@ const S = {
   outline: true,
   imageSizes: new Map(),
   imageURLs: new Map(),
+  imageErrors: new Map(), // 読めなかった画像の場所 → 理由
   heicJpegs: new Map(), // HEIC の場所 → メモリの中で変えた JPEG
   layoutFiles: [], // 取り込めるレイアウト（サブフォルダの layout.yaml）
   importFor: null, // 「レイアウトを取り込む」の欄を開いているボックスの path
@@ -140,7 +144,7 @@ function collectImages(node, out) {
 async function loadImage(src) {
   if (S.imageSizes.has(src)) return;
   try {
-    const url = HEIC_RE.test(src) ? URL.createObjectURL(await heicBlob(src)) : await S.source.imageURL(src);
+    const url = CONV_RE.test(src) ? URL.createObjectURL(await heicBlob(src)) : await S.source.imageURL(src);
     // decode() は画面が隠れていると終わらないことがあるので、onload で待つ
     const img = await new Promise((res, rej) => {
       const im = new Image();
@@ -150,8 +154,10 @@ async function loadImage(src) {
     });
     S.imageURLs.set(src, url);
     S.imageSizes.set(src, { w: img.naturalWidth, h: img.naturalHeight });
-  } catch {
+    S.imageErrors.delete(src);
+  } catch (e) {
     S.imageSizes.set(src, null);
+    S.imageErrors.set(src, e?.name === 'NotFoundError' ? 'フォルダにありません' : e?.message || 'ブラウザで表示できない形式か、壊れたファイルです');
   }
 }
 
@@ -181,6 +187,11 @@ async function rebuild() {
     });
     if (resolved.background?.image) srcs.add(String(resolved.background.image));
     await Promise.all([...srcs].map(loadImage));
+    // 使っている画像のうち読めないものがあれば、名前と理由を知らせる（同じ知らせは繰り返さない）
+    const bad = [...srcs].filter((x) => S.imageSizes.get(x) === null).map((x) => `${x.split('/').pop()}（${S.imageErrors.get(x) || '理由は分かりません'}）`);
+    const msg = bad.length ? `読めない画像があります：${bad.slice(0, 3).join('、')}${bad.length > 3 ? ` ほか ${bad.length - 3} 枚` : ''}` : '';
+    if (msg && msg !== S.lastImageMsg) status(msg, true);
+    S.lastImageMsg = msg;
     // 選択肢には、フォルダの画像に加えて layout.yaml で使っている画像も入れる（Web 上のフォルダは一覧できないため）
     for (const x of srcs) if (!S.assets.includes(x)) S.assets.push(x);
     S.layout = layoutDoc(resolved, { imageSize: (src) => S.imageSizes.get(src) || null });
@@ -3743,7 +3754,7 @@ async function doImport(box, file, page) {
 
 async function cropDialog(box, node, el) {
   const nat = S.imageSizes.get(String(node.image));
-  if (!nat) return status('画像が読めません', true);
+  if (!nat) return status(`画像を読めません：${S.imageErrors.get(String(node.image)) || '理由は分かりません'}`, true);
   const cell = el?.cell || box.rect;
   const result = await openCrop({
     src: String(node.image),
@@ -3849,7 +3860,7 @@ async function pickImageFile() {
   }
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = 'image/png,image/jpeg,image/gif,image/svg+xml,image/webp,image/heic,image/heif,.heic,.heif';
+  input.accept = 'image/png,image/jpeg,image/gif,image/svg+xml,image/webp,image/heic,image/heif,.heic,.heif,image/tiff,.tif,.tiff';
   const file = await new Promise((res) => {
     input.onchange = () => res(input.files[0] || null);
     input.addEventListener('cancel', () => res(null));
@@ -3900,8 +3911,8 @@ function imageDropTarget(e) {
 
 async function dropImage(box, files) {
   if (!box) return status(S.layer === 'main' ? '画像は、空・文字・画像のボックスの上で離してください' : '画像のドラッグは、ふつうの編集の画面でだけ使えます', true);
-  const file = files.find((f) => f.type.startsWith('image/') || HEIC_RE.test(f.name));
-  if (!file) return status('画像のファイルではありません（png・jpeg・gif・svg・webp・heic を置けます）', true);
+  const file = files.find((f) => f.type.startsWith('image/') || CONV_RE.test(f.name));
+  if (!file) return status('画像のファイルではありません（png・jpeg・gif・svg・webp・heic・tiff を置けます）', true);
   if (!S.source?.writable) return status('画像は、フォルダを開いているときだけ足せます', true);
   const path = await importImageFile(file);
   if (!path) return;
@@ -3937,7 +3948,7 @@ function heicBlob(path) {
   if (!S.heicJpegs.has(path)) {
     const msg = `${path.split('/').pop()} を読み込んでいます…`;
     status(msg);
-    const p = S.source.readBlob(path).then(heicToJpeg);
+    const p = S.source.readBlob(path).then(HEIC_RE.test(path) ? heicToJpeg : tiffToPng);
     p.then(() => $('#status').textContent === msg && status(''), () => S.heicJpegs.delete(path));
     S.heicJpegs.set(path, p);
   }
@@ -5588,7 +5599,7 @@ function bgRows(cur, write, opts = {}) {
     const acts = h('div', 'actions');
     acts.append(btn('画像を見ながらトリミング…', async () => {
       const nat = S.imageSizes.get(String(base.image));
-      if (!nat) return status('画像が読めません', true);
+      if (!nat) return status(`画像を読めません：${S.imageErrors.get(String(base.image)) || '理由は分かりません'}`, true);
       const r = opts.rect;
       const result = await openCrop({
         src: String(base.image),
@@ -6146,7 +6157,7 @@ async function exportPPTX() {
   try {
     status('PPTX を作成中…');
     const { underlines, textBgs } = await measureForPPTX();
-    const pres = await buildPPTX(window.PptxGenJS, S.layout, async (src) => ({ data: await blobToDataURL(await (HEIC_RE.test(src) ? heicBlob(src) : S.source.readBlob(src))) }), { underlines, textBgs });
+    const pres = await buildPPTX(window.PptxGenJS, S.layout, async (src) => ({ data: await blobToDataURL(await (CONV_RE.test(src) ? heicBlob(src) : S.source.readBlob(src))) }), { underlines, textBgs });
     const blob = await finishPPTX(pres, window.JSZip, 'blob');
     const name = `${S.source.name}.pptx`;
     if (S.source.writable && !S.source.memory) {
