@@ -281,7 +281,8 @@ function renderPreview() {
   // プレビューに直接書いていたら、カーソルの位置を覚えておき、描き直したあとに戻す
   if (S.inline) {
     const ed = S.inline.ed;
-    S.inlineRestore = { path: S.inline.path, pos: offsetsIn(ed), focus: ed.ownerDocument.activeElement === ed };
+    // カーソルが上付き・下付きの中にあったかも覚える（描き直したあと、文字数だけで戻すと、外にいたのに中に戻ることがある）
+    S.inlineRestore = { path: S.inline.path, pos: offsetsIn(ed), focus: ed.ownerDocument.activeElement === ed, inScript: caretInScript(ed) };
     S.support?.ctl.detach();
     S.inline = null;
   }
@@ -684,7 +685,7 @@ function setupFrame() {
     S.support?.ctl.detach();
     S.inline = null;
   }
-  if (S.support && S.layer === 'main') startInline(rs && rs.path === S.support.path ? { pos: rs.pos, focus: rs.focus } : { focus: false });
+  if (S.support && S.layer === 'main') startInline(rs && rs.path === S.support.path ? { pos: rs.pos, focus: rs.focus, inScript: rs.inScript } : { focus: false });
   if (S.fitPending) releaseFit();
   // 文字がボックスからはみ出していれば（ほかの操作で縮んだときなど）、下を押し下げて伸ばす。
   // 同じボックスを同じ高さで 2 度は試さない（伸ばせなかったときに繰り返さない）
@@ -4868,10 +4869,21 @@ function placeCaret(ed, how) {
   if (r) {
     D.getSelection().removeAllRanges();
     D.getSelection().addRange(r);
-    // 押した位置・末尾にカーソルを出したときは、上付き・下付きの末尾にいても、その外から書き始める
-    if (!how.pos) escapeScript(ed);
+    // 押した位置・末尾にカーソルを出したときと、描き直す前に上付き・下付きの外にいたときは、
+    // 上付き・下付きの末尾にいても、その外から書き始める
+    if (!how.pos || how.inScript === false) escapeScript(ed);
   }
   positionSupport(); // カーソルの位置に合わせてパネルを置く（ボックスが大きいとき）
+}
+// カーソルが上付き・下付きの中（幅の無い空白だけの中も含む）にあるか
+function caretInScript(ed) {
+  const sel = ed.ownerDocument.getSelection();
+  if (!sel?.rangeCount) return false;
+  const r = sel.getRangeAt(0);
+  if (!ed.contains(r.startContainer)) return false;
+  const n = r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer;
+  const sc = n?.closest?.('sup, sub');
+  return !!(sc && ed.contains(sc));
 }
 // カーソルを出して書いているか（選んだだけの状態でないか）
 function edFocused() {
