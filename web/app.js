@@ -3992,6 +3992,66 @@ function textCtl(opts, onCommit) {
     sel.addRange(saved);
     return true;
   };
+  // カーソルのある上付き・下付きの要素（無ければ null）
+  const scriptAt = (r) => {
+    const n = r ? (r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer) : null;
+    const sc = n?.closest?.('sup, sub');
+    return sc && ed && ed.contains(sc) ? sc : null;
+  };
+  // x²・x₂ のボタンを、カーソルが上付き・下付きの中にあるあいだ押した状態に見せる
+  const markScript = () => {
+    const sc = saved && saved.collapsed ? scriptAt(saved) : null;
+    bar.querySelector('.rich-sup')?.classList.toggle('on', sc?.nodeName === 'SUP');
+    bar.querySelector('.rich-sub')?.classList.toggle('on', sc?.nodeName === 'SUB');
+  };
+  // 上付き・下付きの切り替え（カーソルだけのとき）。Chrome に任せると、外したつもりでも続きが上付き・下付きのままになるので、
+  // 要素を自分で作る・分ける。カーソルの位置には幅の無い空白（書き出すときに消す）を置き、その中・後ろにカーソルを置く
+  const toggleScript = (tag) => {
+    if (!saved || !ed.contains(saved.startContainer)) return;
+    if (D.activeElement !== ed) ed.focus({ preventScroll: true });
+    restoreSel();
+    const sel = D.getSelection();
+    const r = sel.getRangeAt(0);
+    const put = (node) => {
+      const c = D.createRange();
+      c.setStart(node, 1);
+      c.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(c);
+    };
+    const cur = scriptAt(r);
+    if (cur) {
+      // 外に出る。カーソルが途中なら、そこで 2 つに分ける
+      const tail = D.createRange();
+      tail.setStart(r.startContainer, r.startOffset);
+      tail.setEnd(cur, cur.childNodes.length);
+      const frag = tail.extractContents();
+      const z = D.createTextNode('\u200b');
+      cur.after(z);
+      if (frag.textContent.replace(/\u200b/g, '')) {
+        const rest = cur.cloneNode(false);
+        rest.append(frag);
+        z.after(rest);
+      }
+      if (cur.nodeName.toLowerCase() === tag) put(z);
+      else {
+        // 上付きの中で x₂（またはその逆）：反対の付き方に切り替える
+        const el = D.createElement(tag);
+        const zz = D.createTextNode('\u200b');
+        el.append(zz);
+        z.after(el);
+        put(zz);
+      }
+    } else {
+      const el = D.createElement(tag);
+      const z = D.createTextNode('\u200b');
+      el.append(z);
+      r.insertNode(el);
+      put(z);
+    }
+    saveSel();
+    markScript();
+  };
   const iconBtn = (cls, html, title, fn) => {
     const b = h('button', `rich-btn ${cls}`);
     b.type = 'button';
@@ -4006,6 +4066,8 @@ function textCtl(opts, onCommit) {
   const exec = (cmd) => () => {
     if (!hasSel() && (cmd === 'bold' || cmd === 'italic') && opts.onBoxToggle) return opts.onBoxToggle(cmd);
     if (!ed) return;
+    // 文字を選ばずに x²・x₂ を押したとき：ここから打つ文字の上付き・下付きを、押すたびに入れる・外す
+    if ((cmd === 'superscript' || cmd === 'subscript') && !hasSel()) return toggleScript(cmd === 'superscript' ? 'sup' : 'sub');
     restoreSel();
     const wasRange = hasSel();
     D.execCommand('styleWithCSS', false, false);
@@ -4079,6 +4141,7 @@ function textCtl(opts, onCommit) {
     saved = sel.getRangeAt(0).cloneRange();
     if (document.activeElement !== sizeIn) sizeIn.value = String(sizeAt(saved));
     tellSel();
+    markScript();
     opts.onSelChange?.();
     // パネルをカーソルの右に置いているときは、カーソルが動いたら追いかける
     if (S.support?.atCaret) requestAnimationFrame(positionSupport);

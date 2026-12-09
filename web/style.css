@@ -305,6 +305,7 @@ legend { padding: 0 4px 0 0; }
 .support-more .row, .support-fonts .row { grid-template-columns: var(--label-w, 7em) minmax(0, 1fr); }
 .rich-glow span { font-family: 'Times New Roman', serif; font-size: 16px; text-shadow: 0 0 3px #f5b400, 0 0 6px #f5b400; }
 .rich-glow.on { background: #fff6c2; }
+.rich-sup.on, .rich-sub.on { background: #dbe8fb; border-color: #4a7fd6; }
 .rich-image { gap: 2px; }
 .rich-image .arr { font-size: 10px; }
 .rich-thumb { flex-direction: row !important; align-items: center !important; gap: 8px; }
