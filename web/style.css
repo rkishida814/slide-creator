@@ -356,3 +356,28 @@ aside.collapsed > .aside-toggle { align-self: center; margin: 8px 0 0; }
 #crop-dialog .chk input { margin-top: 0; }
 #crop-dialog label > select { width: auto; max-width: 24em; }
 #crop-values { color: var(--text, #222); }
+/* 書式パネル：アイコンにまとめた並び（2026-12-10） */
+.support { width: 344px; }
+.rich-break { flex-basis: 100%; height: 0; }
+.rich-bar .rich-drop.near { position: relative; }
+.rich-bar .rich-drop.near .rich-menu { right: auto; min-width: 0; }
+.rich-iconsel { gap: 1px; padding: 0 4px !important; }
+.rich-iconsel .arr, .rich-hl + .rich-arrow { font-size: 10px; }
+.rich-menu .rich-iconopt { width: 34px; height: 30px; padding: 0 !important; display: inline-flex; align-items: center; justify-content: center; border-color: transparent; background: transparent; }
+.rich-menu .rich-iconopt:hover { background: #eef0f3; }
+.rich-menu .rich-iconopt.on { background: #e3e5e8; border-color: transparent; }
+.rich-hl { gap: 3px; }
+.rich-hl .bar { display: block; width: 12px; height: 12px; border-radius: 2px; border: 1px solid rgba(0,0,0,.2); }
+.rich-hl.on { background: #fff6c2; }
+.rich-drop > .rich-btn:first-child:not(.rich-arrow) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.rich-drop > .rich-btn:first-child:not(.rich-arrow) + .rich-arrow { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 0; }
+.rich-menu .tb-alpha { width: 4.5em; }
+/* 余白：「余白」を見出しにして、文字・画像はその下の項目として小さく出す。数値の欄と ▾ を同じ高さの 1 つの欄にする */
+.rich-pads { gap: 6px; }
+.pad-title { font-size: 13px; font-weight: 600; color: var(--text, #222); margin-right: 2px; }
+.pad-sub { font-size: 12px; color: var(--muted); }
+.pad-field { display: inline-flex; align-items: stretch; height: 28px; }
+.support .pad-field .rich-pad { width: 4.2em; height: 28px; box-sizing: border-box; margin: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.pad-field .rich-drop { display: inline-flex; }
+.pad-field .rich-arrow { height: 28px !important; box-sizing: border-box; margin: 0; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.pad-unit { font-size: 12px; color: var(--muted); }

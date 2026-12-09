@@ -3431,7 +3431,7 @@ function paddingRow(box, node, targets) {
   // ふだんは、上下と左右を 1 つずつの欄で同時に変える（ほかの 2 つの組の行と同じ並べ方）
   const pairIn = (ks) => {
     const same = v[ks[0]] === v[ks[1]];
-    return numEl(same ? v[ks[0]] ?? 0 : '', same ? '0' : '別々', (x) => {
+    return numEl(same ? v[ks[0]] ?? 0 : '', same ? '0' : 'Custom', (x) => {
       for (const k of ks) v[k] = x === '' ? 0 : +x;
       write();
     }, 0.5);
@@ -3453,7 +3453,7 @@ function paddingRow(box, node, targets) {
   det.open = S.padOpen || v[0] !== v[2] || v[1] !== v[3];
   det.ontoggle = () => (S.padOpen = det.open);
   const sum = document.createElement('summary');
-  sum.textContent = '上・右・下・左を別々に設定する';
+  sum.textContent = '上・右・下・左を個別に設定する';
   det.append(sum, four);
   const r = fullRow(pair);
   const rd = row('', det);
@@ -4914,6 +4914,7 @@ function textCtl(opts, onCommit) {
       }));
       item('• 通常', 'normal');
       item('不可視', 'hidden');
+      opts.bulletMenuExtra?.(menu, close);
     }),
   );
 
@@ -5312,6 +5313,8 @@ function textCtl(opts, onCommit) {
     },
     paraSpaceAt,
     applyParaSpace,
+    dropMenu,
+    iconBtn,
     // ボックス全体の色・大きさが変わったとき、ボタンの表示を合わせる
     refresh: () => {
       if (document.activeElement !== sizeIn) sizeIn.value = String(sizeAt(saved));
@@ -5710,6 +5713,28 @@ function buildSupport(box) {
     boxFont: () => font(),
     boxParaSpace: () => node().para_space ?? inh().para_space ?? 0,
     onSelChange: () => showSpace(),
+    // 箇条書きの ▾ のメニューの下に、見出しアイコン（段落の頭に置く画像）を出す
+    bulletMenuExtra: (menu, close) => {
+      const n = node();
+      menu.append(h('div', 'rich-menu-label', '見出しアイコン'));
+      const line = h('div', 'rich-menu-row');
+      line.append(
+        selectEl([['', 'なし'], ...[...new Set([...S.assets, ...(n.icon ? [String(n.icon)] : [])])].map((a) => [a, a.split('/').pop()])], n.icon ?? '', (v) => {
+          close();
+          set('icon', v || undefined);
+        }),
+        pickBtn((p) => {
+          close();
+          return set('icon', p);
+        }),
+      );
+      menu.append(line);
+      if (n.icon) {
+        const sz = h('div', 'rich-menu-row');
+        sz.append(h('span', null, '大きさ'), numEl(n.icon_size ?? font().size ?? DEFAULT_SIZE, '', (v) => +v > 0 && set('icon_size', +v)), h('span', null, 'pt'));
+        menu.append(sz);
+      }
+    },
     // 書いている文字で、ボックスの高さを変える必要があるか
     needsFit: () => {
       const inl = S.inline;
@@ -5764,7 +5789,112 @@ function buildSupport(box) {
   glowBtn.classList.toggle('on', !!font().glow);
   glowBtn.onmousedown = (e) => {
     e.preventDefault();
-    set(['font', 'glow'], font().glow ? undefined : true);
+    const on = !font().glow;
+    glowBtn.classList.toggle('on', on);
+    set(['font', 'glow'], on ? true : undefined);
+  };
+  // 色の候補（このスライドで使っている色と、決まった色）を並べ、押した色を use に渡す。最後に「ほかの色」の欄
+  const swatchMenu = (menu, label, presets, now, use) => {
+    menu.append(h('div', 'rich-menu-label', label));
+    const sw = h('div', 'rich-swatches');
+    for (const c of [...new Set([...presets, ...usedColors()].map((x) => x.toUpperCase()))]) {
+      const b = ctl.iconBtn('rich-swatch', '', c, () => use(c));
+      b.style.background = c;
+      sw.append(b);
+    }
+    const pick = document.createElement('input');
+    pick.type = 'color';
+    pick.className = 'rich-color';
+    pick.value = normColor(now) || '#ffffff';
+    pick.onchange = () => use(pick.value);
+    const line = h('div', 'rich-menu-row');
+    line.append(h('span', null, 'ほかの色'), pick);
+    menu.append(sw, line);
+  };
+  const glowObj = () => (typeof font().glow === 'object' ? plain(font().glow) : {});
+  const glowDrop = ctl.dropMenu('光彩の色', (menu, close) => {
+    swatchMenu(menu, '光彩の色', ['#FFFFFF', '#000000', '#FFFF00'], glowObj().color || '#ffffff', (c) => {
+      close();
+      glowBtn.classList.add('on');
+      set(['font', 'glow'], { ...glowObj(), color: c });
+    });
+  });
+  glowDrop.prepend(glowBtn);
+
+  // 下地（文字の後ろの蛍光ペン）：ペンを押すと付ける・外す。▾ で色と透明度
+  const tbCur = () => {
+    const raw = node().text_bg;
+    return raw && typeof raw === 'object' ? plain(raw) : raw ? { color: String(raw) } : null;
+  };
+  const tbWrite = (patch) => {
+    const next = { ...(tbCur() || {}), ...patch };
+    for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
+    return set('text_bg', next);
+  };
+  const hlBtn = ctl.iconBtn('rich-hl', '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M12 2.5l5.5 5.5-7.5 7.5H5.5V10.5z"/><path d="M5.5 10.5l5 5"/><path d="M3 18.5h5"/></svg><span class="bar"></span>', '下地（蛍光ペン。もう一度押すと外す）', () => {
+    if (tbCur()?.color) set('text_bg', undefined);
+    else tbWrite({ color: S.lastTextBg || '#ffff00' });
+    showHl(!tbCur()?.color, tbCur()?.color || S.lastTextBg || '#ffff00');
+  });
+  const showHl = (on, color) => {
+    hlBtn.classList.toggle('on', on);
+    hlBtn.querySelector('.bar').style.background = normColor(color) || '#ffff00';
+  };
+  showHl(!!tbCur()?.color, tbCur()?.color || S.lastTextBg || '#ffff00');
+  const hlDrop = ctl.dropMenu('下地の色と透明度', (menu, close) => {
+    swatchMenu(menu, '下地の色', ['#FFFF00', '#00FF00', '#00FFFF', '#FF66CC', '#FFC000'], tbCur()?.color || S.lastTextBg || '#ffff00', (c) => {
+      close();
+      S.lastTextBg = c;
+      showHl(true, c);
+      tbWrite({ color: c });
+    });
+    const cur0 = tbCur();
+    const t = numEl(cur0?.color ? Math.round((1 - Number(cur0.opacity ?? 1)) * 100) : 0, '', (v) => {
+      const x = Math.min(100, Math.max(0, +v || 0));
+      showHl(true, tbCur()?.color || S.lastTextBg || '#ffff00');
+      tbWrite({ color: tbCur()?.color || S.lastTextBg || '#ffff00', opacity: x ? Math.round((1 - x / 100) * 100) / 100 : undefined });
+    }, 5);
+    t.className = 'tb-alpha';
+    const line = h('div', 'rich-menu-row');
+    line.append(h('span', null, '透明度'), t, h('span', null, '%'));
+    menu.append(line);
+    if (cur0?.color) menu.append(ctl.iconBtn('rich-item', '下地を外す', '', () => {
+      close();
+      showHl(false, cur0.color);
+      set('text_bg', undefined);
+    }));
+  });
+  hlDrop.prepend(hlBtn);
+
+  // 揃え方（横・縦）：いまの揃え方のアイコンを出し、押すとアイコンを並べたメニューを開く
+  const ALIGN_ICONS = {
+    left: '<svg viewBox="0 0 18 18" width="18" height="18" stroke="currentColor" stroke-width="1.5"><path d="M2 3.5h14M2 7.5h9M2 11.5h14M2 15.5h9"/></svg>',
+    center: '<svg viewBox="0 0 18 18" width="18" height="18" stroke="currentColor" stroke-width="1.5"><path d="M2 3.5h14M4.5 7.5h9M2 11.5h14M4.5 15.5h9"/></svg>',
+    right: '<svg viewBox="0 0 18 18" width="18" height="18" stroke="currentColor" stroke-width="1.5"><path d="M2 3.5h14M7 7.5h9M2 11.5h14M7 15.5h9"/></svg>',
+  };
+  const vIcon = (y) => `<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="15" height="15" rx="1.5" stroke-width="1.1" opacity=".55"/><path d="M4.5 ${y}h9M4.5 ${y + 3}h9" stroke-width="1.6"/></svg>`;
+  const VALIGN_ICONS = { top: vIcon(5), middle: vIcon(7.5), bottom: vIcon(10) };
+  const alignPick = (key, icons, opts, title, now) => {
+    let cur = now;
+    const d = ctl.dropMenu(title, (menu, close) => {
+      menu.append(h('div', 'rich-menu-label', title));
+      const line = h('div', 'rich-menu-row');
+      for (const [v, label] of opts) {
+        const b = ctl.iconBtn(`rich-iconopt${v === cur ? ' on' : ''}`, icons[v], label, () => {
+          close();
+          cur = v;
+          arrow.innerHTML = `${icons[v]}<span class="arr">▾</span>`;
+          set(key, v);
+        });
+        line.append(b);
+      }
+      menu.append(line);
+    });
+    d.classList.add('near');
+    const arrow = d.querySelector('.rich-arrow');
+    arrow.classList.add('rich-iconsel');
+    arrow.innerHTML = `${icons[cur] || icons[opts[0][0]]}<span class="arr">▾</span>`;
+    return d;
   };
   // 画像：▾ で、Finder から選ぶか、フォルダの画像を選ぶ。画像は文字の裏に置く
   const imgWrap = h('span', 'rich-drop');
@@ -5849,7 +5979,7 @@ function buildSupport(box) {
   };
   const defPad = padOf(defaultPadding('text'));
   const padIn = (key, cur) => {
-    const i = numEl(padOf(cur), '別々', (v) => {
+    const i = numEl(padOf(cur), 'Custom', (v) => {
       if (v === '' || !(+v >= 0)) return;
       const n = Math.round(+v * 1000) / 1000;
       set(key, n === defPad ? undefined : n);
@@ -5864,7 +5994,7 @@ function buildSupport(box) {
     const wrapD = h('span', 'rich-drop');
     const btn = h('button', 'rich-btn rich-arrow', '▾');
     btn.type = 'button';
-    btn.title = '上・右・下・左を別々に設定する';
+    btn.title = '上・右・下・左を個別に設定する';
     const menu = h('div', 'rich-menu');
     menu.hidden = true;
     padMenus.push(menu);
@@ -5898,13 +6028,28 @@ function buildSupport(box) {
     wrapD.append(btn, menu);
     return wrapD;
   };
+  // 数値の欄と ▾ を 1 つの欄に見せる
+  const padField = (inp, drop) => {
+    const f = h('span', 'pad-field');
+    f.append(inp, drop);
+    return f;
+  };
   const grpPad = h('span', 'rich-group rich-pads');
   grpPad.append(
-    h('span', 'rich-unit', '余白 文字'), padIn('padding', node().padding ?? defaultPadding('text')), padDrop('padding', () => node().padding ?? defaultPadding('text'), true),
-    h('span', 'rich-unit', '画像'), padIn('image_padding', imagePadding(node())), padDrop('image_padding', () => imagePadding(node()), false),
-    h('span', 'rich-unit', u0),
+    h('span', 'pad-title', '余白'),
+    h('span', 'pad-sub', '文字'), padField(padIn('padding', node().padding ?? defaultPadding('text')), padDrop('padding', () => node().padding ?? defaultPadding('text'), true)),
+    h('span', 'pad-sub', '画像'), padField(padIn('image_padding', imagePadding(node())), padDrop('image_padding', () => imagePadding(node()), false)),
+    h('span', 'pad-unit', u0),
   );
-  ctl.bar.append(h('span', 'rich-sep'), glowBtn, imgWrap, grpPad);
+  // 並び：1 行目 文字の飾り・色・大きさ ／ 2 行目 箇条書き・揃え方・下地・光彩・画像 ／ 3 行目 余白
+  const n00 = node();
+  const i00 = inh();
+  const k00 = cur()?.kind;
+  const alignH = alignPick('align', ALIGN_ICONS, H_OPTS, '揃え方（横）', n00.align ?? i00.align ?? alignDefault(k00, n00, 'align'));
+  const alignV = alignPick('valign', VALIGN_ICONS, V_OPTS, '揃え方（縦）', n00.valign ?? i00.valign ?? alignDefault(k00, n00, 'valign'));
+  const bulletGrp = ctl.bar.querySelector('.rich-bullet')?.parentElement;
+  if (bulletGrp) bulletGrp.before(h('span', 'rich-break'));
+  ctl.bar.append(alignH, alignV, h('span', 'rich-sep'), hlDrop, glowDrop, imgWrap, h('span', 'rich-break'), grpPad);
   document.addEventListener('mousedown', function outside(e) {
     if (!el.isConnected) return document.removeEventListener('mousedown', outside);
     if (!e.target.closest?.('.rich-drop')) {
@@ -5976,21 +6121,9 @@ function buildSupport(box) {
   spaceIn.title = 'ドラッグで選んだ段落どうしの間隔（1 つの段落の中なら、その段落の前の間隔）';
   more.append(
     fullRow(pairLine(
-      ['揃え方（横）', selectEl(H_OPTS, n0.align ?? i0.align ?? alignDefault(b0?.kind, n0, 'align'), (v) => set('align', v))],
-      ['揃え方（縦）', selectEl(V_OPTS, n0.valign ?? i0.valign ?? alignDefault(b0?.kind, n0, 'valign'), (v) => set('valign', v))],
-    )),
-    fullRow(pairLine(
       ['行間', numEl(n0.line_height ?? i0.line_height ?? 1.2, '', (v) => +v > 0 && set('line_height', +v), 0.05), '倍'],
       ['段落の間隔', spaceIn, 'pt'],
     )),
-    ...textBgRows(b0, n0, (b, k, v) => set(k, v)),
-    // 光彩の色の既定は白（光彩を付けていなくても白を出す。付けるかどうかは書式の「光彩」のボタンで切り替える）
-    row('光彩の色', h2(colorEl((typeof f0.glow === 'object' && f0.glow.color) || '#ffffff', (v) => set(['font', 'glow'], v ? { ...(typeof f0.glow === 'object' ? f0.glow : {}), color: v } : undefined)))),
-    row('見出しアイコン', h2(
-      selectEl([['', 'なし'], ...[...new Set([...S.assets, ...(n0.icon ? [String(n0.icon)] : [])])].map((a) => [a, a.split('/').pop()])], n0.icon ?? '', (v) => set('icon', v || undefined)),
-      pickBtn((p) => set('icon', p)),
-    )),
-    ...(n0.icon ? [row('アイコンの大きさ', h2(numEl(n0.icon_size ?? f0.size ?? DEFAULT_SIZE, '', (v) => +v > 0 && set('icon_size', +v)), 'pt'))] : []),
     row('', checkEl('テキストの下に生じた余白を別のボックスにする', n0.split_below !== false, (x) => {
       const b = cur();
       if (!b) return;
