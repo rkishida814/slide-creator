@@ -5042,12 +5042,16 @@ function textCtl(opts, onCommit) {
   };
 
   // 段落の間隔を変える段落：選んだ範囲が複数の段落にまたがれば、その範囲の中の段落どうしの間（2 つ目以降の段落の前）。
-  // 1 つの段落の中なら、その段落の前。書く欄に範囲もカーソルも無ければ null（ボックス全体の段落の間隔を変える）
+  // 1 つの段落の中なら、その段落の前。ただし最初の段落の前には間隔を付けないので、最初の段落の中なら次の段落の前
+  // （段落が 1 つだけのボックスなら null）。書く欄に範囲もカーソルも無ければ null（ボックス全体の段落の間隔を変える）
   const spaceTargets = () => {
     if (!ed || !saved || !ed.contains(saved.commonAncestorContainer)) return null;
     const ds = blocksIn(saved);
     if (!ds.length) return null;
-    return ds.length > 1 ? ds.slice(1) : ds;
+    if (ds.length > 1) return ds.slice(1);
+    if (ds[0] !== ed.firstElementChild) return ds;
+    const next = ds[0].nextElementSibling;
+    return next ? [next] : null;
   };
   // 選んだ段落の間隔（pt）。段落に書いていなければ、ボックスの段落の間隔。そろっていなければ ''
   const paraSpaceAt = () => {
