@@ -1,6 +1,6 @@
 // slide-creator ブラウザ版
 import { resolveDoc } from '../src/core/resolve.js';
-import { layoutDoc, ARROW_DEFAULT, alignDefault } from '../src/core/layout.js';
+import { layoutDoc, ARROW_DEFAULT, alignDefault, hasBoxText } from '../src/core/layout.js';
 import { renderHTML, loadUsedFonts, measureUnderlines, hasImageUnderline, measureTextBgs, hasTextBg, FONTS, JA_FONTS, DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
 import { buildPPTX, finishPPTX } from '../src/core/pptx.js';
@@ -273,6 +273,7 @@ section.slide { position: absolute; left: 0; top: 0; box-shadow: 0 1px 6px rgba(
 .sel { z-index: 10; }
 .drop { z-index: 11; }
 .grab { z-index: 12; }
+.rsz { position: absolute; display: none; z-index: 13; background: #fff; border-style: solid; border-color: #2563eb; box-sizing: border-box; cursor: nwse-resize; }
 `;
 
 function renderPreview() {
@@ -363,7 +364,7 @@ function setupFrame() {
   doc.body.classList.toggle('bgedit', S.layer === 'bg');
   if (S.tool) doc.body.style.cursor = 'crosshair';
   S.ppu = sec.getBoundingClientRect().width / S.layout.width; // キャンバスの単位あたりの px
-  for (const cls of ['hov', 'sel', 'drop', 'grab']) {
+  for (const cls of ['hov', 'sel', 'drop', 'grab', 'rsz']) {
     const d = doc.createElement('div');
     d.className = cls;
     sec.append(d);
@@ -398,6 +399,14 @@ function setupFrame() {
     if (edFocused() && S.layer === 'main' && pickAt(e)?.path === S.inline.path) {
       e.preventDefault();
       downInEd = true;
+      return;
+    }
+    // 右下のつまみ：拡大・縮小
+    if (e.target.classList?.contains('rsz')) {
+      e.preventDefault();
+      const r0 = selectionRect();
+      const kind = resizeKind();
+      if (r0 && kind) drag = { resize: { kind, r0, plans: kind === 'split' ? { cols: resizePlan(S.sel, 'cols'), rows: resizePlan(S.sel, 'rows') } : null }, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
       return;
     }
     // テキストボックス・矢印を置く道具を選んでいるときは、ドラッグした範囲（向き）に置く
@@ -508,6 +517,13 @@ function setupFrame() {
       if (drag.hold) grabOn(drag);
     }
     if (!drag.moving) return;
+    if (drag.resize) {
+      const f = resizeFactor(drag.resize, drag.p0, canvasPoint(e));
+      drag.resize.f = f;
+      const r = drag.resize.r0;
+      showGhost({ rect: { x: r.x, y: r.y, w: r.w * f, h: r.h * f } });
+      return;
+    }
     // 選んだボックスを、空きのある範囲で動かす（動かす向きは、最初に大きく動かした方の軸）
     if (drag.slide && drag.grabbed) {
       const p = canvasPoint(e);
@@ -520,7 +536,7 @@ function setupFrame() {
       for (const b of sl.shifted || []) shiftBox(b, 0, 0);
       if (!plan) {
         sl.d = 0;
-        return status(sl.axis === 'x' ? '選んだボックスの左右どちらにも、隣り合う空のボックスがありません' : '選んだボックスの上下どちらにも、隣り合う空のボックスがありません', true);
+        return status(`${sl.axis === 'x' ? '左右' : '上下'}に動かせません：${slideWhyNot(S.sel, sl.axis === 'x' ? 'cols' : 'rows')}`, true);
       }
       const d = Math.max(-plan.maxNeg, Math.min(plan.maxPos, sl.axis === 'x' ? dx : dy));
       sl.d = d;
@@ -581,6 +597,11 @@ function setupFrame() {
     clearTimeout(d.hold);
     clearTimeout(d.slideArm);
     showGrab(null);
+    if (d.resize) {
+      dragged = true;
+      if (d.moving && d.resize.f && Math.abs(d.resize.f - 1) > 1e-3) return applyResize(d.resize, d.resize.f);
+      return;
+    }
     if (d.slide) {
       for (const b of d.slide.shifted || []) shiftBox(b, 0, 0);
       dragged = true;
@@ -1297,6 +1318,16 @@ function applyView() {
   // 選んだ印：中身が見えるよう、線は少し透かし、塗りはごく薄くする
   selEl.style.outline = `${2 / s}px solid rgba(37, 99, 235, .5)`;
   selEl.style.background = 'rgba(37, 99, 235, .035)';
+  // 右下のつまみ：斜めにドラッグして、選んだボックスを縦横比を保って拡大・縮小する
+  const rz = sec.querySelector('.rsz');
+  if (rz) {
+    const ok = !S.dragSel && selRect && S.layer === 'main' && !edFocused() && resizeKind();
+    rz.style.display = ok ? 'block' : 'none';
+    if (ok) {
+      const z = 11 / s;
+      Object.assign(rz.style, { left: `${(selRect.x + selRect.w) * ppu - z / 2}px`, top: `${(selRect.y + selRect.h) * ppu - z / 2}px`, width: `${z}px`, height: `${z}px`, borderWidth: `${1.5 / s}px` });
+    }
+  }
   const one = S.selected ? findBox(S.selected) : null;
   $('#btn-split').disabled = !(one && one.src && isLeaf(one) && !one.free);
   $('#btn-zoom-fit').disabled = !(S.sel || []).length;
@@ -1426,13 +1457,157 @@ function lineGuide(b, p, dir) {
 }
 // ---- 選んだボックスを、分割の中で左右・上下に動かす。後ろ（前）の空きのボックスを縮め、前（後ろ）の空きを広げる（無ければ作る）
 // dir：'cols'（左右に動かす）／'rows'（上下）。選んだボックスを、その向きに分けている最も近い分割ごとにまとめる
+// ---- 拡大・縮小（右下のつまみ）。縦横比を保つ。文字の大きさは変えず、折り返しが変わるだけ。画像は枠に合わせて大きさが変わる
+// 選んだボックスが、すべて自由な位置のもの（矢印を除く）なら 'free'、すべて分割の中のものなら 'split'
+function resizeKind() {
+  const bs = (S.sel || []).map(findBox);
+  if (!bs.length || bs.some((b) => !b || !b.src)) return null;
+  if (bs.every((b) => b.free && b.kind !== 'arrow')) return 'free';
+  if (bs.every((b) => !b.free)) return 'split';
+  return null;
+}
+// 分割の中：選んだボックスを、その向きに分けている分割の中で伸び縮みさせる。右（下）の空きを縮めて広げ、縮めたら空きを作る（広げる）。
+// 内側の並びに空きが無ければ、外側の並びで試す（無ければ、縮めることだけできる）
+function resizePlan(paths, dir) {
+  const slide = curSlide();
+  const sel = (paths || []).map(findBox);
+  if (!sel.length || sel.some((x) => !x || x.free)) return null;
+  const chains = sel.map((s0) => {
+    const out = [];
+    for (let c = s0, A = c.parent ? findBox(c.parent) : null; A; c = A, A = c.parent ? findBox(c.parent) : null) {
+      if (A.kind === 'split' && A.node?.split === dir && A.src) out.push({ A, c });
+    }
+    return out;
+  });
+  const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
+  const S0 = (b) => (dir === 'rows' ? b.rect.y : b.rect.x);
+  const depth = Math.max(0, ...chains.map((c) => c.length));
+  let first = null;
+  for (let lv = 0; lv < depth; lv++) {
+    const groups = new Map();
+    let ok = true;
+    for (const ch of chains) {
+      const hit = ch[Math.min(lv, ch.length - 1)];
+      if (!hit) {
+        ok = false;
+        break;
+      }
+      const kids = slide.boxes.filter((b) => b.parent === hit.A.path);
+      const k = kids.findIndex((x) => x.path === hit.c.path);
+      if (kids.length !== (hit.A.node.children || []).length || k < 0) {
+        ok = false;
+        break;
+      }
+      const g = groups.get(hit.A.path) || { A: hit.A, kids, i: k, j: k };
+      g.i = Math.min(g.i, k);
+      g.j = Math.max(g.j, k);
+      groups.set(hit.A.path, g);
+    }
+    if (!ok || !groups.size) continue;
+    let fmax = Infinity;
+    for (const g of groups.values()) {
+      const { kids, i, j } = g;
+      g.gap = kids.length > 1 ? Math.max(0, S0(kids[1]) - (S0(kids[0]) + L(kids[0]))) : 0;
+      g.after = j + 1 < kids.length && isEmptySpace(kids[j + 1]) ? kids[j + 1] : null;
+      g.sum = kids.slice(i, j + 1).reduce((a, b) => a + L(b), 0);
+      fmax = Math.min(fmax, g.after ? 1 + (L(g.after) + g.gap) / g.sum : 1);
+    }
+    const plan = { dir, groups: [...groups.values()], fmax };
+    if (fmax > 1 + 1e-4) return plan;
+    first ||= plan;
+  }
+  return first;
+}
+// つまみを動かした量から、倍率（縦横比を保つので 1 つ）。動かせる範囲に収める
+function resizeFactor(rs, p0, p) {
+  const r = rs.r0;
+  const dx = p.x - p0.x;
+  const dy = p.y - p0.y;
+  let f = 1 + (dx * r.w + dy * r.h) / (r.w * r.w + r.h * r.h);
+  const fmin = Math.max(pxToUnit(16) / Math.min(r.w, r.h), 0.05);
+  let fmax = Infinity;
+  if (rs.kind === 'split') {
+    // 縦と横の両方で広げられる分だけ
+    for (const k of ['cols', 'rows']) fmax = Math.min(fmax, rs.plans[k] ? rs.plans[k].fmax : 1);
+  } else {
+    const R = curSlide().rect;
+    fmax = Math.min((R.x + R.w - r.x) / r.w, (R.y + R.h - r.y) / r.h);
+  }
+  f = Math.max(fmin, Math.min(fmax, f));
+  return f;
+}
+async function applyResize(rs, f) {
+  const u = S.layout.unit;
+  if (rs.kind === 'free') {
+    // 選んだ範囲の左上を中心に、位置と大きさを f 倍にする
+    const r = rs.r0;
+    const files = new Set();
+    for (const b of (S.sel || []).map(findBox).filter(Boolean)) {
+      const doc = S.files[b.src.file].doc;
+      setProp(doc, b.src.path, 'x', round2(r.x + (b.rect.x - r.x) * f));
+      setProp(doc, b.src.path, 'y', round2(r.y + (b.rect.y - r.y) * f));
+      setProp(doc, b.src.path, 'w', round2(b.rect.w * f));
+      setProp(doc, b.src.path, 'h', round2(b.rect.h * f));
+      files.add(b.src.file);
+    }
+    await Promise.all([...files].map((x) => fileChanged(x)));
+    return;
+  }
+  const sel = [...(S.sel || [])];
+  const files = new Set();
+  for (const plan of [rs.plans.cols, rs.plans.rows]) {
+    if (!plan) continue;
+    const dir = plan.dir;
+    const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
+    for (const g of plan.groups) {
+      const { A, kids, i, j, gap } = g;
+      const doc = S.files[A.src.file].doc;
+      const seq = doc.getIn([...A.src.path, 'children'], true);
+      if (!YAML.isSeq(seq)) continue;
+      const r0 = Array.isArray(A.node?.ratio) && A.node.ratio.length === kids.length ? A.node.ratio : null;
+      const ent = kids.map((k, n) => ({ len: L(k), str: !!(r0 && typeof r0[n] === 'string'), node: seq.items[n] }));
+      const delta = (f - 1) * g.sum;
+      if (delta < 0 && !g.after && -delta - gap <= pxToUnit(3)) continue; // 空きを作れるほど縮めていない
+      for (let n = i; n <= j; n++) ent[n].len *= f;
+      if (g.after) {
+        ent[j + 1].len -= delta;
+        if (ent[j + 1].len < pxToUnit(3)) {
+          // 空きを使い切った：空きのボックスを消し、間の gap の分も最後のボックスに回す
+          ent[j].len += ent[j + 1].len + gap;
+          ent[j + 1] = null;
+        }
+      } else if (delta < 0) {
+        ent.splice(j + 1, 0, { len: -delta - gap, str: false, node: doc.createNode({}), fresh: true });
+      }
+      const kept = ent.filter(Boolean);
+      seq.items = kept.map((x) => x.node);
+      const ratio = kept.map((x) => (x.str ? `${round2(x.len)}${u}` : round4(x.len)));
+      if (ratio.every((x) => typeof x === 'string')) {
+        const fi = kept.findIndex((x) => x.fresh);
+        ratio[fi >= 0 ? fi : kept.length - 1] = 1;
+      }
+      setProp(doc, A.src.path, 'ratio', ratio);
+      files.add(A.src.file);
+    }
+  }
+  await Promise.all([...files].map((x) => fileChanged(x)));
+  setSel(sel.filter((p) => findBox(p)));
+  applyView();
+  renderProps();
+}
 // 空きとして使えるボックス：空のボックスか、中が空のボックスだけの枠
+// 一度書いて消したボックスは text: '' が残り、種類は「文字」になる。文字が空で、画像・背景・枠線も無いボックスは、空きとみなす
+function isBlankLeaf(x) {
+  if (x.kind === 'empty') return true;
+  if (x.kind !== 'text') return false;
+  const n = x.node || {};
+  return !hasBoxText(typeof n === 'string' ? { text: n } : n) && n.background == null && n.border == null;
+}
 function isEmptySpace(b) {
   if (!b) return false;
-  if (b.kind === 'empty') return true;
-  if (b.kind !== 'split' && b.kind !== 'grid') return false;
+  if (b.kind !== 'split' && b.kind !== 'grid') return isBlankLeaf(b);
   const leaves = curSlide().boxes.filter((x) => x !== b && within(x, b) && !curSlide().boxes.some((y) => y.parent === x.path));
-  return leaves.length > 0 && leaves.every((x) => x.kind === 'empty');
+  return leaves.length > 0 && leaves.every(isBlankLeaf);
 }
 function slidePlan(paths, dir) {
   const slide = curSlide();
@@ -1485,6 +1660,24 @@ function slidePlan(paths, dir) {
     if (maxPos > 1e-4 || maxNeg > 1e-4) return { dir, groups: [...groups.values()], maxPos, maxNeg };
   }
   return null;
+}
+// 動かせないときの理由（いちばん内側の並びで、選んだボックスの両隣が何か）
+function slideWhyNot(paths, dir) {
+  const s0 = findBox((paths || [])[0]);
+  if (!s0) return '選んだボックスが見つかりません';
+  if (s0.free) return '自由な位置のボックスは、ふつうのドラッグで動かします';
+  let c = s0;
+  let A = c.parent ? findBox(c.parent) : null;
+  while (A && !(A.kind === 'split' && A.node?.split === dir)) {
+    c = A;
+    A = c.parent ? findBox(c.parent) : null;
+  }
+  if (!A) return dir === 'cols' ? '左右に並べた分割の中にありません' : '上下に並べた分割の中にありません';
+  const kids = curSlide().boxes.filter((b) => b.parent === A.path);
+  const k = kids.findIndex((x) => x.path === c.path);
+  const name = (b) => (!b ? '無し' : isEmptySpace(b) ? '空き' : { text: '文字のボックス', image: '画像のボックス', split: '分けた枠', grid: '格子', empty: '空き' }[b.kind] || b.kind);
+  const [p, n] = dir === 'cols' ? ['左', '右'] : ['上', '下'];
+  return `${p}隣は${name(kids[k - 1])}、${n}隣は${name(kids[k + 1])}です（空きのボックスが隣にあるときだけ動かせます）`;
 }
 async function applySlide(plan, d) {
   const { dir } = plan;
