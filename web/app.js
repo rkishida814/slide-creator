@@ -938,8 +938,9 @@ async function fitImagesBelow(paths) {
     const need = Math.ceil(Math.max(...boxes.map(needOf)) * 100) / 100;
     const cur = Math.max(...boxes.map((b) => b.rect.h));
     if (cur - need < 0.01) return status('画像の上下に余白はありません。');
-    const r = resizeSelectionCross(lca, 'rows', need - cur);
-    if (r && r.then) await r;
+    let r = resizeSelectionCross(lca, 'rows', need - cur);
+    if (r && r.then) r = await r;
+    if (!r) return status('この段の高さは変えられないため、画像の上下の余白を詰められません。', true);
     return status('画像の上下の余白を詰めました');
   }
   // 縮められたものだけを数える（行×列のマス目の中の画像などは、ボックスの高さを変えられない）
@@ -968,7 +969,10 @@ function fitImageBelow(box, quiet = false) {
   if (box.rect.h - need < 0.01) return quiet ? null : (status('画像の上下に余白はありません。'), null);
   // 空きのボックスは作らない。ボックスを縮め、空いた分はすぐ下のボックスが受け取る（下のボックスが上に伸びる）
   const c = sizeCtrl(box, 'rows');
-  const r = c && resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need));
+  // 行×列のマス目の中の画像は詰めない（外側の段を縮めると、マス目全体が 1 枚の画像の分だけ縮んでしまう）
+  let inGrid = false;
+  for (let b = box; c && b && b.path !== c.child.path; b = b.parent ? findBox(b.parent) : null) if (b !== box && b.kind === 'grid') inGrid = true;
+  const r = c && !inGrid && resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need));
   if (!r) {
     if (!quiet) status('このボックスの高さは変えられないため、画像の上下の余白を詰められません（行×列のマス目の中など）。', true);
     return null;
@@ -4133,7 +4137,8 @@ function resizeAlong(c, dir, v, extra = []) {
     q = q.parent ? findBox(q.parent) : null;
   }
   status(dir === 'rows' ? '下に空きのボックスが足りないので、この高さにはできません。' : '右に空きのボックスが足りないので、この幅にはできません。', true);
-  return true;
+  // 変えられなかった。null ではなく false にする（長さの欄は null のとき別の書き方をするため）
+  return false;
 }
 
 function findTemplateName(box) {
