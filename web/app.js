@@ -415,7 +415,8 @@ function setupFrame() {
         // 広げられる空きが入れ子の中にあるときは、同じ向きの分割をまとめてから計り直す
         if (!(d0.resize.plans.cols?.fmax > 1) || !(d0.resize.plans.rows?.fmax > 1)) {
           d0.resize.pending = true;
-          flattenForSel(S.sel).then((ns) => {
+          const dirs = ['cols', 'rows'].filter((k) => !(d0.resize.plans[k]?.fmax > 1));
+          flattenForSel(S.sel, dirs).then((ns) => {
             if (ns) {
               d0.resize.r0 = selectionRect() || d0.resize.r0;
               mk();
@@ -458,13 +459,7 @@ function setupFrame() {
         if (drag !== d0 || d0.moving) return;
         d0.slide = { plans: {} };
         grabOn(d0);
-        // 入れ子の同じ向きの分割は、先に 1 つの並びにまとめる（まとめ終わるまで、動かすのを待つ）
-        if (!slidePlan(S.sel, 'cols') || !slidePlan(S.sel, 'rows')) {
-          d0.slide.pending = true;
-          const ns = await flattenForSel(S.sel);
-          if (ns) d0.box = findBox(ns.find((p) => p === d0.box.path) || ns[0]) || d0.box;
-          d0.slide.pending = false;
-        }
+
         // 選んだボックス全体を、つかんだ印で囲む
         const bs = (S.sel || []).map(findBox).filter(Boolean);
         if (bs.length > 1) {
@@ -557,7 +552,18 @@ function setupFrame() {
       const dy = p.y - drag.p0.y;
       if (!sl.axis && Math.max(Math.abs(dx), Math.abs(dy)) > pxToUnit(4)) sl.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
       if (!sl.axis || sl.pending) return;
-      const plan = (sl.plans[sl.axis] ??= slidePlan(S.sel, sl.axis === 'x' ? 'cols' : 'rows'));
+      const sdir = sl.axis === 'x' ? 'cols' : 'rows';
+      let plan = (sl.plans[sl.axis] ??= slidePlan(S.sel, sdir));
+      if (!plan && !sl.flat) {
+        // 空きが同じ向きの入れ子の分割の中にあるとき（[画像, [画像, 空き]] など）は、その向きの入れ子を 1 つの並びにまとめてから計り直す
+        sl.flat = true;
+        sl.pending = true;
+        flattenForSel(S.sel, [sdir]).then((ns) => {
+          if (ns) sl.plans = {};
+          sl.pending = false;
+        });
+        return;
+      }
       for (const b of sl.shifted || []) shiftBox(b, 0, 0);
       if (!plan) {
         sl.d = 0;
@@ -1688,7 +1694,7 @@ function slidePlan(paths, dir) {
 }
 // 同じ向きの分割の中に、同じ向きの分割が入っているとき（[画像, [画像, 空き]] など）、見た目を変えずに 1 つの並びにまとめる。
 // 選んだボックスの上にある分割だけが対象。まとめたら、選んだボックスの新しい path を返す（何もしなければ null）
-async function flattenForSel(paths) {
+async function flattenForSel(paths, dirs = ['rows', 'cols']) {
   const slide = curSlide();
   let sel = [...(paths || [])];
   let changed = false;
@@ -1699,8 +1705,8 @@ async function flattenForSel(paths) {
     for (const p of sel) {
       for (let c = findBox(p); c && c.parent; c = findBox(c.parent)) {
         const P = findBox(c.parent);
-        if (c.kind !== 'split' || !P || P.kind !== 'split' || P.node?.split !== c.node?.split || !c.src || !P.src || c.src.file !== P.src.file) continue;
-        if (Object.keys(c.node || {}).some((k) => !['split', 'ratio', 'children'].includes(k)) || P.node.gap != null) continue;
+        if (c.kind !== 'split' || !P || P.kind !== 'split' || P.node?.split !== c.node?.split || !dirs.includes(c.node.split) || !c.src || !P.src || c.src.file !== P.src.file) continue;
+        if (Object.keys(c.node || {}).some((k) => !k.startsWith('__') && !['split', 'ratio', 'children'].includes(k)) || P.node.gap != null) continue;
         hit = { A: c, P };
         break;
       }
