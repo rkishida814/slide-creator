@@ -96,6 +96,11 @@ button.tool.on { background: var(--text); color: #fff; border-color: var(--text)
 #crop-rect i[data-h=sw] { left: -6px; bottom: -6px; cursor: nesw-resize; }
 #crop-rect i[data-h=se] { right: -6px; bottom: -6px; cursor: nwse-resize; }
 .crop-tools { display: flex; gap: 16px; align-items: center; margin-top: 8px; color: var(--muted); }
+.sb-tools { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line, #ddd); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+.sb-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.sb-hint { color: var(--muted); }
+#sb-btn.on, #sb-calib.on { background: #dbe8fb; border-color: #4a7fd6; }
+#sb-layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; cursor: crosshair; overflow: visible; }
 .crop-buttons { display: flex; gap: 6px; margin-top: 10px; align-items: center; }
 .crop-buttons .sep { flex: 1; background: none; }
 

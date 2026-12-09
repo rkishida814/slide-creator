@@ -2,6 +2,7 @@
 // 描く要素（rect / image / text）の絶対座標をキャンバスの単位で返す。
 // ファイルやブラウザに依存しない（ブラウザ版でもそのまま使う）。
 import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, isBgTree } from './units.js';
+import { barPx, sbStyle, fmtLen } from './scalebar.js';
 
 // 親から子へ引き継ぐ設定
 const INHERIT = ['align', 'valign', 'fit', 'font', 'line_height', 'para_space'];
@@ -254,6 +255,31 @@ function layoutImage(node, rect, style, path, ctx) {
     ctx.issues.push({ level: 'warn', path, msg: `画像の解像度が低い: ${Math.round(dpi)} dpi（基準 ${ctx.minDpi}）${src}` });
   }
   ctx.elements.push({ type: 'image', path, src, rect: disp, cell: rect, crop: [l, t, r, b], natural: nat, dpi: Math.round(dpi) });
+  // スケールバー：元画像の画素の位置を、表示している画像の位置に直して描く
+  const sb = node.scalebar;
+  if (sb && typeof sb === 'object') {
+    const px = barPx(sb);
+    if (!px) {
+      ctx.issues.push({ level: 'warn', path, msg: 'scalebar の長さが決まらない（較正の calib か、画素の px が要る）' });
+      return;
+    }
+    const X = (u) => disp.x + ((u / nat.w - l) / (r - l)) * disp.w;
+    const Y = (v) => disp.y + ((v / nat.h - t) / (b - t)) * disp.h;
+    const st = sbStyle(sb);
+    const x0 = Number(sb.x ?? 0.05) * nat.w;
+    const y0 = Number(sb.y ?? 0.92) * nat.h;
+    const u = ctx.unit;
+    const sizeU = convert(st.size, 'pt', u);
+    const bx1 = X(x0);
+    const bx2 = X(x0 + px);
+    ctx.elements.push({
+      type: 'scalebar', path, x1: bx1, x2: bx2, y: Y(y0),
+      rect: { x: bx1, y: Y(y0) - sizeU * 1.5, w: bx2 - bx1, h: sizeU * 1.5 + convert(st.width, 'pt', u) },
+      label: sb.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : String(sb.label ?? ''),
+      color: st.color, glow: st.glow, width: st.width, size: st.size,
+      wu: convert(st.width, 'pt', u), sizeU: convert(st.size, 'pt', u), glowU: st.glow ? convert(st.glow.size, 'pt', u) : 0,
+    });
+  }
 }
 
 // 背景を分けた木。ボックスと同じ配置の計算で、背景だけを描く。

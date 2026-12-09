@@ -53,6 +53,23 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
         });
         // 光彩は pptxgenjs で付けられないので、書き出した後で足す（finishPPTX）
         if (e.glow) (pres.__shapeGlows ||= {})[e.path] = e.glow;
+      } else if (e.type === 'scalebar') {
+        // スケールバー：横の線（光彩は書き出した後で足す）と、その上の中央に長さの文字
+        const x = Math.min(e.x1, e.x2);
+        const w = Math.abs(e.x2 - e.x1);
+        const name = `${e.path} スケールバー`;
+        slide.addShape(pres.ShapeType.line, { x: x * k, y: e.y * k, w: w * k, h: 0, line: { color: hex(e.color, '000000'), width: e.width, cap: 'flat' }, objectName: name });
+        if (e.glow) (pres.__shapeGlows ||= {})[name] = e.glow;
+        if (e.label) {
+          const lh = e.sizeU * 1.2;
+          const tw = Math.max(w, e.sizeU * e.label.length) + e.sizeU * 2;
+          const glow = e.glow ? { color: hex(e.glow.color, 'FFFFFF'), size: e.glow.size, opacity: e.glow.opacity } : undefined;
+          slide.addText(e.label, {
+            x: (x + w / 2 - tw / 2) * k, y: (e.y - e.wu / 2 - e.sizeU * 0.15 - lh) * k, w: tw * k, h: lh * k,
+            fontFace: 'Arial', fontSize: e.size, color: hex(e.color, '000000'), align: 'center', valign: 'bottom', margin: 0,
+            wrap: false, fit: 'none', ...(glow ? { glow } : {}), objectName: `${e.path} スケールバーの文字`,
+          });
+        }
       } else if (e.type === 'missing') {
         slide.addShape(pres.ShapeType.rect, { ...box, fill: { color: 'FFDDDD' }, line: { color: 'FF0000', width: 1 } });
         slide.addText(`画像が無い: ${e.src}`, { ...box, fontSize: 10, color: 'CC0000', align: 'center', valign: 'middle' });

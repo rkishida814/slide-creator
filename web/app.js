@@ -3765,12 +3765,14 @@ async function cropDialog(box, node, el) {
     lockDefault: (node.fit ?? box.inherited?.fit) === 'cover',
     fit: node.fit ?? box.inherited?.fit ?? 'contain',
     fitOpts: FIT_OPTS,
+    scalebar: node.scalebar ?? null,
   });
   if (!result) return;
   // 画像を削除：ボックスから画像とトリミングを外す（フォルダの画像のファイルは残す）
   if (result.remove) return editMany(box, [['image', undefined], ['crop', undefined]]).then(() => status('画像を削除しました（⌘Z で戻せます）'));
   const pairs = [['crop', result.crop === 'clear' ? undefined : result.crop]];
   if (result.fit !== (node.fit ?? box.inherited?.fit ?? 'contain')) pairs.push(['fit', result.fit]);
+  if (result.scalebar !== undefined && JSON.stringify(result.scalebar) !== JSON.stringify(node.scalebar ?? null)) pairs.push(['scalebar', result.scalebar ?? undefined]);
   return editMany(box, pairs);
 }
 

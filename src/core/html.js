@@ -181,6 +181,21 @@ function arrowSVG(e, L) {
     + '</svg>';
 }
 
+// スケールバー：横の線と、その上の中央に長さの文字。光彩は、線は drop-shadow、文字は text-shadow で付ける
+function scalebarHTML(e, L) {
+  const g = e.glow;
+  const filt = g ? `filter:${[0.25, 0.5, 1].map((k) => `drop-shadow(0 0 ${L(e.glowU * k)} ${rgba(g.color, g.opacity, '#ffffff')})`).join(' ')};` : '';
+  const x = Math.min(e.x1, e.x2);
+  const w = Math.abs(e.x2 - e.x1);
+  const lh = e.sizeU * 1.2;
+  const top = e.y - e.wu / 2 - e.sizeU * 0.15 - lh;
+  const line = `<div class="sbar" style="position:absolute;left:${L(x)};top:${L(e.y - e.wu / 2)};width:${L(w)};height:${L(e.wu)};background:${e.color};pointer-events:none;${filt}"></div>`;
+  const text = e.label
+    ? `<div class="sbar" style="position:absolute;left:${L(x + w / 2)};top:${L(top)};transform:translateX(-50%);white-space:nowrap;font-family:Arial,Helvetica,sans-serif;font-size:${e.size}pt;line-height:${L(lh)};color:${e.color};pointer-events:none;${g ? `text-shadow:${glowCSS(g)};` : ''}">${esc(e.label)}</div>`
+    : '';
+  return line + text;
+}
+
 function renderElement(e, L, opts) {
   const data = `data-path="${esc(e.path)}"`;
   if (e.type === 'rect') {
@@ -189,6 +204,7 @@ function renderElement(e, L, opts) {
     return `<div ${data} style="${pos(e.rect, L)};background:${e.fill ? color(e.fill) : 'transparent'};border:${bw} solid ${bc}"></div>`;
   }
   if (e.type === 'arrow') return arrowSVG(e, L);
+  if (e.type === 'scalebar') return scalebarHTML(e, L);
   if (e.type === 'missing') return `<div ${data} class="missing" style="${pos(e.rect, L)}"></div>`;
   if (e.type === 'image') {
     const [l, t, r, b] = e.crop;

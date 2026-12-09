@@ -60,11 +60,29 @@
 <dialog id="crop-dialog">
   <form method="dialog">
     <h3>トリミング <small id="crop-src"></small></h3>
-    <div id="crop-area"><img id="crop-img" alt=""><div id="crop-rect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+    <div id="crop-area"><img id="crop-img" alt=""><div id="crop-rect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div><svg id="sb-layer" hidden></svg></div>
     <div class="crop-tools">
       <label>収め方 <select id="crop-fit"></select></label>
       <label class="chk"><input type="checkbox" id="crop-lock"> 表示するボックスと同じ縦横比にする</label>
       <span id="crop-values"></span>
+      <button type="button" id="sb-btn" title="画像の上をドラッグして、横のスケールバーを置く">スケールバー</button>
+    </div>
+    <div class="sb-tools" id="sb-tools" hidden>
+      <div class="sb-row">
+        <b>較正</b>
+        <label>元のバーの長さ <input id="sb-calib-len" size="7" placeholder="10 µm"></label>
+        <button type="button" id="sb-calib">元のバーをなぞる</button>
+        <span id="sb-calib-info"></span>
+      </div>
+      <div class="sb-row">
+        <b>バー</b>
+        <span class="sb-hint">画像の上を横にドラッグして置く</span>
+        <label>長さ <input id="sb-len" size="7" placeholder="5 µm"></label>
+        <label>色 <select id="sb-color"><option value="black">黒</option><option value="white">白</option></select></label>
+        <label class="chk"><input type="checkbox" id="sb-glow"> 光彩</label>
+        <label>大きさ <input id="sb-glow-size" type="number" min="0.5" step="0.5" style="width:4em"> pt</label>
+        <button type="button" id="sb-del">スケールバーを外す</button>
+      </div>
     </div>
     <div class="crop-buttons">
       <button value="clear" id="crop-clear">トリミングを外す</button>
