@@ -5,7 +5,7 @@ import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx, SB_DEFAULT } fr
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets }) {
+export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets, otherImages = 0 }) {
   const dlg = $('#crop-dialog');
   const img = $('#crop-img');
   const rectEl = $('#crop-rect');
@@ -98,6 +98,9 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   const boldChk = $('#sb-bold');
   const presetSel = $('#sb-preset');
   const allChk = $('#sb-all');
+  const cropAllChk = $('#crop-all');
+  cropAllChk.checked = false;
+  $('#crop-all-row').hidden = !otherImages;
   let sb = scalebar && typeof scalebar === 'object' ? JSON.parse(JSON.stringify(scalebar)) : null;
   let calib = sb?.calib && metersPerPx(sb.calib) ? { ...sb.calib } : null;
   let sbDrag = null;
@@ -418,8 +421,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
       const v = dlg.returnValue;
       if (v === 'ok') {
         const full = l <= 0.0005 && t <= 0.0005 && r >= 0.9995 && b >= 0.9995;
-        resolve({ crop: full ? 'clear' : [r3(l), r3(t), r3(r), r3(b)], fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked });
-      } else if (v === 'clear') resolve({ crop: 'clear', fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked });
+        resolve({ crop: full ? 'clear' : [r3(l), r3(t), r3(r), r3(b)], fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked });
+      } else if (v === 'clear') resolve({ crop: 'clear', fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked });
       else if (v === 'remove') resolve({ remove: true });
       else resolve(null);
     };

@@ -4281,6 +4281,7 @@ async function cropDialog(box, node, el) {
     fitOpts: FIT_OPTS,
     scalebar: node.scalebar ?? null,
     ...scalebarCtx(box),
+    otherImages: otherImageBoxes(box).length,
   });
   if (!result) return;
   // 画像を削除：ボックスから画像とトリミングを外す（フォルダの画像のファイルは残す）
@@ -4297,7 +4298,28 @@ async function cropDialog(box, node, el) {
       for (const k of ['color', 'glow', 'size', 'width', 'gap', 'bold', 'dx']) setProp(doc, o.src.path, ['scalebar', k], lk[k]);
     }
   }
+  // このスライドのほかの画像にも、同じトリミングの大きさ（画像に対する幅・高さの割合）を書く。位置（左上）はそれぞれのまま。
+  // はみ出すときだけ、収まるところまで左上を戻す
+  if (result.cropAll) {
+    const c = result.crop === 'clear' ? [0, 0, 1, 1] : result.crop;
+    const w = c[2] - c[0];
+    const h = c[3] - c[1];
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    for (const o of otherImageBoxes(box)) {
+      const doc = S.files[o.src.file].doc;
+      const oc = Array.isArray(o.node.crop) && o.node.crop.length === 4 ? o.node.crop.map(Number) : [0, 0, 1, 1];
+      const l = Math.min(Math.max(0, oc[0]), 1 - w);
+      const t = Math.min(Math.max(0, oc[1]), 1 - h);
+      const full = w >= 0.9995 && h >= 0.9995;
+      setProp(doc, o.src.path, 'crop', full ? undefined : [r3(l), r3(t), r3(l + w), r3(t + h)]);
+    }
+  }
   return editMany(box, pairs);
+}
+
+// 同じスライドの、ほかの画像のボックス（layout.yaml に直接書いたもの）
+function otherImageBoxes(box) {
+  return (curSlide()?.boxes || []).filter((o) => o.path !== box.path && o.kind === 'image' && o.src?.mode === 'direct' && o.node && typeof o.node === 'object' && o.node.image != null);
 }
 
 // トリミング画面のスケールバーに渡すもの：スライドでの 1 画素あたりの大きさ（pt）と、同じスライドのほかのスケールバーの設定
