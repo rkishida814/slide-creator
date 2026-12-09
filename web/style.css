@@ -345,3 +345,14 @@ aside { position: relative; }
 aside.collapsed { width: 40px; min-width: 40px; resize: none; overflow: hidden; }
 aside.collapsed > section { display: none; }
 aside.collapsed > .aside-toggle { align-self: center; margin: 8px 0 0; }
+
+/* トリミング画面の設定欄：1 行ずつ並べ、項目の途中では折り返さない。区切りの .sep は空きを取るだけ（灰色の線にしない） */
+.crop-tools { flex-direction: column; align-items: stretch; gap: 6px; color: var(--text, #222); }
+.crop-row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.crop-row[hidden] { display: none; }
+#crop-dialog .crop-row .sep, #crop-dialog .sb-row .sep { flex: 1; min-width: 8px; width: auto; height: auto; background: none; border: 0; margin: 0; }
+#crop-dialog label, #crop-dialog label.chk, #crop-dialog button { white-space: nowrap; }
+#crop-dialog label.chk { align-items: center; }
+#crop-dialog .chk input { margin-top: 0; }
+#crop-dialog label > select { width: auto; max-width: 24em; }
+#crop-values { color: var(--text, #222); }

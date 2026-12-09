@@ -62,11 +62,16 @@
     <h3>トリミング <small id="crop-src"></small></h3>
     <div id="crop-area"><img id="crop-img" alt=""><div id="crop-rect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div><div id="sb-layer" hidden></div></div>
     <div class="crop-tools">
-      <label>収め方 <select id="crop-fit"></select></label>
-      <label class="chk"><input type="checkbox" id="crop-lock"> 表示するボックスと同じ縦横比にする</label>
-      <span id="crop-values"></span>
-      <label class="chk" id="crop-all-row"><input type="checkbox" id="crop-all"> 適用するとき、このスライドのほかの画像も同じトリミングの大きさにする（位置はそれぞれのまま）</label>
-      <button type="button" id="sb-btn" title="画像の上をドラッグして、横のスケールバーを置く">スケールバー</button>
+      <div class="crop-row">
+        <label>収め方 <select id="crop-fit"></select></label>
+        <label class="chk"><input type="checkbox" id="crop-lock"> 表示するボックスと同じ縦横比にする</label>
+        <span id="crop-values"></span>
+        <span class="sep"></span>
+        <button type="button" id="sb-btn" title="画像の上をドラッグして、横のスケールバーを置く">スケールバー</button>
+      </div>
+      <div class="crop-row" id="crop-all-row">
+        <label class="chk"><input type="checkbox" id="crop-all"> 適用するとき、このスライドのほかの画像も同じトリミングの大きさにする（位置はそれぞれのまま）</label>
+      </div>
     </div>
     <div class="sb-tools" id="sb-tools" hidden>
       <div class="sb-row">
