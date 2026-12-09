@@ -382,6 +382,12 @@ function setupFrame() {
       downInEd = true;
       return;
     }
+    // 書いているボックスの、文字の外（余白など）を押しても、書くのをやめない（別のボックスを選ぶまで書き続ける）
+    if (edFocused() && S.layer === 'main' && pickAt(e)?.path === S.inline.path) {
+      e.preventDefault();
+      downInEd = true;
+      return;
+    }
     // テキストボックス・矢印を置く道具を選んでいるときは、ドラッグした範囲（向き）に置く
     if (S.tool && S.layer === 'main') {
       e.preventDefault();
@@ -432,6 +438,9 @@ function setupFrame() {
     doc.body.style.cursor = d.swap ? 'grabbing' : 'move';
   };
   doc.addEventListener('mousemove', (e) => {
+    // ボタンをプレビューの外（ウィンドウの外など）で離すと mouseup が届かない。動きの中でボタンが離れていたら、そこでドラッグを終える
+    if (drag && e.buttons === 0) return onUp(drag.last || e);
+    if (drag) drag.last = e;
     if (!drag) {
       // 線で分割：マウスの下のボックスに、分ける位置の赤いガイド（横と縦）を出す
       if (S.tool === 'line') {
@@ -483,7 +492,7 @@ function setupFrame() {
         showGhost(railGuides(drag.rail));
         return;
       }
-      const { dx, dy } = railDelta(drag, p.x - drag.p0.x, p.y - drag.p0.y);
+      const { dx, dy } = clampFree(drag.box, railDelta(drag, p.x - drag.p0.x, p.y - drag.p0.y));
       for (const b of [drag.box, ...(drag.kids || [])]) shiftBox(b, dx, dy);
       showGrab({ rect: { ...drag.box.rect, x: drag.box.rect.x + dx, y: drag.box.rect.y + dy } });
       if (drag.rail) showGhost(railGuides(drag.rail));
@@ -509,7 +518,7 @@ function setupFrame() {
       applyView();
     }
   });
-  doc.addEventListener('mouseup', (e) => {
+  const onUp = (e) => {
     if (!drag) return;
     const d = drag;
     drag = null;
@@ -557,7 +566,7 @@ function setupFrame() {
       const p = canvasPoint(e);
       if (d.box.kind === 'arrow') return Promise.resolve(moveFree(d.box, p.x - d.p0.x, p.y - d.p0.y, d.free.end)).then(() => select(d.box.path));
       if (d.even?.at) return Promise.resolve(writeEven(d.even.members, d.even.axis, d.even.at)).then(() => select(d.box.path));
-      const { dx, dy } = railDelta(d, p.x - d.p0.x, p.y - d.p0.y);
+      const { dx, dy } = clampFree(d.box, railDelta(d, p.x - d.p0.x, p.y - d.p0.y));
       return Promise.resolve(moveFreeGroup(d.box, dx, dy)).then(() => select(d.box.path));
     }
     if (d.swap && d.row) {
@@ -578,7 +587,8 @@ function setupFrame() {
     if (r) setSel(S.layer === 'block' ? blocksLeaves(r.leaves) : r.leaves.map((l) => l.path));
     applyView();
     renderProps();
-  });
+  };
+  doc.addEventListener('mouseup', onUp);
   doc.addEventListener('mouseleave', () => {
     hover(null);
     if (S.tool === 'line' && !drag) showGhost(null);
@@ -1513,6 +1523,18 @@ function railDelta(d, dx, dy) {
   else ny = d.rail.y;
   return { dx: nx - r.x, dy: ny - r.y };
 }
+// 自由な位置のテキストボックスを、スライドの外に出さない（縁で止める）。すでに外にあるときは、内側へ戻る向きだけ動かせる
+function clampFree(box, { dx, dy }) {
+  const r = box.rect;
+  const W = S.layout.width;
+  const H = S.layout.height;
+  const fit = (v, d, len, max) => {
+    const lo = Math.min(0, v);
+    const hi = Math.max(max - len, v);
+    return Math.min(Math.max(v + d, lo), Math.max(lo, hi)) - v;
+  };
+  return { dx: fit(r.x, dx, r.w, W), dy: fit(r.y, dy, r.h, H) };
+}
 // レールのガイド（親の左上を通る十字の線）
 function railGuides(rail) {
   const W = S.layout.width;
@@ -1705,7 +1727,7 @@ function nudgeFree(box, dx, dy) {
     return writeEven(ev.members, ev.axis, evenPositions(ev.members, ev.root, ev.axis, g));
   }
   const par = groupParentOf(box);
-  const m = railDelta({ box, rail: par ? { x: par.rect.x, y: par.rect.y } : null }, dx, dy);
+  const m = clampFree(box, railDelta({ box, rail: par ? { x: par.rect.x, y: par.rect.y } : null }, dx, dy));
   if (Math.abs(m.dx) < 1e-9 && Math.abs(m.dy) < 1e-9) return;
   return moveFreeGroup(box, m.dx, m.dy);
 }
@@ -4504,9 +4526,11 @@ function textCtl(opts, onCommit) {
         e.preventDefault();
         insertSoftBreak();
       } else if (e.key === 'Escape') {
+        // 書くのをやめて、選んだだけの状態に戻す（ボックスは選んだまま。もう一度 Esc で選択を外す）
         e.preventDefault();
+        e.stopPropagation();
         commit();
-        select(null); // 選択を外す（書くのをやめる）
+        if (S.inline?.ed === ed) placeCaret(ed, { focus: false });
       } else if ((e.metaKey || e.ctrlKey) && (e.code === 'KeyZ' || e.code === 'KeyY') && !composing) {
         // ⌘Z・⌘⇧Z は、書く欄の中だけでなく、アプリの「元に戻す」「やり直す」にする
         // （書く欄は描き直すたびに作り直すので、ブラウザの書く欄の中の記録は残らない）。
