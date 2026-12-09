@@ -942,26 +942,39 @@ async function fitImagesBelow(paths) {
     if (r && r.then) await r;
     return status('画像の上下の余白を詰めました');
   }
+  // 縮められたものだけを数える（行×列のマス目の中の画像などは、ボックスの高さを変えられない）
+  let done = 0;
+  let tried = 0;
   for (const p of paths) {
     const b = findBox(p);
     if (!b || b.kind !== 'image' || !imageHasGap(b)) continue;
-    const r = fitImageBelow(b);
-    if (r && r.then) await r;
+    tried++;
+    let r = fitImageBelow(b, true);
+    if (r && r.then) r = await r;
+    if (r) done++;
   }
-  status('画像の上下の余白を詰めました');
+  if (!tried) return status('画像の上下に余白はありません。');
+  if (!done) return status('このボックスの高さは変えられないため、画像の上下の余白を詰められません（行×列のマス目の中など）。', true);
+  status(done < tried ? `画像の上下の余白を詰めました（${tried} 個のうち ${tried - done} 個は、高さを変えられないため詰めていません）` : '画像の上下の余白を詰めました');
 }
 
-function fitImageBelow(box) {
+// 縮めたら真（か、真になる Promise）、縮められなければ null。quiet なら、縮められないときの表示を出さない
+function fitImageBelow(box, quiet = false) {
   const el = curSlide().elements.find((e) => e.path === box.path && e.type === 'image');
-  if (!el) return;
+  if (!el) return null;
   const u = S.layout.unit;
   const pad = parseBox(imagePadding(box.node), u);
   const need = Math.ceil((el.rect.h + pad.t + pad.b) * 100) / 100;
-  if (box.rect.h - need < 0.01) return status('画像の上下に余白はありません。');
+  if (box.rect.h - need < 0.01) return quiet ? null : (status('画像の上下に余白はありません。'), null);
   // 空きのボックスは作らない。ボックスを縮め、空いた分はすぐ下のボックスが受け取る（下のボックスが上に伸びる）
   const c = sizeCtrl(box, 'rows');
-  if (!c) return status('このボックスの高さは変えられません。', true);
-  return resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need));
+  const r = c && resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need));
+  if (!r) {
+    if (!quiet) status('このボックスの高さは変えられないため、画像の上下の余白を詰められません（行×列のマス目の中など）。', true);
+    return null;
+  }
+  if (!quiet) Promise.resolve(r).then(() => status('画像の上下の余白を詰めました'));
+  return r;
 }
 
 // ボックスを d だけ下に伸ばす。上下の分割の中で、このボックスより下にある空きのボックスを近い順に縮めて、
@@ -4088,8 +4101,8 @@ function resizeAlong(c, dir, v, extra = []) {
           setProp(S.files[qq.src.file].doc, qq.src.path, 'ratio', r);
           files.add(qq.src.file);
         }
-        for (const f of files) fileChanged(f);
-        return true;
+        // 描き直しを待てるよう、終わったら true になる Promise を返す
+        return Promise.all([...files].map((f) => fileChanged(f))).then(() => true);
       };
       // 縮めるとき：空いた分は、すぐ下（右）のボックスが受け取る
       if (delta < 0 && i + 1 < sibs.length) {
@@ -4330,7 +4343,12 @@ async function cropDialog(box, node, el) {
   if (result.fitGap) {
     const paths = [box.path, ...(result.cropAll ? otherImageBoxes(findBox(box.path) || box).map((o) => o.path) : [])];
     const gaps = paths.filter((p) => { const b = findBox(p); return b && b.kind === 'image' && imageHasGap(b); });
-    if (gaps.length) await fitImagesBelow(gaps);
+    // 詰めた書き換えは、トリミングと合わせて 1 回として記録する（⌘Z 1 回で両方戻る）
+    if (gaps.length) {
+      S.mergeHist = true;
+      await fitImagesBelow(gaps);
+      S.mergeHist = false;
+    }
   }
 }
 
