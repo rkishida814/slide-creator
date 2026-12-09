@@ -424,6 +424,16 @@ function setupFrame() {
       drag.p0 = canvasPoint(e);
       drag.free = { end: b.kind === 'arrow' && S.selected === b.path ? arrowEndAt(b, drag.p0) : null };
     }
+    // 選んでいるボックス（分割の中）を押したまま少し待ってからドラッグすると、空きのある範囲で左右か上下に動かす
+    if (S.layer === 'main' && !drag.swap && !b.free && (S.sel || []).some((x) => x === b.path || within(b, findBox(x) || { path: '\0' }))) {
+      const d0 = drag;
+      d0.p0 = canvasPoint(e);
+      d0.slideArm = setTimeout(() => {
+        if (drag !== d0 || d0.moving) return;
+        d0.slide = { plans: {} };
+        grabOn(d0);
+      }, 250);
+    }
     // 複数選んだ行（横いっぱい）の中から ⌘ドラッグを始めたら、行ごと入れ替える
     if (S.layer !== 'block' && drag.swap && !b.free && (S.sel || []).length > 1 && S.sel.includes(b.path)) drag.row = rowSwapPlan();
     // 動かす・入れ替えるボックスは、押したまま少し待つか動かし始めたら、つかんだことを色で示す
@@ -476,17 +486,39 @@ function setupFrame() {
       return showGhost({ guides: drag.edges.map((x) => edgeGuide(x, x.at + dd)) });
     }
     if (drag.draw === 'line') {
-      const dir = lineDir(drag.p0, canvasPoint(e));
+      const p = canvasPoint(e);
+      const dir = lineDir(drag.p0, p);
       drag.moving = !!dir;
-      return showGhost(drag.box && dir ? { guides: [lineGuide(drag.box, drag.p0, dir)] } : null);
+      return showGhost(drag.box && dir ? { guides: lineBoxes(drag.box, drag.p0, p, dir).map((b) => lineGuide(b, drag.p0, dir)) } : null);
     }
     if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
+      clearTimeout(drag.slideArm); // つかむ前に動かし始めたら、ふつうの範囲の選択にする
       drag.moving = true;
       hover(null);
       if (drag.swap) doc.body.style.cursor = 'grabbing';
       if (drag.hold) grabOn(drag);
     }
     if (!drag.moving) return;
+    // 選んだボックスを、空きのある範囲で動かす（動かす向きは、最初に大きく動かした方の軸）
+    if (drag.slide && drag.grabbed) {
+      const p = canvasPoint(e);
+      const sl = drag.slide;
+      const dx = p.x - drag.p0.x;
+      const dy = p.y - drag.p0.y;
+      if (!sl.axis && Math.max(Math.abs(dx), Math.abs(dy)) > pxToUnit(4)) sl.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+      if (!sl.axis) return;
+      const plan = (sl.plans[sl.axis] ??= slidePlan(S.sel, sl.axis === 'x' ? 'cols' : 'rows'));
+      for (const b of sl.shifted || []) shiftBox(b, 0, 0);
+      if (!plan) {
+        sl.d = 0;
+        return status(sl.axis === 'x' ? '左右に動かせる空き（空のボックス）がありません' : '上下に動かせる空き（空のボックス）がありません', true);
+      }
+      const d = Math.max(-plan.maxNeg, Math.min(plan.maxPos, sl.axis === 'x' ? dx : dy));
+      sl.d = d;
+      sl.shifted = plan.groups.flatMap((g) => g.kids.slice(g.i, g.j + 1));
+      for (const b of sl.shifted) shiftBox(b, sl.axis === 'x' ? d : 0, sl.axis === 'y' ? d : 0);
+      return;
+    }
     // つかんだボックスは、文字・画像ごとマウスについて動かす
     if (drag.grabbed) {
       const p = canvasPoint(e);
@@ -538,7 +570,15 @@ function setupFrame() {
     showDrop(null);
     showGhost(null);
     clearTimeout(d.hold);
+    clearTimeout(d.slideArm);
     showGrab(null);
+    if (d.slide) {
+      for (const b of d.slide.shifted || []) shiftBox(b, 0, 0);
+      dragged = true;
+      const plan = d.slide.axis ? d.slide.plans[d.slide.axis] : null;
+      if (plan && Math.abs(d.slide.d || 0) > 1e-4) return applySlide(plan, d.slide.d);
+      return;
+    }
     // 動かした先に書き込むとき（自由な位置の要素を動かした・入れ替えた）は、描き直すまで動かした位置に見せておく
     const keepShift = d.moving && (d.free || (d.swap && !d.row && (() => {
       const t = pickAt(e);
@@ -557,7 +597,7 @@ function setupFrame() {
       if (!d.box) return status('分けられるボックスの上でドラッグしてください', true);
       const dir = lineDir(d.p0, canvasPoint(e));
       if (!dir) return status('横か縦にドラッグしてください（横に引くと上下に、縦に引くと左右に分けます）', true);
-      return splitAtLine(d.box, d.p0, dir);
+      return splitAtLines(lineBoxes(d.box, d.p0, canvasPoint(e), dir), d.p0, dir);
     }
     if (d.draw) {
       // クリックだけ（ドラッグしなかった）なら、決まった大きさ・長さで置く
@@ -1374,6 +1414,134 @@ function lineDir(p0, p) {
 function lineGuide(b, p, dir) {
   const r = b.rect;
   return dir === 'rows' ? { x1: r.x, y1: p.y, x2: r.x + r.w, y2: p.y } : { x1: p.x, y1: r.y, x2: p.x, y2: r.y + r.h };
+}
+// ---- 選んだボックスを、分割の中で左右・上下に動かす。後ろ（前）の空きのボックスを縮め、前（後ろ）の空きを広げる（無ければ作る）
+// dir：'cols'（左右に動かす）／'rows'（上下）。選んだボックスを、その向きに分けている最も近い分割ごとにまとめる
+function slidePlan(paths, dir) {
+  const slide = curSlide();
+  const groups = new Map();
+  for (const path of paths || []) {
+    const s0 = findBox(path);
+    if (!s0 || s0.free) return null;
+    let c = s0;
+    let A = c.parent ? findBox(c.parent) : null;
+    while (A && !(A.kind === 'split' && A.node?.split === dir)) {
+      c = A;
+      A = c.parent ? findBox(c.parent) : null;
+    }
+    if (!A || !A.src) return null;
+    const kids = slide.boxes.filter((b) => b.parent === A.path);
+    if (kids.length !== (A.node.children || []).length) return null;
+    const k = kids.findIndex((x) => x.path === c.path);
+    if (k < 0) return null;
+    const g = groups.get(A.path) || { A, kids, i: k, j: k };
+    g.i = Math.min(g.i, k);
+    g.j = Math.max(g.j, k);
+    groups.set(A.path, g);
+  }
+  if (!groups.size) return null;
+  const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
+  const S0 = (b) => (dir === 'rows' ? b.rect.y : b.rect.x);
+  let maxPos = Infinity;
+  let maxNeg = Infinity;
+  for (const g of groups.values()) {
+    const { kids, i, j } = g;
+    g.gap = kids.length > 1 ? Math.max(0, S0(kids[1]) - (S0(kids[0]) + L(kids[0]))) : 0;
+    const before = i > 0 && kids[i - 1].kind === 'empty' ? kids[i - 1] : null;
+    const after = j + 1 < kids.length && kids[j + 1].kind === 'empty' ? kids[j + 1] : null;
+    g.before = before;
+    g.after = after;
+    maxPos = Math.min(maxPos, after ? L(after) + g.gap : 0);
+    maxNeg = Math.min(maxNeg, before ? L(before) + g.gap : 0);
+  }
+  if (!(maxPos > 1e-4) && !(maxNeg > 1e-4)) return null;
+  return { dir, groups: [...groups.values()], maxPos, maxNeg };
+}
+async function applySlide(plan, d) {
+  const { dir } = plan;
+  const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
+  const u = S.layout.unit;
+  const files = new Set();
+  const renames = []; // [分割の path, 選んだ範囲の最初の番号, ずれ]
+  for (const g of plan.groups) {
+    const { A, kids, i, j, gap } = g;
+    const doc = S.files[A.src.file].doc;
+    const seq = doc.getIn([...A.src.path, 'children'], true);
+    if (!YAML.isSeq(seq)) return status('この分割は、ここでは動かせません（テンプレートの中の分割など）', true);
+    const r0 = Array.isArray(A.node?.ratio) && A.node.ratio.length === kids.length ? A.node.ratio : null;
+    const ent = kids.map((k, n) => ({ len: L(k), str: !!(r0 && typeof r0[n] === 'string'), node: seq.items[n] }));
+    // 動かす向きの前（d > 0 なら前＝左・上）に空きを足し、後ろの空きを縮める
+    const grow = d > 0 ? g.before : g.after;
+    const shrink = d > 0 ? g.after : g.before;
+    const growAt = d > 0 ? i - 1 : j + 1;
+    const shrinkAt = d > 0 ? j + 1 : i - 1;
+    const a = Math.abs(d);
+    let add = a;
+    if (shrink && L(shrink) - a < pxToUnit(3)) {
+      // 空きを使い切った：空きのボックスを消す（間の gap の分も、反対側の空きに回す）
+      ent[shrinkAt] = null;
+      add = L(shrink) + gap;
+    } else ent[shrinkAt].len -= a;
+    let shiftIdx = 0;
+    if (grow) ent[growAt].len += add;
+    else if (add - gap > pxToUnit(3)) {
+      // 反対側に空きが無ければ、空きのボックスを作る
+      const e = { len: add - gap, str: false, node: doc.createNode({}), fresh: true };
+      if (d > 0) {
+        ent.splice(i, 0, e);
+        shiftIdx = 1;
+      } else ent.splice(j + 1, 0, e);
+    }
+    const kept = ent.filter(Boolean);
+    if (d > 0 && ent[shrinkAt + shiftIdx] === null) {
+      // 前に作った分で番号がずれるだけ（後ろの空きを消しても、選んだ範囲の番号は変わらない）
+    }
+    if (d < 0 && ent[shrinkAt] === null) shiftIdx = -1; // 前の空きを消したので、選んだ範囲の番号が 1 つ前にずれる
+    seq.items = kept.map((x) => x.node);
+    let ratio = kept.map((x) => (x.str ? `${round2(x.len)}${u}` : round4(x.len)));
+    if (ratio.every((x) => typeof x === 'string')) ratio[kept.findIndex((x) => x.fresh) >= 0 ? kept.findIndex((x) => x.fresh) : kept.length - 1] = 1;
+    setProp(doc, A.src.path, 'ratio', ratio);
+    files.add(A.src.file);
+    if (shiftIdx) renames.push([A.path, i, shiftIdx]);
+  }
+  // 選んでいたボックスの path（番号）を、ずれた分だけ直す
+  const fix = (p) => {
+    for (const [ap, i0, sh] of renames) {
+      const pre = `${ap}.`;
+      if (!p.startsWith(pre)) continue;
+      const rest = p.slice(pre.length);
+      const m = /^(\d+)(.*)$/.exec(rest);
+      if (m && +m[1] >= i0) return `${pre}${+m[1] + sh}${m[2]}`;
+    }
+    return p;
+  };
+  const nextSel = (S.sel || []).map(fix);
+  await Promise.all([...files].map((f) => fileChanged(f)));
+  setSel(nextSel.filter((p) => findBox(p)));
+  applyView();
+  renderProps();
+}
+// 線が通るボックス：始めたボックスに加え、分ける位置（横に引けば始めた高さ）で、引いた範囲にかかるボックス
+function lineBoxes(b0, p0, p, dir) {
+  const slide = curSlide();
+  const out = [b0];
+  const eps = 1e-6;
+  const lo = Math.min(dir === 'rows' ? p0.x : p0.y, dir === 'rows' ? p.x : p.y);
+  const hi = Math.max(dir === 'rows' ? p0.x : p0.y, dir === 'rows' ? p.x : p.y);
+  for (const b of slide?.boxes || []) {
+    if (b === b0 || !b.src || b.free || !['text', 'image', 'empty'].includes(b.kind)) continue;
+    const r = b.rect;
+    const on = dir === 'rows' ? r.y + eps < p0.y && p0.y < r.y + r.h - eps : r.x + eps < p0.x && p0.x < r.x + r.w - eps;
+    const [a0, a1] = dir === 'rows' ? [r.x, r.x + r.w] : [r.y, r.y + r.h];
+    if (on && a1 > lo && a0 < hi) out.push(b);
+  }
+  return out;
+}
+// 線が通るボックスを、同じ位置でそれぞれ 2 つに分ける
+async function splitAtLines(boxes, p0, dir) {
+  setSel([]);
+  for (const b of boxes) await splitAtLine(b, p0, dir);
+  if (boxes.length > 1) status(`${boxes.length} 個のボックスを、同じ位置で分けました`);
 }
 function splitAtLine(b, p0, dir) {
   const r = b.rect;
