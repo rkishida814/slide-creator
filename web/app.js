@@ -1,6 +1,6 @@
 // slide-creator ブラウザ版
 import { resolveDoc } from '../src/core/resolve.js';
-import { layoutDoc, ARROW_DEFAULT } from '../src/core/layout.js';
+import { layoutDoc, ARROW_DEFAULT, alignDefault } from '../src/core/layout.js';
 import { renderHTML, loadUsedFonts, measureUnderlines, hasImageUnderline, measureTextBgs, hasTextBg, FONTS, JA_FONTS, DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
 import { buildPPTX, finishPPTX } from '../src/core/pptx.js';
@@ -2982,7 +2982,7 @@ function renderMulti(el) {
     .sort((a, b) => curSlide().boxes.indexOf(a) - curSlide().boxes.indexOf(b));
   if (posBoxes.length) {
     const f0 = posBoxes[0];
-    const dflt = (b, key) => (b.kind === 'image' ? (key === 'align' ? 'center' : 'middle') : key === 'align' ? 'left' : 'top');
+    const dflt = (b, key) => alignDefault(b.kind, b.node, key);
     const cur = (key) => (f0.node || {})[key] ?? (f0.inherited || {})[key] ?? dflt(f0, key);
     const setAll = (key, v) => {
       const files = new Set();
@@ -3665,8 +3665,8 @@ function imageFields(box, node, inh) {
   fs.append(
     row('画像', srcIn),
     row('収め方', selectEl(FIT_OPTS, node.fit ?? inh.fit ?? 'contain', (v) => edit(box, 'fit', v))),
-    row('横の位置', selectEl(H_OPTS, node.align ?? inh.align ?? 'center', (v) => edit(box, 'align', v))),
-    row('縦の位置', selectEl(V_OPTS, node.valign ?? inh.valign ?? 'middle', (v) => edit(box, 'valign', v))),
+    row('横の位置', selectEl(H_OPTS, node.align ?? inh.align ?? alignDefault(box.kind, node, 'align'), (v) => edit(box, 'align', v))),
+    row('縦の位置', selectEl(V_OPTS, node.valign ?? inh.valign ?? alignDefault(box.kind, node, 'valign'), (v) => edit(box, 'valign', v))),
     row('トリミング', cropRow, '残す範囲の左端・上端・右端・下端を、元画像の幅・高さに対する割合（0〜1）で書く'),
   );
   const acts = h('div', 'actions');
@@ -5353,8 +5353,8 @@ function buildSupport(box) {
   spaceIn.title = 'ドラッグで選んだ段落どうしの間隔（1 つの段落の中なら、その段落の前の間隔）';
   more.append(
     fullRow(pairLine(
-      ['揃え方（横）', selectEl(H_OPTS, n0.align ?? i0.align ?? 'left', (v) => set('align', v))],
-      ['揃え方（縦）', selectEl(V_OPTS, n0.valign ?? i0.valign ?? 'top', (v) => set('valign', v))],
+      ['揃え方（横）', selectEl(H_OPTS, n0.align ?? i0.align ?? alignDefault(b0?.kind, n0, 'align'), (v) => set('align', v))],
+      ['揃え方（縦）', selectEl(V_OPTS, n0.valign ?? i0.valign ?? alignDefault(b0?.kind, n0, 'valign'), (v) => set('valign', v))],
     )),
     fullRow(pairLine(
       ['行間', numEl(n0.line_height ?? i0.line_height ?? 1.2, '', (v) => +v > 0 && set('line_height', +v), 0.05), '倍'],

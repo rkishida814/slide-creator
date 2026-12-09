@@ -195,11 +195,22 @@ function layoutGrid(node, rect, style, path, ctx, depth) {
   }
 }
 
+// 揃え方の既定値。画像だけのボックスは中央、文字のあるボックス（文字の裏に画像を置いたものも）は左上。
+// 揃え方の設定は、ボックスの文字と画像の両方に効くので、文字のあるボックスでは画像も文字と同じ既定にする
+export function hasBoxText(node) {
+  return typeof node?.text === 'string' && node.text.replace(/<[^>]*>/g, '').replace(/\u200b/g, '').trim() !== '';
+}
+export function alignDefault(kind, node, key) {
+  const imageOnly = kind === 'image' && !hasBoxText(node);
+  if (key === 'align') return imageOnly ? 'center' : 'left';
+  return imageOnly ? 'middle' : 'top';
+}
+
 function layoutImage(node, rect, style, path, ctx) {
   const src = node.image;
   const fit = node.fit || style.fit || 'contain';
-  const align = style.align || 'center';
-  const valign = style.valign || 'middle';
+  const align = style.align || alignDefault('image', node, 'align');
+  const valign = style.valign || alignDefault('image', node, 'valign');
   if (!FITS.includes(fit)) ctx.issues.push({ level: 'error', path, msg: `fit は ${FITS.join('/')}（"${fit}"）` });
   checkAlign(align, valign, path, ctx);
   const nat = ctx.env.imageSize(src);
