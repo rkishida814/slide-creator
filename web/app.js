@@ -415,6 +415,7 @@ function setupFrame() {
         // 広げられる空きが入れ子の中にあるときは、同じ向きの分割をまとめてから計り直す
         if (!(d0.resize.plans.cols?.fmax > 1) || !(d0.resize.plans.rows?.fmax > 1)) {
           d0.resize.pending = true;
+          S.carryDrag = d0;
           const dirs = ['cols', 'rows'].filter((k) => !(d0.resize.plans[k]?.fmax > 1));
           flattenForSel(S.sel, dirs).then((ns) => {
             if (ns) {
@@ -422,6 +423,7 @@ function setupFrame() {
               mk();
             }
             d0.resize.pending = false;
+            S.carryDrag = null;
           });
         }
       }
@@ -496,6 +498,16 @@ function setupFrame() {
     if (d.rail) showGhost(railGuides(d.rail));
     doc.body.style.cursor = d.swap ? 'grabbing' : 'move';
   };
+  // 入れ子の分割をまとめるとプレビューが作り直される。そのときドラッグの途中なら、同じドラッグを続ける
+  if (S.carryDrag) {
+    drag = S.carryDrag;
+    drag.box = findBox(S.sel?.[0]) || drag.box;
+    if (drag.slide) {
+      const r = selectionRect();
+      if (r) showGrab({ rect: r });
+      doc.body.style.cursor = 'move';
+    }
+  }
   doc.addEventListener('mousemove', (e) => {
     // ボタンをプレビューの外（ウィンドウの外など）で離すと mouseup が届かない。動きの中でボタンが離れていたら、そこでドラッグを終える
     if (drag && e.buttons === 0) return onUp(drag.last || e);
@@ -558,9 +570,11 @@ function setupFrame() {
         // 空きが同じ向きの入れ子の分割の中にあるとき（[画像, [画像, 空き]] など）は、その向きの入れ子を 1 つの並びにまとめてから計り直す
         sl.flat = true;
         sl.pending = true;
+        S.carryDrag = drag;
         flattenForSel(S.sel, [sdir]).then((ns) => {
           if (ns) sl.plans = {};
           sl.pending = false;
+          S.carryDrag = null;
         });
         return;
       }
