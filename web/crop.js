@@ -296,6 +296,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     drawSB({ x1: sbDrag.x0, x2: sbDrag.x1, y: sbDrag.y });
   };
   const onSbUp = () => {
+    if (textDrag || barDrag || sbDrag) setTimeout(commit);
     textDrag = null;
     barDrag = null;
     if (!sbDrag) return;
@@ -376,7 +377,54 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     }
     draw();
   };
-  const onUp = () => (drag = null);
+  const onUp = () => {
+    if (drag) setTimeout(commit);
+    drag = null;
+  };
+
+  // この画面の中の「元に戻す」（⌘Z）・「やり直す」（⇧⌘Z）。トリミングの範囲・スケールバーの位置・長さ・見た目を、操作ごとに記録する
+  const hist = [];
+  const fwd = [];
+  const snap = () => JSON.stringify({ c: [l, t, r, b], sb, calib, copiedCalib, lk: sbOK ? look() : null, len: lenIn.value, lock: lock.checked, fit: fitSel.value });
+  let cur = null;
+  const commit = () => {
+    const s = snap();
+    if (cur != null && s !== cur) {
+      hist.push(cur);
+      fwd.length = 0;
+    }
+    cur = s;
+  };
+  const restore = (j) => {
+    const o = JSON.parse(j);
+    [l, t, r, b] = o.c;
+    sb = o.sb;
+    calib = o.calib;
+    copiedCalib = o.copiedCalib;
+    if (o.lk) setFields(o.lk);
+    lenIn.value = o.len;
+    lock.checked = o.lock;
+    fitSel.value = o.fit;
+    draw();
+    if (sbOK) {
+      showCalib();
+      drawSB();
+    }
+  };
+  const undo = (redo) => {
+    const from = redo ? fwd : hist;
+    const to = redo ? hist : fwd;
+    if (!from.length) return;
+    to.push(cur);
+    cur = from.pop();
+    restore(cur);
+  };
+  // 欄を変えた・ボタンを押したあとに記録する（それぞれの処理が済んでから）
+  // （ダイアログは開くたびに使い回すので、addEventListener ではなく、毎回置き換える）
+  dlg.onchange = () => setTimeout(commit);
+  dlg.onclick = (e) => {
+    if (e.target.closest?.('button[type=button]')) setTimeout(commit);
+  };
 
   rectEl.onpointerdown = onDown;
   window.addEventListener('pointermove', onMove);
@@ -399,10 +447,21 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     }
     dlg.returnValue = '';
     dlg.showModal();
+    hist.length = 0;
+    fwd.length = 0;
+    cur = null;
+    commit();
     // Enter は適用（form の既定では、最初のボタン「トリミングを外す」になってしまう）
     // Backspace・Delete は、画像を削除（ボックスから外す）
     dlg.onkeydown = (e) => {
       if (e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) {
+        // 文字の入力欄の中では、その欄の文字の「元に戻す」にする
+        if (e.target.matches?.('input:not([type=checkbox]):not([type=range]), textarea')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        return undo(e.shiftKey);
+      }
       // 入力欄で消す文字は、画像の削除にしない
       if ((e.key === 'Backspace' || e.key === 'Delete') && e.target.matches?.('input, select, textarea')) return;
       if (e.key === 'Backspace' || e.key === 'Delete') {
