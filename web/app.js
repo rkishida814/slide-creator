@@ -432,6 +432,15 @@ function setupFrame() {
         if (drag !== d0 || d0.moving) return;
         d0.slide = { plans: {} };
         grabOn(d0);
+        // 選んだボックス全体を、つかんだ印で囲む
+        const bs = (S.sel || []).map(findBox).filter(Boolean);
+        if (bs.length > 1) {
+          const x0 = Math.min(...bs.map((q) => q.rect.x));
+          const y0 = Math.min(...bs.map((q) => q.rect.y));
+          const x1 = Math.max(...bs.map((q) => q.rect.x + q.rect.w));
+          const y1 = Math.max(...bs.map((q) => q.rect.y + q.rect.h));
+          showGrab({ rect: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } });
+        }
       }, 250);
     }
     // 複数選んだ行（横いっぱい）の中から ⌘ドラッグを始めたら、行ごと入れ替える
@@ -511,7 +520,7 @@ function setupFrame() {
       for (const b of sl.shifted || []) shiftBox(b, 0, 0);
       if (!plan) {
         sl.d = 0;
-        return status(sl.axis === 'x' ? '左右に動かせる空き（空のボックス）がありません' : '上下に動かせる空き（空のボックス）がありません', true);
+        return status(sl.axis === 'x' ? '選んだボックスの左右どちらにも、隣り合う空のボックスがありません' : '選んだボックスの上下どちらにも、隣り合う空のボックスがありません', true);
       }
       const d = Math.max(-plan.maxNeg, Math.min(plan.maxPos, sl.axis === 'x' ? dx : dy));
       sl.d = d;
@@ -1417,45 +1426,65 @@ function lineGuide(b, p, dir) {
 }
 // ---- 選んだボックスを、分割の中で左右・上下に動かす。後ろ（前）の空きのボックスを縮め、前（後ろ）の空きを広げる（無ければ作る）
 // dir：'cols'（左右に動かす）／'rows'（上下）。選んだボックスを、その向きに分けている最も近い分割ごとにまとめる
+// 空きとして使えるボックス：空のボックスか、中が空のボックスだけの枠
+function isEmptySpace(b) {
+  if (!b) return false;
+  if (b.kind === 'empty') return true;
+  if (b.kind !== 'split' && b.kind !== 'grid') return false;
+  const leaves = curSlide().boxes.filter((x) => x !== b && within(x, b) && !curSlide().boxes.some((y) => y.parent === x.path));
+  return leaves.length > 0 && leaves.every((x) => x.kind === 'empty');
+}
 function slidePlan(paths, dir) {
   const slide = curSlide();
-  const groups = new Map();
-  for (const path of paths || []) {
-    const s0 = findBox(path);
-    if (!s0 || s0.free) return null;
-    let c = s0;
-    let A = c.parent ? findBox(c.parent) : null;
-    while (A && !(A.kind === 'split' && A.node?.split === dir)) {
-      c = A;
-      A = c.parent ? findBox(c.parent) : null;
+  const sel = (paths || []).map(findBox);
+  if (!sel.length || sel.some((x) => !x || x.free)) return null;
+  // 選んだボックスごとに、その向きに分けている分割を、内側から外側へ並べる
+  const chains = sel.map((s0) => {
+    const out = [];
+    for (let c = s0, A = c.parent ? findBox(c.parent) : null; A; c = A, A = c.parent ? findBox(c.parent) : null) {
+      if (A.kind === 'split' && A.node?.split === dir && A.src) out.push({ A, c });
     }
-    if (!A || !A.src) return null;
-    const kids = slide.boxes.filter((b) => b.parent === A.path);
-    if (kids.length !== (A.node.children || []).length) return null;
-    const k = kids.findIndex((x) => x.path === c.path);
-    if (k < 0) return null;
-    const g = groups.get(A.path) || { A, kids, i: k, j: k };
-    g.i = Math.min(g.i, k);
-    g.j = Math.max(g.j, k);
-    groups.set(A.path, g);
-  }
-  if (!groups.size) return null;
+    return out;
+  });
   const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
   const S0 = (b) => (dir === 'rows' ? b.rect.y : b.rect.x);
-  let maxPos = Infinity;
-  let maxNeg = Infinity;
-  for (const g of groups.values()) {
-    const { kids, i, j } = g;
-    g.gap = kids.length > 1 ? Math.max(0, S0(kids[1]) - (S0(kids[0]) + L(kids[0]))) : 0;
-    const before = i > 0 && kids[i - 1].kind === 'empty' ? kids[i - 1] : null;
-    const after = j + 1 < kids.length && kids[j + 1].kind === 'empty' ? kids[j + 1] : null;
-    g.before = before;
-    g.after = after;
-    maxPos = Math.min(maxPos, after ? L(after) + g.gap : 0);
-    maxNeg = Math.min(maxNeg, before ? L(before) + g.gap : 0);
+  // 内側の分割から順に試し、隣に空きのある段で動かす（内側の並びに空きが無ければ、外側の並びごと動かす）
+  const depth = Math.max(...chains.map((c) => c.length));
+  for (let lv = 0; lv < depth; lv++) {
+    const groups = new Map();
+    let ok = true;
+    for (const ch of chains) {
+      const hit = ch[Math.min(lv, ch.length - 1)];
+      if (!hit) {
+        ok = false;
+        break;
+      }
+      const { A, c } = hit;
+      const kids = slide.boxes.filter((b) => b.parent === A.path);
+      const k = kids.findIndex((x) => x.path === c.path);
+      if (kids.length !== (A.node.children || []).length || k < 0) {
+        ok = false;
+        break;
+      }
+      const g = groups.get(A.path) || { A, kids, i: k, j: k };
+      g.i = Math.min(g.i, k);
+      g.j = Math.max(g.j, k);
+      groups.set(A.path, g);
+    }
+    if (!ok || !groups.size) continue;
+    let maxPos = Infinity;
+    let maxNeg = Infinity;
+    for (const g of groups.values()) {
+      const { kids, i, j } = g;
+      g.gap = kids.length > 1 ? Math.max(0, S0(kids[1]) - (S0(kids[0]) + L(kids[0]))) : 0;
+      g.before = i > 0 && isEmptySpace(kids[i - 1]) ? kids[i - 1] : null;
+      g.after = j + 1 < kids.length && isEmptySpace(kids[j + 1]) ? kids[j + 1] : null;
+      maxPos = Math.min(maxPos, g.after ? L(g.after) + g.gap : 0);
+      maxNeg = Math.min(maxNeg, g.before ? L(g.before) + g.gap : 0);
+    }
+    if (maxPos > 1e-4 || maxNeg > 1e-4) return { dir, groups: [...groups.values()], maxPos, maxNeg };
   }
-  if (!(maxPos > 1e-4) && !(maxNeg > 1e-4)) return null;
-  return { dir, groups: [...groups.values()], maxPos, maxNeg };
+  return null;
 }
 async function applySlide(plan, d) {
   const { dir } = plan;
