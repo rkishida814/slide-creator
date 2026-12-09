@@ -233,10 +233,10 @@ function renderElement(e, L, opts) {
     ].join(';');
     const paras = paragraphs(e.text)
       .map((p, i) => {
-        // 段落の前の間隔：段落に書いた間隔（<space N>）か、ボックスの段落の間隔。最初の段落には付けない
+        // 段落の前の間隔：段落に書いた間隔（<space N>）か、ボックスの段落の間隔。最初の段落には付けない（印も付けない。効かない間隔が Enter で次の段落へ写らないように）
         const own = paraSpaceOf(p);
         const sp = i ? own ?? e.para_space : 0;
-        return `<div class="pa${{ normal: ' li', hidden: ' li lih' }[bulletType(p)] || ''}"${own != null ? ` data-space="${own}"` : ''}${sp ? ` style="margin-top:${sp}pt"` : ''}>${jaSpans(richToHTML(p, '<br class="soft">', opts.srcURL || ((x) => x))) || '<br>'}</div>`;
+        return `<div class="pa${{ normal: ' li', hidden: ' li lih' }[bulletType(p)] || ''}"${own != null && i ? ` data-space="${own}"` : ''}${sp ? ` style="margin-top:${sp}pt"` : ''}>${jaSpans(richToHTML(p, '<br class="soft">', opts.srcURL || ((x) => x))) || '<br>'}</div>`;
       })
       .join('');
     const tb = e.text_bg;

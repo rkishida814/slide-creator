@@ -2247,6 +2247,8 @@ async function addGroupChild(box) {
   if (!at) return status('親のボックスの上下左右に、子を置ける空きがありません', true);
   const child = plain(getJS(doc, path)) || {};
   delete child.id;
+  // 最初の段落の頭の <space N>（効かない間隔）は写さない
+  if (typeof child.text === 'string') child.text = child.text.replace(/^((?:<li(?:\s+hidden)?>|<space\s+[\d.]+\s*(?:pt)?\s*>)*)/i, (m) => m.replace(/<space\s+[\d.]+\s*(?:pt)?\s*>/gi, ''));
   Object.assign(child, { x: round2(at.x), y: round2(at.y), group: id });
   if (!box.id) setProp(doc, path, 'id', id);
   const list = doc.getIn(path.slice(0, -1), true);
@@ -6204,7 +6206,8 @@ function serializeRich(root) {
     if (c.nodeType === 1 && (c.nodeName === 'DIV' || c.nodeName === 'P')) {
       if (pending !== null) paras.push(pending);
       pending = null;
-      const sp = c.dataset?.space;
+      // 最初の段落の前の間隔は効かないので書かない
+      const sp = paras.length ? c.dataset?.space : null;
       paras.push((sp != null && sp !== '' ? `<space ${+sp}>` : '') + (c.classList.contains('li') ? (c.classList.contains('lih') ? '<li hidden>' : '<li>') : '') + inline(c));
     } else {
       pending = (pending ?? '') + inline({ childNodes: [c] });
