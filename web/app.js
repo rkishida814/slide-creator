@@ -406,7 +406,24 @@ function setupFrame() {
       e.preventDefault();
       const r0 = selectionRect();
       const kind = resizeKind();
-      if (r0 && kind) drag = { resize: { kind, r0, plans: kind === 'split' ? { cols: resizePlan(S.sel, 'cols'), rows: resizePlan(S.sel, 'rows') } : null }, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
+      if (!r0 || !kind) return;
+      const d0 = { resize: { kind, r0, plans: null }, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
+      drag = d0;
+      if (kind === 'split') {
+        const mk = () => (d0.resize.plans = { cols: resizePlan(S.sel, 'cols'), rows: resizePlan(S.sel, 'rows') });
+        mk();
+        // 広げられる空きが入れ子の中にあるときは、同じ向きの分割をまとめてから計り直す
+        if (!(d0.resize.plans.cols?.fmax > 1) || !(d0.resize.plans.rows?.fmax > 1)) {
+          d0.resize.pending = true;
+          flattenForSel(S.sel).then((ns) => {
+            if (ns) {
+              d0.resize.r0 = selectionRect() || d0.resize.r0;
+              mk();
+            }
+            d0.resize.pending = false;
+          });
+        }
+      }
       return;
     }
     // テキストボックス・矢印を置く道具を選んでいるときは、ドラッグした範囲（向き）に置く
@@ -437,10 +454,17 @@ function setupFrame() {
     if (S.layer === 'main' && !drag.swap && !b.free && (S.sel || []).some((x) => x === b.path || within(b, findBox(x) || { path: '\0' }))) {
       const d0 = drag;
       d0.p0 = canvasPoint(e);
-      d0.slideArm = setTimeout(() => {
+      d0.slideArm = setTimeout(async () => {
         if (drag !== d0 || d0.moving) return;
         d0.slide = { plans: {} };
         grabOn(d0);
+        // 入れ子の同じ向きの分割は、先に 1 つの並びにまとめる（まとめ終わるまで、動かすのを待つ）
+        if (!slidePlan(S.sel, 'cols') || !slidePlan(S.sel, 'rows')) {
+          d0.slide.pending = true;
+          const ns = await flattenForSel(S.sel);
+          if (ns) d0.box = findBox(ns.find((p) => p === d0.box.path) || ns[0]) || d0.box;
+          d0.slide.pending = false;
+        }
         // 選んだボックス全体を、つかんだ印で囲む
         const bs = (S.sel || []).map(findBox).filter(Boolean);
         if (bs.length > 1) {
@@ -518,6 +542,7 @@ function setupFrame() {
     }
     if (!drag.moving) return;
     if (drag.resize) {
+      if (drag.resize.pending) return;
       const f = resizeFactor(drag.resize, drag.p0, canvasPoint(e));
       drag.resize.f = f;
       const r = drag.resize.r0;
@@ -531,7 +556,7 @@ function setupFrame() {
       const dx = p.x - drag.p0.x;
       const dy = p.y - drag.p0.y;
       if (!sl.axis && Math.max(Math.abs(dx), Math.abs(dy)) > pxToUnit(4)) sl.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
-      if (!sl.axis) return;
+      if (!sl.axis || sl.pending) return;
       const plan = (sl.plans[sl.axis] ??= slidePlan(S.sel, sl.axis === 'x' ? 'cols' : 'rows'));
       for (const b of sl.shifted || []) shiftBox(b, 0, 0);
       if (!plan) {
@@ -1660,6 +1685,68 @@ function slidePlan(paths, dir) {
     if (maxPos > 1e-4 || maxNeg > 1e-4) return { dir, groups: [...groups.values()], maxPos, maxNeg };
   }
   return null;
+}
+// 同じ向きの分割の中に、同じ向きの分割が入っているとき（[画像, [画像, 空き]] など）、見た目を変えずに 1 つの並びにまとめる。
+// 選んだボックスの上にある分割だけが対象。まとめたら、選んだボックスの新しい path を返す（何もしなければ null）
+async function flattenForSel(paths) {
+  const slide = curSlide();
+  let sel = [...(paths || [])];
+  let changed = false;
+  const files = new Set();
+  for (let guard = 0; guard < 20; guard++) {
+    // 選んだボックスの上にある分割 A のうち、親 P が同じ向きの分割で、A が分割の指定だけのもの
+    let hit = null;
+    for (const p of sel) {
+      for (let c = findBox(p); c && c.parent; c = findBox(c.parent)) {
+        const P = findBox(c.parent);
+        if (c.kind !== 'split' || !P || P.kind !== 'split' || P.node?.split !== c.node?.split || !c.src || !P.src || c.src.file !== P.src.file) continue;
+        if (Object.keys(c.node || {}).some((k) => !['split', 'ratio', 'children'].includes(k)) || P.node.gap != null) continue;
+        hit = { A: c, P };
+        break;
+      }
+      if (hit) break;
+    }
+    if (!hit) break;
+    const { A, P } = hit;
+    const doc = S.files[P.src.file].doc;
+    const pseq = doc.getIn([...P.src.path, 'children'], true);
+    const aseq = doc.getIn([...A.src.path, 'children'], true);
+    if (!YAML.isSeq(pseq) || !YAML.isSeq(aseq)) break;
+    const dir = P.node.split;
+    const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
+    const pk = curSlide().boxes.filter((b) => b.parent === P.path);
+    const ak = curSlide().boxes.filter((b) => b.parent === A.path);
+    const k = pk.findIndex((b) => b.path === A.path);
+    if (k < 0 || pk.length !== pseq.items.length || ak.length !== aseq.items.length) break;
+    const pr = Array.isArray(P.node.ratio) && P.node.ratio.length === pk.length ? P.node.ratio : null;
+    const ar = Array.isArray(A.node.ratio) && A.node.ratio.length === ak.length ? A.node.ratio : null;
+    const u = S.layout.unit;
+    const ent = (b, r, i) => (r && typeof r[i] === 'string' ? `${round2(L(b))}${u}` : round4(L(b)));
+    const ratio = [...pk.slice(0, k).map((b, i) => ent(b, pr, i)), ...ak.map((b, i) => ent(b, ar, i)), ...pk.slice(k + 1).map((b, i) => ent(b, pr, k + 1 + i))];
+    if (ratio.every((x) => typeof x === 'string')) ratio[ratio.length - 1] = 1;
+    pseq.items.splice(k, 1, ...aseq.items);
+    setProp(doc, P.src.path, 'ratio', ratio);
+    // 選んだボックスの path を付け替える（A の中 → P の中、A より後ろの兄弟は番号がずれる）
+    const n = ak.length;
+    sel = sel.map((p) => {
+      const pre = `${P.path}.`;
+      if (!p.startsWith(pre)) return p;
+      const m = /^(\d+)(?:\.(\d+))?(.*)$/.exec(p.slice(pre.length));
+      if (!m) return p;
+      const i = +m[1];
+      if (i < k) return p;
+      if (i > k) return `${pre}${i + n - 1}${m[2] != null ? `.${m[2]}` : ''}${m[3]}`;
+      return m[2] != null ? `${pre}${k + +m[2]}${m[3]}` : p;
+    });
+    files.add(P.src.file);
+    changed = true;
+    await Promise.all([...files].map((f) => fileChanged(f)));
+    files.clear();
+  }
+  if (!changed) return null;
+  setSel(sel.filter((p) => findBox(p)));
+  applyView();
+  return S.sel;
 }
 // 動かせないときの理由（いちばん内側の並びで、選んだボックスの両隣が何か）
 function slideWhyNot(paths, dir) {
