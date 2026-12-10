@@ -51,6 +51,11 @@ export class FolderSource {
     const w = await fh.createWritable();
     await w.write(data);
     await w.close();
+    // 同じ名前で書き直した画像は、古い中身の URL を使わない
+    if (this.urls.has(path)) {
+      URL.revokeObjectURL(this.urls.get(path));
+      this.urls.delete(path);
+    }
   }
 
   async imageURL(path) {

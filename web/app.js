@@ -4192,8 +4192,8 @@ function imageFields(box, node, inh) {
   const fs = fieldset(null);
   const opts = imageOpts(node.image);
   const srcIn = h2(
-    selectEl(opts, String(node.image), (v) => withImage(v, (p) => edit(box, 'image', p))),
-    pickBtn((path) => edit(box, 'image', path)),
+    selectEl(opts, String(node.image), (v) => withImage(v, (p) => setBoxImage(box, [['image', p]]))),
+    pickBtn((path) => setBoxImage(box, [['image', path]])),
   );
   const el = S.layout && curSlide().elements.find((e) => e.path === box.path && e.type === 'image');
   const crop = node.crop || [0, 0, 1, 1];
@@ -4475,16 +4475,16 @@ async function pickImageFile() {
 // 画像のファイルを layout.yaml と同じフォルダに写し、そのパスを返す（Finder から選んだもの・ドラッグしてきたもの）
 async function importImageFile(file) {
   const name = file.name.replace(/[\\/:*?"<>|]/g, '_');
-  const m = name.match(/^(.*?)(\.[^.]+)?$/);
-  let path = name;
-  for (let k = 1; await S.source.exists(path); k++) {
-    // 同じ名前で中身も同じなら、写さずにそのまま使う
+  const path = name;
+  // 同じ名前の画像がフォルダにあれば、上書きする（名前に _1 などを付けた別のファイルは作らない）。
+  // 中身も同じなら、書き直さずにそのまま使う
+  const existed = await S.source.exists(path);
+  if (existed) {
     const old = await S.source.readBlob(path);
     if (old.size === file.size && (await old.arrayBuffer().then((a) => new Uint8Array(a).join())) === (await file.arrayBuffer().then((a) => new Uint8Array(a).join()))) {
       S.pickMsg = ''; // すでにフォルダにある画像なので、知らせることは無い
       return path;
     }
-    path = `${m[1]}_${k}${m[2] || ''}`;
   }
   try {
     await S.source.writeFile(path, file);
@@ -4492,11 +4492,40 @@ async function importImageFile(file) {
     status(`画像をフォルダに入れられません: ${e.message}`, true);
     return null;
   }
+  // 上書きした画像は、読み込み直す（古い中身の大きさ・表示を使わない）
+  if (existed) {
+    const u = S.imageURLs.get(path);
+    if (u && u.startsWith('blob:') && CONV_RE.test(path)) URL.revokeObjectURL(u);
+    S.imageURLs.delete(path);
+    S.imageSizes.delete(path);
+    S.heicJpegs.delete(path);
+  }
   if (HEIC_RE.test(path)) {
     if (!S.heics.includes(path)) S.heics.push(path);
   } else if (!S.assets.includes(path)) S.assets.push(path);
-  S.pickMsg = `画像 ${path} をフォルダに入れました`;
+  S.pickMsg = existed ? `フォルダの画像 ${path} を上書きしました（この画像を使っているほかのボックスも変わります）` : `画像 ${path} をフォルダに入れました`;
   return path;
+}
+
+// ボックスに画像を置く（pairs は image・crop の書き換え）。
+// 文字の高さに縮めて下の余白を別の空きのボックスにしてあったテキストのボックスなら、下の空きのボックスを戻して、
+// 元の大きさに画像を置く（縮めたままだと、画像が文字 1 行の高さに収まって小さくなる）。⌘Z 1 回で両方戻る
+async function setBoxImage(box, pairs) {
+  await editMany(box, pairs);
+  if (!pairs.some(([k, v]) => k === 'image' && v != null)) return;
+  const b = findBox(box.path);
+  const parent = b?.parent ? findBox(b.parent) : null;
+  if (!b || !parent || !parent.src || parent.kind !== 'split' || parent.node.split !== 'rows') return;
+  const sibs = curSlide().boxes.filter((x) => x.parent === parent.path);
+  const i = sibs.findIndex((x) => x.path === b.path);
+  const ratio0 = Array.isArray(parent.node.ratio) && parent.node.ratio.length === sibs.length ? parent.node.ratio : null;
+  if (!ratio0 || typeof ratio0[i] !== 'string' || !sibs[i + 1] || sibs[i + 1].kind !== 'empty') return;
+  const before = S.sel || [];
+  S.mergeHist = true;
+  const p = removeFromParent(parent, [i + 1]);
+  // 1 つに戻ったときは外側の位置を選ぶ
+  setSel(before.map((x) => (x === b.path && sibs.length === 2 ? parent.path : x)));
+  return p;
 }
 
 // ドラッグしているものにファイルが入っているか
@@ -4521,7 +4550,7 @@ async function dropImage(box, files) {
   const pairs = [['image', path]];
   if ((box.node || {}).crop != null) pairs.push(['crop', undefined]);
   try {
-    await editMany(box, pairs);
+    await setBoxImage(box, pairs);
   } catch (e) {
     return status(`画像を置けません: ${e.message}`, true);
   }
@@ -5910,7 +5939,7 @@ function buildSupport(box) {
     if (!b) return;
     const pairs = [['image', p]];
     if (node().crop != null) pairs.push(['crop', undefined]);
-    editMany(b, pairs).then(() => p && status(S.pickMsg || ''));
+    setBoxImage(b, pairs).then(() => p && status(S.pickMsg || ''));
   };
   imgBtn.onmousedown = (e) => {
     e.preventDefault();
