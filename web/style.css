@@ -389,3 +389,8 @@ aside.collapsed > .aside-toggle { align-self: center; margin: 8px 0 0; }
 .pad-field .rich-drop { display: inline-flex; }
 .pad-field .rich-arrow { height: 28px !important; box-sizing: border-box; margin: 0; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .pad-unit { font-size: 12px; color: var(--muted); }
+/* 左の欄：中身があふれても、開閉ボタンや欄を縮めない（縮むと、ボタンの負の余白で「スライド全体」の見出しが上に動く）。
+   スクロールバーの分の幅をいつも空けておき、スクロールバーが出ても中身を横に動かさない */
+.aside-toggle, aside > section { flex: none; }
+aside { scrollbar-gutter: stable; }
+aside.collapsed { scrollbar-gutter: auto; }
