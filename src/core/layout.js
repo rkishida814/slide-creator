@@ -3,6 +3,7 @@
 // ファイルやブラウザに依存しない（ブラウザ版でもそのまま使う）。
 import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, isBgTree } from './units.js';
 import { barPx, sbStyle, fmtLen } from './scalebar.js';
+import { ptsBounds } from './linegeom.js';
 
 // 親から子へ引き継ぐ設定
 const INHERIT = ['align', 'valign', 'fit', 'font', 'line_height', 'para_space'];
@@ -55,30 +56,39 @@ export function layoutDoc(doc, env) {
 }
 
 // 自由な位置の要素。テキストボックス {x, y, w, h, text, …}（ふつうのボックスと同じ設定が書ける）と、
-// 矢印 {arrow: [x1, y1, x2, y2], width（pt）, color, head: end | both | none, glow}
-export const ARROW_DEFAULT = { width: 3, color: '#000000', head: 'end' };
+// 線 {arrow: [x1, y1, x2, y2, …]（2 点以上の点の列）, curve: true（点を通る曲線）, width（pt）, color,
+//      head: end | start | both | none（none は直線）, head_size: sm | med | lg（矢じりの大きさ。PowerPoint の小・中・大）, glow}
+export const ARROW_DEFAULT = { width: 3, color: '#000000', head: 'end', head_size: 'med' };
+export const lineKindOf = (f) => (f?.curve ? 'curve' : (f?.head ?? ARROW_DEFAULT.head) === 'none' ? 'line' : 'arrow');
+export const LINE_LABEL = { arrow: '矢印', line: '直線', curve: '曲線' };
 function layoutFree(f, k, inh, ctx) {
   const path = f.id ? `${ctx.slideId}/${f.id}` : `${ctx.slideId}/free${k}`;
   const u = ctx.unit;
   if (f.arrow != null) {
     const a = Array.isArray(f.arrow) ? f.arrow.map((v) => toUnit(v, u)) : [];
-    if (a.length !== 4 || a.some((v) => !Number.isFinite(v))) {
-      ctx.issues.push({ level: 'error', path, msg: 'arrow は [x1, y1, x2, y2]（始点と終点）' });
+    if (a.length < 4 || a.length % 2 || a.some((v) => !Number.isFinite(v))) {
+      ctx.issues.push({ level: 'error', path, msg: 'arrow は [x1, y1, x2, y2, …]（始点から終点までの点）' });
       return;
     }
-    const [x1, y1, x2, y2] = a;
+    const pts = [];
+    for (let i = 0; i < a.length; i += 2) pts.push([a[i], a[i + 1]]);
+    const curve = !!f.curve && pts.length > 2;
+    const [x1, y1] = pts[0];
+    const [x2, y2] = pts[pts.length - 1];
     const width = Number(f.width ?? ARROW_DEFAULT.width);
     const head = ['end', 'both', 'none', 'start'].includes(f.head) ? f.head : ARROW_DEFAULT.head;
+    const headSize = ['sm', 'med', 'lg'].includes(f.head_size) ? f.head_size : ARROW_DEFAULT.head_size;
     const g = f.glow ? (f.glow === true ? {} : f.glow) : null;
     const glow = g ? { color: g.color ?? '#ffff00', size: Number(g.size ?? 6), opacity: Number(g.opacity ?? 1) } : null;
     // 選ぶための範囲（線の太さと矢じりの分だけ広げる）と、描く範囲（光彩の分も広げる）
-    const m = convert(width * 2, 'pt', u);
+    const m = convert(width * (headSize === 'lg' ? 3 : 2), 'pt', u);
     const mg = m + (glow ? convert(glow.size * 1.5, 'pt', u) : 0);
-    const bb = (e) => ({ x: Math.min(x1, x2) - e, y: Math.min(y1, y2) - e, w: Math.abs(x2 - x1) + 2 * e, h: Math.abs(y2 - y1) + 2 * e });
-    const box = { path, id: f.id || null, kind: 'arrow', rect: bb(m), depth: 1, parent: null, src: f.__src || null, template: null, free: true };
+    const B = ptsBounds(pts, curve);
+    const bb = (e) => ({ x: B.x - e, y: B.y - e, w: B.w + 2 * e, h: B.h + 2 * e });
+    const box = { path, id: f.id || null, kind: 'arrow', line: lineKindOf(f), rect: bb(m), depth: 1, parent: null, src: f.__src || null, template: null, free: true };
     Object.defineProperties(box, { node: { value: f }, inherited: { value: inh }, style: { value: inh } });
     ctx.boxes.push(box);
-    ctx.elements.push({ type: 'arrow', path, rect: bb(mg), x1, y1, x2, y2, width, wu: convert(width, 'pt', u), color: f.color ?? ARROW_DEFAULT.color, head, glow, glowU: glow ? convert(glow.size, 'pt', u) : 0 });
+    ctx.elements.push({ type: 'arrow', path, rect: bb(mg), pts, curve, x1, y1, x2, y2, width, wu: convert(width, 'pt', u), color: f.color ?? ARROW_DEFAULT.color, head, headSize, glow, glowU: glow ? convert(glow.size, 'pt', u) : 0 });
     return;
   }
   const rect = { x: toUnit(f.x ?? 0, u), y: toUnit(f.y ?? 0, u), w: toUnit(f.w ?? 5, u), h: toUnit(f.h ?? 2, u) };

@@ -5,6 +5,7 @@
 import { PER_INCH } from './units.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, pptxFontName, glowOf } from './html.js';
 import { parseRich, hasRich, paragraphs, bulletType, paraSpaceOf } from './richtext.js';
+import { lineSegs, ptsBounds } from './linegeom.js';
 
 const hex = (c, fb) => {
   if (!c) return fb;
@@ -39,20 +40,35 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
           line: e.border ? { color: hex(e.border.color, '000000'), width: e.border.width ?? 1 } : { type: 'none' },
         });
       } else if (e.type === 'arrow') {
-        // 矢印は PowerPoint の線（矢じりは「三角」）。右上・左下に向かう線は、上下か左右を反転して表す
+        // 線は PowerPoint の線（矢じりは「三角」）。2 点の直線は「直線」の図形で、右上・左下に向かう線は上下か左右を反転して表す。
+        // 3 点以上の折れ線・曲線は、フリーフォーム（点を通る 3 次ベジェ）にする
         const ends = { end: ['none', 'triangle'], start: ['triangle', 'none'], both: ['triangle', 'triangle'], none: ['none', 'none'] }[e.head] || ['none', 'triangle'];
-        slide.addShape(pres.ShapeType.line, {
-          x: Math.min(e.x1, e.x2) * k,
-          y: Math.min(e.y1, e.y2) * k,
-          w: Math.abs(e.x2 - e.x1) * k,
-          h: Math.abs(e.y2 - e.y1) * k,
-          flipH: e.x2 < e.x1,
-          flipV: e.y2 < e.y1,
-          line: { color: hex(e.color, '000000'), width: e.width, beginArrowType: ends[0], endArrowType: ends[1] },
-          objectName: e.path,
-        });
-        // 光彩は pptxgenjs で付けられないので、書き出した後で足す（finishPPTX）
+        const line = { color: hex(e.color, '000000'), width: e.width, beginArrowType: ends[0], endArrowType: ends[1] };
+        if (e.pts.length === 2) {
+          slide.addShape(pres.ShapeType.line, {
+            x: Math.min(e.x1, e.x2) * k,
+            y: Math.min(e.y1, e.y2) * k,
+            w: Math.abs(e.x2 - e.x1) * k,
+            h: Math.abs(e.y2 - e.y1) * k,
+            flipH: e.x2 < e.x1,
+            flipV: e.y2 < e.y1,
+            line,
+            objectName: e.path,
+          });
+        } else {
+          const B = ptsBounds(e.pts, e.curve);
+          const segs = lineSegs(e.pts, e.curve);
+          const P = (q) => ({ x: (q[0] - B.x) * k, y: (q[1] - B.y) * k });
+          const points = [{ ...P(segs[0][0]), moveTo: true }, ...segs.map((sg) => {
+            const c1 = P(sg[1]);
+            const c2 = P(sg[2]);
+            return { ...P(sg[3]), curve: { type: 'cubic', x1: c1.x, y1: c1.y, x2: c2.x, y2: c2.y } };
+          })];
+          slide.addShape(pres.ShapeType.custGeom, { x: B.x * k, y: B.y * k, w: Math.max(B.w * k, 0.001), h: Math.max(B.h * k, 0.001), points, line, objectName: e.path });
+        }
+        // 光彩・矢じりの大きさは pptxgenjs で付けられないので、書き出した後で足す（finishPPTX）
         if (e.glow) (pres.__shapeGlows ||= {})[e.path] = e.glow;
+        if (e.head !== 'none' && e.headSize && e.headSize !== 'med') (pres.__headSizes ||= {})[e.path] = e.headSize;
       } else if (e.type === 'scalebar') {
         // スケールバー：横の線（光彩は書き出した後で足す）と、その上の中央に長さの文字
         const x = Math.min(e.x1, e.x2);
@@ -190,6 +206,12 @@ export async function finishPPTX(pres, JSZip, type) {
       const q = nm.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const eff = `<a:effectLst><a:glow rad="${Math.round(g.size * 12700)}"><a:srgbClr val="${hex(g.color, 'FFFF00').toUpperCase()}"><a:alpha val="${Math.round(Math.max(0, Math.min(1, g.opacity)) * 100000)}"/></a:srgbClr></a:glow></a:effectLst>`;
       xml = xml.replace(new RegExp(`(<p:sp>(?:(?!<\\/p:sp>)[\\s\\S])*?name="${q}"(?:(?!<\\/p:sp>)[\\s\\S])*?)(<\\/p:spPr>)`), (m, a, b) => a.replace(/<a:effectLst\/>|<a:effectLst>[\s\S]*?<\/a:effectLst>/, '') + eff + b);
+    }
+    // 矢じりの大きさ：名前で図形を探し、矢じり（headEnd・tailEnd）に幅と長さを書く
+    for (const [nm, sz] of Object.entries(pres.__headSizes || {})) {
+      const q = nm.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      xml = xml.replace(new RegExp(`(<p:sp>(?:(?!<\\/p:sp>)[\\s\\S])*?name="${q}"(?:(?!<\\/p:sp>)[\\s\\S])*?<\\/p:sp>)`), (m) =>
+        m.replace(/<a:(headEnd|tailEnd) type="([^"]*)"\/>/g, (x, tag, ty) => (ty === 'none' ? x : `<a:${tag} type="${ty}" w="${sz}" len="${sz}"/>`)));
     }
     zip.file(name, xml);
   }

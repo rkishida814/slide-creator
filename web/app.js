@@ -1,6 +1,7 @@
 // slide-creator ブラウザ版
 import { resolveDoc } from '../src/core/resolve.js';
-import { layoutDoc, ARROW_DEFAULT, alignDefault, hasBoxText } from '../src/core/layout.js';
+import { layoutDoc, ARROW_DEFAULT, LINE_LABEL, alignDefault, hasBoxText } from '../src/core/layout.js';
+import { lineSegs, segsPath, rotatePts, distToLine, ptsBounds } from '../src/core/linegeom.js';
 import { renderHTML, loadUsedFonts, measureUnderlines, hasImageUnderline, measureTextBgs, hasTextBg, FONTS, JA_FONTS, DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
 import { buildPPTX, finishPPTX } from '../src/core/pptx.js';
@@ -65,6 +66,8 @@ const S = {
   error: null,
   slideId: null,
   selected: null, // 1 つだけ選んでいるときの path
+  lineKind: 'arrow', // 線の道具で引くもの（arrow 矢印 / line 直線 / curve 曲線）
+  curveDraw: null, // 曲線を引いている途中：{ pts: クリックした点 }
   sel: [], // 選択中のボックスの path（複数のこともある）
   zoom: 1,
   outline: true,
@@ -431,8 +434,18 @@ function setupFrame() {
     // テキストボックス・矢印を置く道具を選んでいるときは、ドラッグした範囲（向き）に置く
     if (S.tool && S.layer === 'main') {
       e.preventDefault();
+      // 曲線：クリックするたびに点を足す。ダブルクリックで確定
+      if (S.tool === 'arrow' && S.lineKind === 'curve') return curveClick(canvasPoint(e), e.shiftKey, e.detail >= 2);
       drag = { draw: S.tool, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
       if (S.tool === 'line') drag.box = lineTarget(e);
+      return;
+    }
+    // 選んだ線の上の丸いつまみ：ドラッグで回す
+    const rot = rotHandleAt(e);
+    if (rot) {
+      e.preventDefault();
+      drag = { rotate: rot, x: e.clientX, y: e.clientY, moving: false };
+      doc.body.style.cursor = 'grabbing';
       return;
     }
     // 分割の境界の上で押したら、境界を動かす
@@ -450,7 +463,7 @@ function setupFrame() {
     // 自由な位置の要素は、ドラッグで動かす（選んだ矢印の端なら、その端だけ）
     if (b.free && !drag.swap) {
       drag.p0 = canvasPoint(e);
-      drag.free = { end: b.kind === 'arrow' && S.selected === b.path ? arrowEndAt(b, drag.p0) : null };
+      drag.free = { end: b.kind === 'arrow' && S.selected === b.path ? vertexAt(b, drag.p0) : null };
     }
     // 選んでいるボックス（分割の中）を押したまま少し待ってからドラッグすると、空きのある範囲で左右か上下に動かす
     if (S.layer === 'main' && !drag.swap && !b.free && (S.sel || []).some((x) => x === b.path || within(b, findBox(x) || { path: '\0' }))) {
@@ -475,7 +488,7 @@ function setupFrame() {
     // 複数選んだ行（横いっぱい）の中から ⌘ドラッグを始めたら、行ごと入れ替える
     if (S.layer !== 'block' && drag.swap && !b.free && (S.sel || []).length > 1 && S.sel.includes(b.path)) drag.row = rowSwapPlan();
     // 動かす・入れ替えるボックスは、押したまま少し待つか動かし始めたら、つかんだことを色で示す
-    if ((drag.free && !drag.free.end) || (drag.swap && !drag.row)) {
+    if ((drag.free && drag.free.end == null) || (drag.swap && !drag.row)) {
       drag.p0 ||= canvasPoint(e);
       // グループ：子は親の左上を通る十字のレールの上だけを動く。親は子を連れて動く
       if (drag.free && isFreeText(b)) {
@@ -512,6 +525,11 @@ function setupFrame() {
     if (drag && e.buttons === 0) return onUp(drag.last || e);
     if (drag) drag.last = e;
     if (!drag) {
+      // 曲線を引いている途中：置いた点と、マウスの位置までの曲線を仮に描く
+      if (S.curveDraw) {
+        showGhost({ pts: [...S.curveDraw.pts, curvePoint(canvasPoint(e), e.shiftKey)], curve: true });
+        return hover(null);
+      }
       // 線で分割：マウスの下のボックスに、分ける位置の赤いガイド（横と縦）を出す
       if (S.tool === 'line') {
         const b = lineTarget(e);
@@ -538,6 +556,15 @@ function setupFrame() {
       const dir = lineDir(drag.p0, p);
       drag.moving = !!dir;
       return showGhost(dir ? { guides: lineBoxes(drag.box, drag.p0, p, dir).map((b) => lineGuide(b, drag.p0, dir)) } : null);
+    }
+    // 線を回す：中心から見たマウスの向きの変わった分だけ回す（Shift で 15° ずつ）
+    if (drag.rotate) {
+      drag.moving = true;
+      const r = drag.rotate;
+      const { pts, deg } = rotatedPts(r, canvasPoint(e), e.shiftKey);
+      r.pts = pts;
+      status(`回転 ${deg}°`);
+      return showGhost({ pts, curve: r.curve, w: r.wu, center: r.c });
     }
     if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
       clearTimeout(drag.slideArm); // つかむ前に動かし始めたら、ふつうの範囲の選択にする
@@ -612,13 +639,13 @@ function setupFrame() {
     if (drag.draw || drag.free) {
       const p = canvasPoint(e);
       if (drag.draw === 'text') return showGhost({ rect: normRect(drag.p0, p) });
-      if (drag.draw === 'arrow') return showGhost({ x1: drag.p0.x, y1: drag.p0.y, x2: p.x, y2: p.y });
-      const dx = p.x - drag.p0.x;
-      const dy = p.y - drag.p0.y;
+      if (drag.draw === 'arrow') {
+        const q = straightEnd(drag.p0, p, e.shiftKey);
+        return showGhost({ pts: [[drag.p0.x, drag.p0.y], [q.x, q.y]], head: S.lineKind !== 'line' });
+      }
       if (drag.box.kind !== 'arrow') return;
       const a = arrowEl(drag.box);
-      const end = drag.free.end;
-      return showGhost({ x1: a.x1 + (end !== 1 ? dx : 0), y1: a.y1 + (end !== 1 ? dy : 0), x2: a.x2 + (end !== 0 ? dx : 0), y2: a.y2 + (end !== 0 ? dy : 0), w: a.wu });
+      return showGhost({ pts: movedPts(drag.box, p.x - drag.p0.x, p.y - drag.p0.y, drag.free.end, e.shiftKey), curve: a.curve, w: a.wu });
     }
     const t = pickAt(e);
     if (drag.swap && drag.row) {
@@ -653,6 +680,13 @@ function setupFrame() {
       if (plan && Math.abs(d.slide.d || 0) > 1e-4) return applySlide(plan, d.slide.d);
       return;
     }
+    if (d.rotate) {
+      dragged = true;
+      status('');
+      const r = d.rotate;
+      if (!d.moving || !r.pts) return applyView();
+      return Promise.resolve(edit(r.box, 'arrow', r.pts.flat().map(round2))).then(() => select(r.box.path));
+    }
     // 動かした先に書き込むとき（自由な位置の要素を動かした・入れ替えた）は、描き直すまで動かした位置に見せておく
     const keepShift = d.moving && (d.free || (d.swap && !d.row && (() => {
       const t = pickAt(e);
@@ -684,14 +718,14 @@ function setupFrame() {
         if (!d.moving || r.w < W * 0.02 || r.h < W * 0.01) r = { x: d.p0.x, y: d.p0.y, w: W * 0.25, h: W * 0.06 };
         return addFree({ x: round2(r.x), y: round2(r.y), w: round2(r.w), h: round2(r.h), text: '' });
       }
-      const q = d.moving && Math.hypot(p.x - d.p0.x, p.y - d.p0.y) > W * 0.01 ? p : { x: d.p0.x + W * 0.12, y: d.p0.y };
-      return addFree({ arrow: [d.p0.x, d.p0.y, q.x, q.y].map(round2) });
+      const q = d.moving && Math.hypot(p.x - d.p0.x, p.y - d.p0.y) > W * 0.01 ? straightEnd(d.p0, p, e.shiftKey) : { x: d.p0.x + W * 0.12, y: d.p0.y };
+      return addFree({ arrow: [d.p0.x, d.p0.y, q.x, q.y].map(round2), ...(S.lineKind === 'line' ? { head: 'none' } : {}) });
     }
     if (!d.moving) return;
     dragged = true;
     if (d.free) {
       const p = canvasPoint(e);
-      if (d.box.kind === 'arrow') return Promise.resolve(moveFree(d.box, p.x - d.p0.x, p.y - d.p0.y, d.free.end)).then(() => select(d.box.path));
+      if (d.box.kind === 'arrow') return Promise.resolve(moveFree(d.box, p.x - d.p0.x, p.y - d.p0.y, d.free.end, e.shiftKey)).then(() => select(d.box.path));
       if (d.even?.at) return Promise.resolve(writeEven(d.even.members, d.even.axis, d.even.at)).then(() => select(d.box.path));
       const { dx, dy } = clampFree(d.box, railDelta(d, p.x - d.p0.x, p.y - d.p0.y));
       return Promise.resolve(moveFreeGroup(d.box, dx, dy)).then(() => select(d.box.path));
@@ -1421,8 +1455,32 @@ function applyView() {
   $('#layer').value = S.layer;
   syncDupBtn(one);
   $('#btn-merge').disabled = !((S.sel || []).length > 1 && selectionUnit());
+  drawLineHandles();
   syncSupport();
   $('#btn-delete').disabled = !((S.sel || []).length > 1 ? selectionUnit() : one && canRemove(one));
+}
+
+// 選んだ線に、点（端・曲線の点）の白い丸と、回すつまみ（上の青い丸）を出す
+function drawLineHandles() {
+  const sec = $('#frame').contentDocument?.querySelector('section.slide');
+  if (!sec) return;
+  let el = sec.querySelector('svg.lnh');
+  const one = S.layer === 'main' && (S.sel || []).length === 1 && S.selected ? findBox(S.selected) : null;
+  const a = one?.kind === 'arrow' && one.src ? arrowEl(one) : null;
+  if (!a) return el?.remove();
+  if (!el) {
+    el = sec.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    el.setAttribute('class', 'lnh');
+    sec.append(el);
+  }
+  el.setAttribute('viewBox', `0 0 ${S.layout.width} ${S.layout.height}`);
+  Object.assign(el.style, { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none', zIndex: 13 });
+  const sw = pxToUnit(1.5);
+  const r = pxToUnit(4.5);
+  const hd = rotHandle(one);
+  el.innerHTML = `<line x1="${hd.x}" y1="${one.rect.y}" x2="${hd.x}" y2="${hd.y + r * 1.3}" stroke="#2563eb" stroke-width="${sw}"/>`
+    + `<circle cx="${hd.x}" cy="${hd.y}" r="${r * 1.3}" fill="#2563eb" stroke="#fff" stroke-width="${sw}"/>`
+    + a.pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="#2563eb" stroke-width="${sw}"/>`).join('');
 }
 
 // クリックした点を含む、いちばん内側のボックス（分割・格子の間の隙間なら null）
@@ -1454,13 +1512,6 @@ function leafIn(slide, e) {
 // ---- 自由な位置の要素（スライドの free:。テキストボックスと矢印）
 const arrowEl = (b, slide = realSlide()) => slide?.elements.find((e) => e.type === 'arrow' && e.path === b.path) || null;
 const pxToUnit = (px) => px / ((S.view?.s || 1) * (S.ppu || 1));
-function segDist(x, y, a) {
-  const dx = a.x2 - a.x1;
-  const dy = a.y2 - a.y1;
-  const L2 = dx * dx + dy * dy;
-  const t = L2 ? Math.max(0, Math.min(1, ((x - a.x1) * dx + (y - a.y1) * dy) / L2)) : 0;
-  return Math.hypot(x - (a.x1 + t * dx), y - (a.y1 + t * dy));
-}
 function freeAt(slide, x, y) {
   const tol = pxToUnit(6);
   for (let i = slide.boxes.length - 1; i >= 0; i--) {
@@ -1468,7 +1519,7 @@ function freeAt(slide, x, y) {
     if (!b.free) continue;
     if (b.kind === 'arrow') {
       const a = arrowEl(b, slide);
-      if (a && segDist(x, y, a) <= Math.max(a.wu, tol)) return b;
+      if (a && distToLine([x, y], a.pts, a.curve) <= Math.max(a.wu, tol)) return b;
     } else {
       const q = b.rect;
       if (x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h) return b;
@@ -1476,17 +1527,98 @@ function freeAt(slide, x, y) {
   }
   return null;
 }
-// 選んだ矢印の端の近く（始点なら 0、終点なら 1）
-function arrowEndAt(b, p) {
+// 選んだ線の点（端・曲線の点）の近く：その点の番号。近くになければ null。重なるときは後の点（終点）を選ぶ
+function vertexAt(b, p) {
   const a = arrowEl(b);
   if (!a) return null;
   const tol = Math.max(a.wu * 2, pxToUnit(9));
-  if (Math.hypot(p.x - a.x2, p.y - a.y2) <= tol) return 1;
-  if (Math.hypot(p.x - a.x1, p.y - a.y1) <= tol) return 0;
-  return null;
+  let best = null;
+  let bd = tol;
+  a.pts.forEach(([x, y], i) => {
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d <= bd) [best, bd] = [i, d];
+  });
+  return best;
+}
+const ptsOf = (a) => a.pts.map((q) => q.slice());
+// Shift を押しているとき：p0 から見て、横か縦のまっすぐな位置に寄せる
+function straightEnd(p0, p, on) {
+  if (!on) return p;
+  return Math.abs(p.x - p0.x) >= Math.abs(p.y - p0.y) ? { x: p.x, y: p0.y } : { x: p0.x, y: p.y };
+}
+// 線を dx, dy 動かした点の列。end：その番号の点だけを動かす（Shift で、隣の点から横か縦にまっすぐ）。
+// 線ごと動かすときの Shift は、横か縦の一方にだけ動かす
+function movedPts(box, dx, dy, end, shift) {
+  const pts = ptsOf(arrowEl(box));
+  if (end == null) {
+    if (shift) {
+      if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+      else dx = 0;
+    }
+    return pts.map(([x, y]) => [x + dx, y + dy]);
+  }
+  const nb = pts[end === 0 ? 1 : end - 1];
+  const q = straightEnd({ x: nb[0], y: nb[1] }, { x: pts[end][0] + dx, y: pts[end][1] + dy }, shift);
+  pts[end] = [q.x, q.y];
+  return pts;
+}
+// 回すつまみ：線の範囲の上の辺の中央から、画面で 22px 上
+function rotHandle(box) {
+  const a = arrowEl(box);
+  if (!a) return null;
+  const B = ptsBounds(a.pts, a.curve);
+  const c = [B.x + B.w / 2, B.y + B.h / 2];
+  return { c, x: c[0], y: box.rect.y - pxToUnit(22) };
+}
+function rotHandleAt(e) {
+  if (S.layer !== 'main' || S.tool || (S.sel || []).length !== 1) return null;
+  const box = S.selected ? findBox(S.selected) : null;
+  if (!box || box.kind !== 'arrow' || !box.src) return null;
+  const hd = rotHandle(box);
+  const p = canvasPoint(e);
+  if (!hd || Math.hypot(p.x - hd.x, p.y - hd.y) > pxToUnit(9)) return null;
+  const a = arrowEl(box);
+  return { box, c: hd.c, a0: Math.atan2(p.y - hd.c[1], p.x - hd.c[0]), pts0: ptsOf(a), curve: a.curve, wu: a.wu };
+}
+function rotatedPts(r, p, shift) {
+  let d = Math.atan2(p.y - r.c[1], p.x - r.c[0]) - r.a0;
+  if (shift) d = Math.round(d / (Math.PI / 12)) * (Math.PI / 12);
+  let deg = Math.round((d * 180) / Math.PI) % 360;
+  if (deg > 180) deg -= 360;
+  if (deg <= -180) deg += 360;
+  return { pts: rotatePts(r.pts0, r.c, d), deg };
+}
+// ---- 曲線を引く：クリックするたびに点を足し、点を通る曲線にする。ダブルクリックか Enter で確定、Esc でやめる
+function curvePoint(p, shift) {
+  const last = S.curveDraw.pts[S.curveDraw.pts.length - 1];
+  const q = straightEnd({ x: last[0], y: last[1] }, p, shift);
+  return [q.x, q.y];
+}
+function curveClick(p, shift, dbl) {
+  const cd = S.curveDraw;
+  if (!cd) {
+    S.curveDraw = { pts: [[p.x, p.y]] };
+    return;
+  }
+  const last = cd.pts[cd.pts.length - 1];
+  const q = curvePoint(p, shift);
+  if (Math.hypot(q[0] - last[0], q[1] - last[1]) > pxToUnit(4)) cd.pts.push(q);
+  if (dbl) return finishCurve();
+  showGhost({ pts: cd.pts, curve: true });
+}
+function finishCurve() {
+  const cd = S.curveDraw;
+  S.curveDraw = null;
+  showGhost(null);
+  if (!cd || cd.pts.length < 2) {
+    setTool(null);
+    return status('曲線は、2 つ以上の点をクリックしてから確定してください', true);
+  }
+  return addFree({ arrow: cd.pts.flat().map(round2), ...(cd.pts.length > 2 ? { curve: true } : {}), head: 'none' });
 }
 function setTool(t) {
   S.tool = S.tool === t ? null : t;
+  S.curveDraw = null;
   $('#btn-add-text').classList.toggle('on', S.tool === 'text');
   $('#btn-add-arrow').classList.toggle('on', S.tool === 'arrow');
   $('#btn-split-line').classList.toggle('on', S.tool === 'line');
@@ -1495,7 +1627,11 @@ function setTool(t) {
   if (!S.tool) showGhost(null);
   const msg = {
     text: 'プレビューでドラッグした範囲にテキストボックスを置きます（Esc でやめる）',
-    arrow: 'プレビューで始点から終点までドラッグすると矢印を引きます（Esc でやめる）',
+    arrow: {
+      arrow: 'プレビューで始点から終点までドラッグすると矢印を引きます（Shift を押しながらだと横か縦にまっすぐ。Esc でやめる）',
+      line: 'プレビューで始点から終点までドラッグすると直線を引きます（Shift を押しながらだと横か縦にまっすぐ。Esc でやめる）',
+      curve: 'プレビューでクリックするたびに点を置き、点を通る曲線を引きます。ダブルクリックか Enter で確定（Shift を押しながらだと、前の点から横か縦にまっすぐ。Esc でやめる）',
+    }[S.lineKind],
     line: '分けたいボックスの上を、横か縦にドラッグすると、ドラッグを始めた位置で 2 つに分けます（Esc でやめる）',
   };
   status(S.tool ? msg[S.tool] : '');
@@ -1519,6 +1655,16 @@ function showGhost(g) {
   const sw = pxToUnit(2);
   if (g.guides) {
     el.innerHTML = g.guides.map((l) => `<line x1="${l.x1}" y1="${l.y1}" x2="${l.x2}" y2="${l.y2}" stroke="#dc2626" stroke-width="${sw}"${l.dash ? ` stroke-dasharray="${sw * 3} ${sw * 2}" opacity=".7"` : ''}/>`).join('');
+    return;
+  }
+  if (g.pts) {
+    const r = sw * 2.5;
+    const segs = lineSegs(g.pts, g.curve);
+    const tip = g.pts[g.pts.length - 1];
+    el.innerHTML = `<path d="${segsPath(segs)}" fill="none" stroke="#ea580c" stroke-width="${Math.max(sw, g.w || 0)}" stroke-dasharray="${sw * 3} ${sw * 2}"/>`
+      + (g.head ? `<circle cx="${tip[0]}" cy="${tip[1]}" r="${r}" fill="#ea580c"/>` : '')
+      + (g.curve || g.center ? g.pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r * 0.7}" fill="#fff" stroke="#ea580c" stroke-width="${sw * 0.7}"/>`).join('') : '')
+      + (g.center ? `<circle cx="${g.center[0]}" cy="${g.center[1]}" r="${r * 0.6}" fill="#ea580c"/>` : '');
     return;
   }
   el.innerHTML = g.rect
@@ -2049,15 +2195,9 @@ async function addFree(item) {
     $('#frame').focus({ preventScroll: true });
   }
 }
-// ドラッグで動かした自由な要素を書き込む。end：矢印の端だけを動かす（0 は始点、1 は終点）
-function moveFree(box, dx, dy, end) {
-  if (box.kind === 'arrow') {
-    const a = arrowEl(box);
-    const v = [a.x1, a.y1, a.x2, a.y2];
-    if (end !== 1) [v[0], v[1]] = [v[0] + dx, v[1] + dy];
-    if (end !== 0) [v[2], v[3]] = [v[2] + dx, v[3] + dy];
-    return edit(box, 'arrow', v.map(round2));
-  }
+// ドラッグで動かした自由な要素を書き込む。end：線のその番号の点だけを動かす（0 は始点）。shift：横か縦にまっすぐ
+function moveFree(box, dx, dy, end, shift) {
+  if (box.kind === 'arrow') return edit(box, 'arrow', movedPts(box, dx, dy, end, shift).flat().map(round2));
   return editMany(box, [['x', round2(box.rect.x + dx)], ['y', round2(box.rect.y + dy)]]);
 }
 // ---- グループ：自由な位置のテキストボックス（親）から、十字のレールの上に子のテキストボックスを足す。
@@ -2297,29 +2437,53 @@ function removeFree(box) {
   if (box.kind !== 'arrow' && String(box.node?.text ?? '').trim() && !confirm('このテキストボックスと中身を消しますか？')) return;
   S.files[file].doc.deleteIn(path);
   setSel([]);
-  return fileChanged(file).then(() => status(box.kind === 'arrow' ? '矢印を消しました' : 'テキストボックスを消しました'));
+  return fileChanged(file).then(() => status(box.kind === 'arrow' ? `${LINE_LABEL[box.line] || '線'}を消しました` : 'テキストボックスを消しました'));
 }
-// 矢印の設定欄：位置・太さ・色・矢じり・光彩
+// 線の種類を変える。矢印 ⇔ 直線は矢じりの有無、曲線は点を通る曲線（2 点の線は、真ん中に点を足して、その点で曲げられるようにする）
+function setLineKind(box, kind) {
+  const a = arrowEl(box);
+  if (!a || box.line === kind) return;
+  const pairs = [];
+  if (kind === 'curve') {
+    if (a.pts.length === 2) {
+      const [p, q] = a.pts;
+      pairs.push(['arrow', [p, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], q].flat().map(round2)]);
+    }
+    pairs.push(['curve', true]);
+  } else {
+    pairs.push(['curve', undefined]);
+    // 曲線から直線・矢印に戻すときは、両端だけを残す
+    if (a.pts.length > 2) pairs.push(['arrow', [a.pts[0], a.pts[a.pts.length - 1]].flat().map(round2)]);
+    pairs.push(['head', kind === 'line' ? 'none' : undefined]);
+  }
+  return editMany(box, pairs);
+}
+const HEAD_OPTS = [['end', '終点'], ['start', '始点'], ['both', '両端'], ['none', 'なし']];
+const HEAD_SIZE_OPTS = [['sm', '小'], ['med', '中'], ['lg', '大']];
+// 線（矢印・直線・曲線）の設定欄：種類・位置・太さ・色・矢じり・光彩
 function arrowFields(box) {
   const node = box.node || {};
   const a = arrowEl(box);
   const u = S.layout.unit;
-  const fs = fieldset('矢印');
-  const setEnd = (j, v) => {
-    const c = [a.x1, a.y1, a.x2, a.y2].map(round2);
-    c[j] = +v;
-    edit(box, 'arrow', c);
+  const fs = fieldset(LINE_LABEL[box.line] || '線');
+  const setPt = (i, j, v) => {
+    const c = ptsOf(a);
+    c[i][j] = +v;
+    edit(box, 'arrow', c.flat().map(round2));
   };
   const g = node.glow ? (node.glow === true ? {} : node.glow) : null;
   const setGlow = (k, v) => edit(box, 'glow', { color: g?.color ?? '#ffff00', size: g?.size ?? 6, opacity: g?.opacity ?? 1, [k]: v });
+  const last = a.pts.length - 1;
   fs.append(
-    row('始点', h2(numEl(round2(a.x1), 'x', (v) => setEnd(0, v)), numEl(round2(a.y1), 'y', (v) => setEnd(1, v)), u)),
-    row('終点', h2(numEl(round2(a.x2), 'x', (v) => setEnd(2, v)), numEl(round2(a.y2), 'y', (v) => setEnd(3, v)), u)),
+    row('種類', selectEl(Object.entries(LINE_LABEL), box.line, (v) => setLineKind(box, v))),
+    row('始点', h2(numEl(round2(a.pts[0][0]), 'x', (v) => setPt(0, 0, v)), numEl(round2(a.pts[0][1]), 'y', (v) => setPt(0, 1, v)), u)),
+    row('終点', h2(numEl(round2(a.pts[last][0]), 'x', (v) => setPt(last, 0, v)), numEl(round2(a.pts[last][1]), 'y', (v) => setPt(last, 1, v)), u)),
     row('太さ', h2(numEl(node.width ?? ARROW_DEFAULT.width, '', (v) => +v > 0 && edit(box, 'width', +v)), 'pt')),
     row('色', colorEl(node.color ?? ARROW_DEFAULT.color, (v) => edit(box, 'color', v || undefined))),
-    row('矢じり', selectEl([['end', '終点'], ['start', '始点'], ['both', '両端'], ['none', 'なし']], node.head ?? ARROW_DEFAULT.head, (v) => edit(box, 'head', v === ARROW_DEFAULT.head ? undefined : v))),
-    row('光彩', checkEl('付ける', !!g, (on) => edit(box, 'glow', on ? { color: '#ffff00', size: 6, opacity: 1 } : undefined))),
+    row('矢じり', selectEl(HEAD_OPTS, a.head, (v) => edit(box, 'head', v === ARROW_DEFAULT.head ? undefined : v))),
   );
+  if (a.head !== 'none') fs.append(row('矢じりの大きさ', selectEl(HEAD_SIZE_OPTS, a.headSize, (v) => edit(box, 'head_size', v === ARROW_DEFAULT.head_size ? undefined : v))));
+  fs.append(row('光彩', checkEl('付ける', !!g, (on) => edit(box, 'glow', on ? { color: '#ffff00', size: 6, opacity: 1 } : undefined))));
   if (g) {
     fs.append(
       row('光彩の色', colorEl(g.color ?? '#ffff00', (v) => setGlow('color', v || '#ffff00'))),
@@ -2327,7 +2491,7 @@ function arrowFields(box) {
       row('光彩の透明度', h2(numEl(Math.round((1 - (g.opacity ?? 1)) * 100), '', (v) => setGlow('opacity', Math.max(0, Math.min(1, 1 - +v / 100)))), '%')),
     );
   }
-  fs.append(h('p', 'note', 'プレビューで矢印をドラッグすると動かせます。選んだ矢印の端をドラッグすると、その端だけを動かします。'));
+  fs.append(h('p', 'note', 'プレビューで線をドラッグすると動かせます。選んだ線の白い丸（端や曲線の点）をドラッグすると、その点だけを動かします。上の青い丸をドラッグすると回します。Shift を押しながらだと、横か縦にまっすぐ動かします（回すときは 15° ずつ）。'));
   return fs;
 }
 // 自由な位置のテキストボックスの位置と大きさ
@@ -3344,7 +3508,7 @@ function renderPropsInner() {
   const u = S.layout.unit;
   // 中身の無いボックスは、初めから文字のボックスとして扱う
   const kind = box.kind === 'empty' ? 'text' : box.kind;
-  el.append(h('p', 'meta', `${KIND_LABEL[kind]}　${fmt(box.rect.w)} × ${fmt(box.rect.h)} ${u}`));
+  el.append(h('p', 'meta', `${box.kind === 'arrow' ? LINE_LABEL[box.line] : KIND_LABEL[kind]}　${fmt(box.rect.w)} × ${fmt(box.rect.h)} ${u}`));
   if (!box.src) return;
   const mode = box.src.mode;
   if (mode === 'shared') el.append(h('p', 'warn', 'このボックスは、複数のスライドで共通に使うボックスの組み合わせ（テンプレート）の一部です。変えると、このテンプレートを使う全てのスライドが変わります。'));
@@ -5640,7 +5804,11 @@ function finishInline() {
 // 選択に合わせて、サポートパネルを出す・消す・置き直す（applyView のたびに呼ぶ）
 function syncSupport() {
   const one = S.layer === 'main' && S.selected ? findBox(S.selected) : null;
-  if (!one || !one.src || !isLeaf(one) || one.kind === 'arrow') return closeSupport();
+  if (one && one.src && one.kind === 'arrow') {
+    if (!S.support || S.support.path !== one.path || S.support.stale) buildLineSupport(one);
+    return positionSupport();
+  }
+  if (!one || !one.src || !isLeaf(one)) return closeSupport();
   if (!S.support || S.support.path !== one.path || S.support.stale) buildSupport(one);
   positionSupport();
 }
@@ -5712,6 +5880,111 @@ function caretRect(fr) {
   }
   r ||= ed.getBoundingClientRect();
   return { right: fr.left + r.right, top: fr.top + r.top, height: r.height };
+}
+
+// 線（矢印・直線・曲線）のサポートパネル：種類・太さ・色・矢じり・矢じりの大きさ
+function buildLineSupport(box) {
+  const wasOpen = !!S.supportOpen;
+  closeSupport();
+  const path = box.path;
+  const cur = () => findBox(path);
+  const set = (k, v) => {
+    const b = cur();
+    if (b) return edit(b, k, v);
+  };
+  const a = arrowEl(box);
+  const node = box.node || {};
+  const el = h('div', 'support support-linep');
+  const head = h('div', 'support-head');
+  head.append(h('span', 'grip', '⋮⋮'), h('span', 'support-title', `${LINE_LABEL[box.line] || '線'}の書式`));
+  const body = h('div', 'support-body');
+  const line = (...kids) => {
+    const d = h('div', 'support-line');
+    d.append(...kids);
+    return d;
+  };
+  const kind = selectEl(Object.entries(LINE_LABEL), box.line, (v) => {
+    const b = cur();
+    if (b) setLineKind(b, v);
+  });
+  const width = numEl(node.width ?? ARROW_DEFAULT.width, '', (v) => +v > 0 && set('width', +v), 0.5);
+  width.className = 'support-num';
+  // 色：候補の色（決まった色と、このスライドで使っている色）を並べ、最後に「ほかの色」
+  const now = normColor(node.color ?? ARROW_DEFAULT.color) || '#000000';
+  const sw = h('div', 'rich-swatches line-swatches');
+  for (const c of [...new Set(['#000000', '#FFFFFF', '#FF0000', '#0070C0', '#FFC000', '#00B050', ...usedColors()].map((x) => x.toUpperCase()))]) {
+    const b = h('button', 'rich-swatch');
+    b.type = 'button';
+    b.title = c;
+    b.style.background = c;
+    b.classList.toggle('on', c === now.toUpperCase());
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => set('color', c === ARROW_DEFAULT.color.toUpperCase() ? undefined : c);
+    sw.append(b);
+  }
+  const pick = document.createElement('input');
+  pick.type = 'color';
+  pick.className = 'rich-color';
+  pick.title = 'ほかの色';
+  pick.value = now;
+  pick.onchange = () => set('color', pick.value);
+  const headSel = selectEl(HEAD_OPTS, a.head, (v) => set('head', v === ARROW_DEFAULT.head ? undefined : v));
+  const sizeSel = selectEl(HEAD_SIZE_OPTS, a.headSize, (v) => set('head_size', v === ARROW_DEFAULT.head_size ? undefined : v));
+  sizeSel.disabled = a.head === 'none';
+  body.append(
+    line(h('span', 'pad-title', '種類'), kind, h('span', 'pad-title pad-gap', '太さ'), width, h('span', 'pad-unit', 'pt')),
+    line(h('span', 'pad-title', '色'), sw, pick),
+    line(h('span', 'pad-title', '矢じり'), headSel, h('span', 'pad-title pad-gap', '大きさ'), sizeSel),
+  );
+  const pen = h('button', 'support-pen');
+  pen.type = 'button';
+  pen.title = '書式（マウスを乗せると開く）';
+  pen.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
+  pen.onmousedown = (e) => e.preventDefault();
+  el.classList.add('collapsed');
+  el.append(pen, head, body);
+  document.body.append(el);
+  S.support = { path, el, ctl: { detach() {}, commit() {} }, moved: false };
+  const expand = () => {
+    if (!el.classList.contains('collapsed')) return;
+    el.classList.remove('collapsed');
+    if (S.support) S.support.open = true;
+    S.supportOpen = true;
+    const r = el.getBoundingClientRect();
+    if (r.right > innerWidth - 4) el.style.left = `${Math.max(4, Math.round(innerWidth - 4 - r.width))}px`;
+    if (r.bottom > innerHeight - 4) el.style.top = `${Math.max(4, Math.round(innerHeight - 4 - r.height))}px`;
+  };
+  el.onmouseenter = expand;
+  const close = h('button', 'support-close', '×');
+  close.type = 'button';
+  close.title = '畳む（もう一度マウスを乗せると開く）';
+  close.onmousedown = (e) => e.preventDefault();
+  close.onpointerdown = (e) => e.stopPropagation();
+  close.onclick = () => {
+    const ae = document.activeElement;
+    if (ae && el.contains(ae)) ae.blur();
+    el.classList.add('collapsed');
+    if (S.support) S.support.open = false;
+    S.supportOpen = false;
+    positionSupport();
+  };
+  head.prepend(close);
+  if (wasOpen) expand();
+  head.onpointerdown = (e) => {
+    e.preventDefault();
+    head.setPointerCapture(e.pointerId);
+    const r = el.getBoundingClientRect();
+    const dx = e.clientX - r.left;
+    const dy = e.clientY - r.top;
+    head.onpointermove = (ev) => {
+      S.support.moved = true;
+      el.style.left = `${Math.round(ev.clientX - dx)}px`;
+      el.style.top = `${Math.round(ev.clientY - dy)}px`;
+    };
+    head.onpointerup = () => {
+      head.onpointermove = head.onpointerup = null;
+    };
+  };
 }
 
 function buildSupport(box) {
@@ -6863,6 +7136,8 @@ function usedColors() {
       add(e.font?.glow?.color);
       add(e.text_bg?.color);
       for (const m of String(e.text).matchAll(/<color\s+#?([0-9a-fA-F]{6})\s*>/gi)) add(m[1]);
+    } else if (e.type === 'arrow') {
+      add(e.color);
     } else if (e.type === 'rect') {
       add(e.fill);
       add(e.border?.color);
@@ -7177,6 +7452,12 @@ function onKey(e) {
     return;
   }
   if (['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable) return;
+  // 曲線を引いている途中：Enter で確定、Esc でやめる
+  if (S.curveDraw && (e.key === 'Enter' || e.key === 'Escape')) {
+    e.preventDefault();
+    if (e.key === 'Enter') return finishCurve();
+    return setTool(null);
+  }
   if (mod && (e.code === 'KeyZ' || e.code === 'KeyY')) {
     e.preventDefault();
     if (e.shiftKey || e.code === 'KeyY') redo();
@@ -7356,6 +7637,12 @@ $('#btn-dup').onclick = () => {
 $('#btn-delete').onclick = () => removeSelection();
 $('#btn-add-text').onclick = () => setTool('text');
 $('#btn-add-arrow').onclick = () => setTool('arrow');
+// 線の種類（矢印・直線・曲線）を選んだら、その線を引く道具にする
+$('#line-kind').onchange = () => {
+  S.lineKind = $('#line-kind').value;
+  if (S.tool === 'arrow') S.tool = null;
+  setTool('arrow');
+};
 $('#btn-split-line').onclick = () => setTool('line');
 // 虫眼鏡：選んだボックスを左上に寄せ、いまの縦横比のまま、縦か横がプレビューいっぱいになるまで拡大する（つまみもそこまで動く）
 $('#btn-zoom-fit').onclick = () => {

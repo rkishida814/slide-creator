@@ -1,5 +1,6 @@
 // 配置結果 → HTML。PDF/PNG 出力（Chrome）とブラウザ版の表示で共用する。
 import { richToHTML, paragraphs, bulletType, paraSpaceOf, glowShadowCSS } from './richtext.js';
+import { lineGeom, segsPath } from './linegeom.js';
 // 長さはキャンバスの単位をそのまま CSS の単位として使う（cm, mm, in, pt, px）。
 
 // フォントは、英数字（英語）用と日本語用を別々に選ぶ（font.family と font.family_ja）。
@@ -144,39 +145,21 @@ function pos(r, L) {
   return `left:${L(r.x)};top:${L(r.y)};width:${L(r.w)};height:${L(r.h)}`;
 }
 
-// 矢印：線と矢じり（三角）を SVG で描く。矢じりの大きさは PowerPoint の「三角」（中）に近づけ、長さ・幅とも線の太さの 3 倍。
-// 光彩は、ぼかした影を重ねて近似する（PPTX では PowerPoint の「光彩」）
+// 線（矢印・直線・曲線）：線と矢じり（三角）を SVG で描く。矢じりの大きさは PowerPoint の「三角」に近づけ、
+// 長さ・幅とも線の太さの 2・3・5 倍（小・中・大）。光彩は、ぼかした影を重ねて近似する（PPTX では PowerPoint の「光彩」）
 const r4 = (v) => +v.toFixed(4);
 export function arrowGeom(e) {
-  const { x1, y1, x2, y2, wu } = e;
-  const len = Math.hypot(x2 - x1, y2 - y1) || 1e-9;
-  const ux = (x2 - x1) / len;
-  const uy = (y2 - y1) / len;
-  const hl = Math.min(wu * 3, len / (e.head === 'both' ? 2 : 1));
-  const hw = wu * 1.5;
-  const tri = (tx, ty, dx, dy) => [[tx, ty], [tx - dx * hl - dy * hw, ty - dy * hl + dx * hw], [tx - dx * hl + dy * hw, ty - dy * hl - dx * hw]];
-  const heads = [];
-  let a = [x1, y1];
-  let b = [x2, y2];
-  if (e.head === 'end' || e.head === 'both') {
-    heads.push(tri(x2, y2, ux, uy));
-    b = [x2 - ux * hl * 0.9, y2 - uy * hl * 0.9];
-  }
-  if (e.head === 'start' || e.head === 'both') {
-    heads.push(tri(x1, y1, -ux, -uy));
-    a = [x1 + ux * hl * 0.9, y1 + uy * hl * 0.9];
-  }
-  return { a, b, heads };
+  return lineGeom(e);
 }
 function arrowSVG(e, L) {
   const R = e.rect;
-  const { a, b, heads } = arrowGeom(e);
+  const { segs, heads } = lineGeom(e);
   const col = color(e.color);
   const g = e.glow;
   const filt = g ? `filter:${[0.25, 0.5, 1].map((k) => `drop-shadow(0 0 ${L(e.glowU * k)} ${rgba(g.color, g.opacity, '#ffff00')})`).join(' ')};` : '';
   const pts = (t) => t.map((p) => p.map(r4).join(',')).join(' ');
   return `<svg data-path="${esc(e.path)}" class="arw" xmlns="http://www.w3.org/2000/svg" viewBox="${r4(R.x)} ${r4(R.y)} ${r4(R.w)} ${r4(R.h)}" style="position:absolute;${pos(R, L)};overflow:visible;pointer-events:none;${filt}">`
-    + `<line x1="${r4(a[0])}" y1="${r4(a[1])}" x2="${r4(b[0])}" y2="${r4(b[1])}" stroke="${col}" stroke-width="${r4(e.wu)}" stroke-linecap="butt"/>`
+    + (segs.length ? `<path d="${segsPath(segs, r4)}" fill="none" stroke="${col}" stroke-width="${r4(e.wu)}" stroke-linecap="butt" stroke-linejoin="round"/>` : '')
     + heads.map((t) => `<polygon points="${pts(t)}" fill="${col}"/>`).join('')
     + '</svg>';
 }
