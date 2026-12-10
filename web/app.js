@@ -5,7 +5,8 @@ import { lineSegs, segsPath, rotatePts, distToLine, ptsBounds } from '../src/cor
 import { renderHTML, loadUsedFonts, measureUnderlines, hasImageUnderline, measureTextBgs, hasTextBg, FONTS, JA_FONTS, DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
 import { buildPPTX, finishPPTX } from '../src/core/pptx.js';
-import { PER_INCH, toUnit, defaultPadding, imagePadding, parseBox, isBgTree } from '../src/core/units.js';
+import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, isBgTree } from '../src/core/units.js';
+import { isGraphSrc, renderGraphs } from './graph.js';
 import { FolderSource, UrlSource, MemorySource, download } from './source.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { openCrop } from './crop.js';
@@ -72,6 +73,9 @@ const S = {
   zoom: 1,
   outline: true,
   imageSizes: new Map(),
+  graphs: new Map(), // グラフの YAML の場所 → graph-app に描かせた画像 { blob, url, w, h, layout, want }
+  graphMsg: '', // グラフを描くときの知らせ
+  graphFailSig: null, // 描けなかったときのグラフの中身と大きさ（同じなら頼み直さない）
   imageURLs: new Map(),
   imageErrors: new Map(), // 読めなかった画像の場所 → 理由
   heicJpegs: new Map(), // HEIC の場所 → メモリの中で変えた JPEG
@@ -104,13 +108,14 @@ async function openSource(source) {
     S.histI = -1;
     pushHistory();
     const all = await source.list('');
-    S.assets = all.filter((f) => IMAGE_RE.test(f) && !f.startsWith('out/'));
+    S.assets = all.filter((f) => (IMAGE_RE.test(f) || isGraphSrc(f)) && !f.startsWith('out/'));
     S.heics = all.filter((f) => HEIC_RE.test(f) && !f.startsWith('out/'));
     S.importSigs = null;
     S.layoutFiles = all.filter((f) => /\/layout\.ya?ml$/.test(f) && !/(^|\/)(out|templates)\//.test(f));
     S.imageSizes.clear();
     S.imageURLs.clear();
     S.heicJpegs.clear();
+    S.graphs.clear();
     S.slideId = null;
     setSel([]);
     $('#project-name').textContent = source.name + (source.memory ? '（未保存）' : source.writable ? '' : '（見本）');
@@ -164,6 +169,70 @@ async function loadImage(src) {
   }
 }
 
+// グラフ（graph-app の YAML）を、置いたボックスの大きさで graph-app に描かせる。
+// 倍率 graph_scale（graph-app の 1px をスライドの何 pt にするか。既定 0.25＝目盛の文字 24px が 6pt）は、どのグラフも同じ。
+// 同じ列・行に並ぶグラフは、軸の線までの余白をそろえて描かせる（graph.js）
+let graphJob = null;
+function prepareGraphs(resolved) {
+  const run = async () => {
+    const lay = layoutDoc(resolved, { imageSize: (src) => S.imageSizes.get(src) || null });
+    const scale = Number(resolved.graph_scale) > 0 ? Number(resolved.graph_scale) : 0.25;
+    const toPx = (v) => convert(v, lay.unit, 'pt') / scale;
+    const items = [];
+    const errs = [];
+    for (const sl of lay.slides) {
+      for (const e of sl.elements) {
+        // 前に描けなかったグラフ（missing）も、中身が変わっていれば頼み直す
+        if ((e.type !== 'image' && e.type !== 'missing') || !isGraphSrc(e.src)) continue;
+        let text;
+        try {
+          text = await S.source.readText(e.src);
+        } catch {
+          errs.push(`${e.src}（フォルダにありません）`);
+          continue;
+        }
+        let doc;
+        try {
+          doc = YAML.parse(text);
+        } catch (err) {
+          errs.push(`${e.src}（YAML として読めません）`);
+          continue;
+        }
+        const c = e.cell || e.rect;
+        items.push({ src: e.src, slide: sl.id, text, doc, x: toPx(c.x), y: toPx(c.y), w: toPx(c.w), h: toPx(c.h) });
+      }
+    }
+    // 前と同じ中身・大きさで描けなかったときは、繰り返し頼まない（graph-app に届かないときなど）
+    const sig = items.map((i) => `${i.src}\u0000${i.text}\u0000${Math.round(i.w)}x${Math.round(i.h)}`).join('\n');
+    if (sig === S.graphFailSig) return false;
+    const before = JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url]));
+    const { res, errors } = await renderGraphs(items);
+    errs.push(...errors);
+    S.graphFailSig = errs.length ? sig : null;
+    const tall = [];
+    for (const it of items) {
+      const r = res.get(it.src);
+      if (!r) {
+        S.graphs.delete(it.src);
+        S.imageSizes.set(it.src, null);
+        S.imageErrors.set(it.src, 'グラフを描けませんでした');
+        continue;
+      }
+      S.graphs.set(it.src, r);
+      S.imageURLs.set(it.src, r.url);
+      S.imageSizes.set(it.src, { w: r.w, h: r.h });
+      S.imageErrors.delete(it.src);
+      if (r.layout && r.layout.fh > r.want.h + 1) tall.push(it.src.split('/').pop());
+    }
+    S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}`
+      : tall.length ? `縦軸名がプロットより長く、ボックスに収めるために縮めたグラフがあります（軸がそろわないことがあります）：${tall.join('、')}` : '';
+    return errs.length > 0 || JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
+  };
+  // 描いている途中に頼まれたら、終わってからもう一度だけ描く
+  graphJob = (graphJob || Promise.resolve()).catch(() => {}).then(run);
+  return graphJob;
+}
+
 // YAML → 展開 → 配置計算 → 表示
 // ボックスの配置と画像の並び。これが変わった書き込みでは、書いている途中でもプレビューを描き直す
 function layoutSig() {
@@ -189,10 +258,22 @@ async function rebuild() {
       if (s.background?.image) srcs.add(String(s.background.image));
     });
     if (resolved.background?.image) srcs.add(String(resolved.background.image));
-    await Promise.all([...srcs].map(loadImage));
+    await Promise.all([...srcs].filter((x) => !isGraphSrc(x)).map(loadImage));
+    // グラフ（graph-app の YAML）：ボックスの大きさを測ってから graph-app に描かせる。
+    // まだ描けていなければ仮の大きさで先に表示し、描き終えたら描き直す
+    const graphSrcs = [...srcs].filter(isGraphSrc);
+    if (graphSrcs.length) {
+      for (const g of graphSrcs) if (!S.graphs.has(g) && !S.imageErrors.has(g)) S.imageSizes.set(g, { w: 1000, h: 1000 });
+      const job = prepareGraphs(resolved);
+      const quick = await Promise.race([job.then(() => true), new Promise((r) => setTimeout(() => r(false), 400))]);
+      if (!quick) {
+        status('グラフを描いています…（graph-app が眠っていると 1 分ほどかかります）');
+        job.then((changed) => changed && rebuild());
+      }
+    }
     // 使っている画像のうち読めないものがあれば、名前と理由を知らせる（同じ知らせは繰り返さない）
     const bad = [...srcs].filter((x) => S.imageSizes.get(x) === null).map((x) => `${x.split('/').pop()}（${S.imageErrors.get(x) || '理由は分かりません'}）`);
-    const msg = bad.length ? `読めない画像があります：${bad.slice(0, 3).join('、')}${bad.length > 3 ? ` ほか ${bad.length - 3} 枚` : ''}` : '';
+    const msg = (bad.length ? `読めない画像があります：${bad.slice(0, 3).join('、')}${bad.length > 3 ? ` ほか ${bad.length - 3} 枚` : ''}` : '') || S.graphMsg;
     if (msg && msg !== S.lastImageMsg) status(msg, true);
     S.lastImageMsg = msg;
     // 選択肢には、フォルダの画像に加えて layout.yaml で使っている画像も入れる（Web 上のフォルダは一覧できないため）
@@ -4626,7 +4707,7 @@ async function pickImageFile() {
   }
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = 'image/png,image/jpeg,image/gif,image/svg+xml,image/webp,image/heic,image/heif,.heic,.heif,image/tiff,.tif,.tiff';
+  input.accept = 'image/png,image/jpeg,image/gif,image/svg+xml,image/webp,image/heic,image/heif,.heic,.heif,image/tiff,.tif,.tiff,.yaml,.yml';
   const file = await new Promise((res) => {
     input.onchange = () => res(input.files[0] || null);
     input.addEventListener('cancel', () => res(null));
@@ -4663,6 +4744,7 @@ async function importImageFile(file) {
     S.imageURLs.delete(path);
     S.imageSizes.delete(path);
     S.heicJpegs.delete(path);
+    S.graphs.delete(path);
   }
   if (HEIC_RE.test(path)) {
     if (!S.heics.includes(path)) S.heics.push(path);
@@ -4706,8 +4788,8 @@ function imageDropTarget(e) {
 
 async function dropImage(box, files) {
   if (!box) return status(S.layer === 'main' ? '画像は、空・文字・画像のボックスの上で離してください' : '画像のドラッグは、ふつうの編集の画面でだけ使えます', true);
-  const file = files.find((f) => f.type.startsWith('image/') || CONV_RE.test(f.name));
-  if (!file) return status('画像のファイルではありません（png・jpeg・gif・svg・webp・heic・tiff を置けます）', true);
+  const file = files.find((f) => f.type.startsWith('image/') || CONV_RE.test(f.name) || isGraphSrc(f.name));
+  if (!file) return status('画像のファイルではありません（png・jpeg・gif・svg・webp・heic・tiff と、graph-app のグラフの YAML を置けます）', true);
   if (!S.source?.writable) return status('画像は、フォルダを開いているときだけ足せます', true);
   const path = await importImageFile(file);
   if (!path) return;
@@ -7262,7 +7344,7 @@ async function exportPPTX() {
   try {
     status('PPTX を作成中…');
     const { underlines, textBgs } = await measureForPPTX();
-    const pres = await buildPPTX(window.PptxGenJS, S.layout, async (src) => ({ data: await blobToDataURL(await (CONV_RE.test(src) ? heicBlob(src) : S.source.readBlob(src))) }), { underlines, textBgs });
+    const pres = await buildPPTX(window.PptxGenJS, S.layout, async (src) => ({ data: await blobToDataURL(S.graphs.get(src)?.blob || (await (CONV_RE.test(src) ? heicBlob(src) : S.source.readBlob(src)))) }), { underlines, textBgs });
     const blob = await finishPPTX(pres, window.JSZip, 'blob');
     const name = `${S.source.name}.pptx`;
     if (S.source.writable && !S.source.memory) {
