@@ -357,7 +357,15 @@ aside.collapsed > .aside-toggle { align-self: center; margin: 8px 0 0; }
 #crop-dialog label > select { width: auto; max-width: 24em; }
 #crop-values { color: var(--text, #222); }
 /* 書式パネル：アイコンにまとめた並び（2026-12-10） */
-.support { width: 344px; }
+/* 幅は中身（いちばん長い行）に合わせる */
+.support { width: max-content; }
+.support .rich-bar { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 6px; }
+.rich-row { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; white-space: nowrap; }
+.support-line { display: flex; align-items: center; gap: 6px; margin-top: 6px; white-space: nowrap; }
+.support-fonts select { width: auto; max-width: 150px; height: 28px; }
+.support .support-num { width: 4.5em; height: 28px; box-sizing: border-box; flex: none; }
+.pad-gap { margin-left: 10px; }
+.support-more .chk { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .rich-break { flex-basis: 100%; height: 0; }
 .rich-bar .rich-drop.near { position: relative; }
 .rich-bar .rich-drop.near .rich-menu { right: auto; min-width: 0; }

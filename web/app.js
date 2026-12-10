@@ -6047,9 +6047,17 @@ function buildSupport(box) {
   const k00 = cur()?.kind;
   const alignH = alignPick('align', ALIGN_ICONS, H_OPTS, '揃え方（横）', n00.align ?? i00.align ?? alignDefault(k00, n00, 'align'));
   const alignV = alignPick('valign', VALIGN_ICONS, V_OPTS, '揃え方（縦）', n00.valign ?? i00.valign ?? alignDefault(k00, n00, 'valign'));
+  // 行ごとに入れ物を分け、行の中では折り返さない（パネルの幅は、いちばん長い行に合わせる）
   const bulletGrp = ctl.bar.querySelector('.rich-bullet')?.parentElement;
-  if (bulletGrp) bulletGrp.before(h('span', 'rich-break'));
-  ctl.bar.append(alignH, alignV, h('span', 'rich-sep'), hlDrop, glowDrop, imgWrap, h('span', 'rich-break'), grpPad);
+  const kids = [...ctl.bar.children];
+  const k2 = bulletGrp ? kids.indexOf(bulletGrp) : kids.length;
+  const line1 = h('div', 'rich-row');
+  const line2 = h('div', 'rich-row');
+  const line3 = h('div', 'rich-row');
+  line1.append(...kids.slice(0, k2));
+  line2.append(...kids.slice(k2), alignH, alignV, h('span', 'rich-sep'), hlDrop, glowDrop, imgWrap);
+  line3.append(grpPad);
+  ctl.bar.append(line1, line2, line3);
   document.addEventListener('mousedown', function outside(e) {
     if (!el.isConnected) return document.removeEventListener('mousedown', outside);
     if (!e.target.closest?.('.rich-drop')) {
@@ -6058,24 +6066,8 @@ function buildSupport(box) {
     }
   });
 
-  // そのほかの文字の設定（左の欄から移した）。開くかどうかは覚えておく
-  const more = document.createElement('details');
-  more.className = 'support-more';
-  try {
-    more.open = localStorage.getItem('slideCreator.supportMore') === '1';
-  } catch {
-    more.open = false;
-  }
-  more.ontoggle = () => {
-    try {
-      localStorage.setItem('slideCreator.supportMore', more.open ? '1' : '0');
-    } catch {
-      // 覚えられなくてもよい
-    }
-    fitSupportLabels();
-    positionSupport();
-  };
-  more.append(h('summary', null, 'そのほかの文字の設定'));
+  // 行間・段落の間隔・余白の分け方（見出しを付けず、余白の行と同じ形で並べる）
+  const more = h('div', 'support-more');
   const b0 = cur();
   const n0 = node();
   const f0 = font();
@@ -6096,11 +6088,13 @@ function buildSupport(box) {
   // 段落の頭の <space N> を外した文字（最初の段落の頭のものも外す）
   const stripParaSpaces = (text) => paragraphs(text).map((p) => p.replace(/^((?:<li(?:\s+hidden)?>|<space\s+[\d.]+\s*(?:pt)?\s*>)*)/i, (m) => m.replace(/<space\s+[\d.]+\s*(?:pt)?\s*>/gi, ''))).join('\n');
   // フォントは、畳まずに書式のボタンのすぐ下に出す（選んだボックスの文字のフォント）
-  const fonts = h('div', 'support-fonts');
-  fonts.append(
-    row('フォント（英語）', selectEl(FONT_OPTS, f0.family ?? DEFAULT_FONT, (v) => set(['font', 'family'], v))),
-    row('フォント（日本語）', selectEl(JA_FONT_OPTS, f0.family_ja ?? DEFAULT_FONT_JA, (v) => set(['font', 'family_ja'], v))),
-  );
+  // 1 行に、英語のフォントと日本語のフォントを並べる
+  const fonts = h('div', 'support-line support-fonts');
+  const fEn = selectEl(FONT_OPTS, f0.family ?? DEFAULT_FONT, (v) => set(['font', 'family'], v));
+  const fJa = selectEl(JA_FONT_OPTS, f0.family_ja ?? DEFAULT_FONT_JA, (v) => set(['font', 'family_ja'], v));
+  fEn.title = 'フォント（英語）';
+  fJa.title = 'フォント（日本語）';
+  fonts.append(h('span', 'pad-title', 'フォント'), h('span', 'pad-sub', '英語'), fEn, h('span', 'pad-sub', '日本語'), fJa);
   // 段落の間隔：書く欄で選んだ段落だけを変える（複数の段落を選べば、その中の段落どうしの間。1 つの段落の中なら、その段落の前）。
   // 書く欄にカーソルを置く前は、ボックス全体の段落の間隔を変える（段落ごとに書いた <space N> も外して、全部の段落をその間隔にする）
   spaceIn = numEl(boxSpaceShown(), '', (v) => {
@@ -6119,12 +6113,19 @@ function buildSupport(box) {
   });
   spaceIn.min = '0';
   spaceIn.title = 'ドラッグで選んだ段落どうしの間隔（1 つの段落の中なら、その段落の前の間隔）';
+  const lhIn = numEl(n0.line_height ?? i0.line_height ?? 1.2, '', (v) => +v > 0 && set('line_height', +v), 0.05);
+  lhIn.min = '0.05';
+  lhIn.className = spaceIn.className = 'support-num';
+  const spacing = h('div', 'support-line');
+  spacing.append(h('span', 'pad-title', '行間'), lhIn, h('span', 'pad-unit', '倍'), h('span', 'pad-title pad-gap', '段落の間隔'), spaceIn, h('span', 'pad-unit', 'pt'));
+  const lineOf = (...kids) => {
+    const d = h('div', 'support-line');
+    d.append(...kids);
+    return d;
+  };
   more.append(
-    fullRow(pairLine(
-      ['行間', numEl(n0.line_height ?? i0.line_height ?? 1.2, '', (v) => +v > 0 && set('line_height', +v), 0.05), '倍'],
-      ['段落の間隔', spaceIn, 'pt'],
-    )),
-    row('', checkEl('テキストの下に生じた余白を別のボックスにする', n0.split_below !== false, (x) => {
+    spacing,
+    lineOf(checkEl('テキストの下に生じた余白を別のボックスにする', n0.split_below !== false, (x) => {
       const b = cur();
       if (!b) return;
       if (x) {
