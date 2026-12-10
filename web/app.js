@@ -176,8 +176,8 @@ let graphJob = null;
 function prepareGraphs(resolved) {
   const run = async () => {
     const lay = layoutDoc(resolved, { imageSize: (src) => S.imageSizes.get(src) || null });
-    const scale = Number(resolved.graph_scale) > 0 ? Number(resolved.graph_scale) : 0.25;
-    const toPx = (v) => convert(v, lay.unit, 'pt') / scale;
+    const fixedScale = Number(resolved.graph_scale) > 0 ? Number(resolved.graph_scale) : null;
+    const pt = (v) => convert(v, lay.unit, 'pt');
     const items = [];
     const errs = [];
     for (const sl of lay.slides) {
@@ -198,9 +198,22 @@ function prepareGraphs(resolved) {
           errs.push(`${e.src}（YAML として読めません）`);
           continue;
         }
-        const c = e.cell || e.rect;
-        items.push({ src: e.src, slide: sl.id, text, doc, x: toPx(c.x), y: toPx(c.y), w: toPx(c.w), h: toPx(c.h) });
+        items.push({ src: e.src, slide: sl.id, text, doc, c: e.cell || e.rect });
       }
+    }
+    // 倍率（graph-app の 1px をスライドの何 pt にするか）はスライドごとに 1 つ。
+    // 各グラフを YAML に書いた図の大きさ（fig-width・fig-height）のままボックスに収める倍率を求め、そのいちばん小さいものを使う。
+    // こうすると、文字の大きさ・線の太さは graph-app で決めた見た目のまま、どのグラフも同じ大きさで並ぶ
+    const scales = new Map();
+    for (const it of items) {
+      const v = it.doc?.style?.vals || {};
+      const fw = Number(v['fig-width']) || 578, fh = Number(v['fig-height']) || 410;
+      const k = Math.min(pt(it.c.w) / fw, pt(it.c.h) / fh);
+      scales.set(it.slide, Math.min(scales.get(it.slide) ?? Infinity, k));
+    }
+    for (const it of items) {
+      const sc = fixedScale || scales.get(it.slide);
+      Object.assign(it, { x: pt(it.c.x) / sc, y: pt(it.c.y) / sc, w: pt(it.c.w) / sc, h: pt(it.c.h) / sc });
     }
     // 前と同じ中身・大きさで描けなかったときは、繰り返し頼まない（graph-app に届かないときなど）
     const sig = items.map((i) => `${i.src}\u0000${i.text}\u0000${Math.round(i.w)}x${Math.round(i.h)}`).join('\n');
