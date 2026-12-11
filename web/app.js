@@ -507,6 +507,7 @@ section.slide { position: absolute; left: 0; top: 0; box-shadow: 0 1px 6px rgba(
 .sel, .drop, .hov, .grab { position: absolute; pointer-events: none; display: none; }
 .hov { z-index: 9; }
 .sel { z-index: 10; }
+.grpsel { position: absolute; pointer-events: none; display: none; z-index: 9; }
 .drop { z-index: 11; }
 .grab { z-index: 12; }
 .rsz { position: absolute; display: none; z-index: 13; background: #fff; border-style: solid; border-color: #2563eb; box-sizing: border-box; cursor: nwse-resize; }
@@ -637,7 +638,7 @@ function setupFrame() {
   doc.body.classList.toggle('bgedit', S.layer === 'bg');
   if (S.tool) doc.body.style.cursor = 'crosshair';
   S.ppu = sec.getBoundingClientRect().width / S.layout.width; // キャンバスの単位あたりの px
-  for (const cls of ['hov', 'sel', 'drop', 'grab', 'rsz']) {
+  for (const cls of ['hov', 'sel', 'grpsel', 'drop', 'grab', 'rsz']) {
     const d = doc.createElement('div');
     d.className = cls;
     sec.append(d);
@@ -1587,6 +1588,23 @@ function unfitTextBelow(box) {
   return fileChanged(file);
 }
 
+// 選んだボックスが入っているグループ全体を囲む長方形（少し外側に広げる）。グループでなければ null
+function groupRectOfSel() {
+  const bs = (S.sel || []).map(findBox).filter(Boolean);
+  if (!bs.length || !bs.every(isFreeText)) return null;
+  const roots = [...new Map(bs.map((b) => groupParentOf(b) || b).map((r) => [r.path, r])).values()];
+  const all = roots.flatMap((r) => {
+    const kids = groupChildrenOf(r);
+    return kids.length ? [r, ...kids] : [];
+  });
+  if (!all.length) return null;
+  const pad = pxToUnit(4);
+  const x0 = Math.min(...all.map((b) => b.rect.x)) - pad;
+  const y0 = Math.min(...all.map((b) => b.rect.y)) - pad;
+  const x1 = Math.max(...all.map((b) => b.rect.x + b.rect.w)) + pad;
+  const y1 = Math.max(...all.map((b) => b.rect.y + b.rect.h)) + pad;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
 function placeIn(el, rect) {
   if (!el) return;
   el.style.display = rect ? 'block' : 'none';
@@ -1782,6 +1800,11 @@ function applyView() {
   // 選んだ印：中身が見えるよう、線は少し透かし、塗りはごく薄くする
   selEl.style.outline = `${2 / s}px solid rgba(37, 99, 235, .5)`;
   selEl.style.background = 'rgba(37, 99, 235, .035)';
+  // グループの印：選んだボックスがグループに入っていたら、グループ全体（親と子すべて）を点線で囲む
+  const gEl = sec.querySelector('.grpsel');
+  const gr = S.layer === 'main' && !S.dragSel ? groupRectOfSel() : null;
+  placeIn(gEl, gr);
+  if (gEl && gr) gEl.style.outline = `${1.5 / s}px dashed rgba(37, 99, 235, .8)`;
   // 右下のつまみ：斜めにドラッグして、選んだボックスを縦横比を保って拡大・縮小する
   const rz = sec.querySelector('.rsz');
   if (rz) {
