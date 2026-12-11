@@ -4689,12 +4689,9 @@ function graphGroupRow(box, node) {
   const sel = selectEl(opts, cur, (v) => edit(box, 'graph_group', v === '' ? undefined : v === '__new' ? fresh : v));
   // いま同じ組になっているほかのグラフ
   const g = S.graphGroupOf?.get(box.path);
-  const label = (b) => {
-    const t = typeof b.node?.text === 'string' ? b.node.text.replace(/<[^>]*>/g, '').trim().slice(0, 12) : '';
-    return t || String(b.node?.image || b.path).split('/').pop();
-  };
+  const label = (b) => String(b.node?.image || b.path).split('/').pop();
   const peers = g ? (curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map(label) : [];
-  const note = cur === 'none' ? 'ほかのグラフとはそろえません' : peers.length ? `同じ組：${peers.join('、')}（倍率と、端が同じものの軸の位置をそろえる。graph-app で編集したとき、文字・線の設定も写せる）` : '同じ組のほかのグラフはありません';
+  const note = cur === 'none' ? 'ほかのグラフとはそろえません' : peers.length ? `同じ組のグラフ：${peers.join('、')}` : '同じ組のほかのグラフはありません';
   const wrap = h('div');
   wrap.append(row('そろえる組', sel, note));
   wrap.append(h('div', 'actions', btn('graph-app で編集…', () => openGraphEdit(box))));
