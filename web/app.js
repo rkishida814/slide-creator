@@ -1605,6 +1605,25 @@ function groupRectOfSel() {
   const y1 = Math.max(...all.map((b) => b.rect.y + b.rect.h)) + pad;
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
+// 最初のボックスの左端（axis 'x'）か上端（'y'）に、ほかのボックスの同じ端を合わせる。1 回の操作として記録する
+function alignFree(boxes, axis) {
+  const [base, ...rest] = boxes;
+  const v = round2(base.rect[axis]);
+  const files = new Set();
+  for (const b of rest) {
+    if (Math.abs(b.rect[axis] - v) < 1e-6) continue;
+    setProp(S.files[b.src.file].doc, b.src.path, axis, v);
+    files.add(b.src.file);
+  }
+  if (!files.size) return status(axis === 'x' ? '左端は、もう合っています' : '上端は、もう合っています');
+  const sel = S.sel;
+  return Promise.all([...files].map((f) => fileChanged(f))).then(() => {
+    setSel(sel.filter((p) => findBox(p)));
+    applyView();
+    renderProps();
+    status(`${axis === 'x' ? '左端' : '上端'}を合わせました（⌘Z で戻せます）`);
+  });
+}
 function placeIn(el, rect) {
   if (!el) return;
   el.style.display = rect ? 'block' : 'none';
@@ -4106,6 +4125,17 @@ function renderMulti(el) {
   const r = selectionRect();
   const u = S.layout.unit;
   el.append(h('h2', null, '選択中のボックス'), h('p', 'meta', `${boxes.length} 個　${fmt(r.w)} × ${fmt(r.h)} ${u}`));
+  // テキストボックスだけを選んでいれば、最初に選んだボックスの左端・上端に、ほかのボックスを合わせるボタンを出す
+  if (boxes.length > 1 && boxes.every(isFreeText)) {
+    const base = boxes[0];
+    const name = String(base.node?.text ?? '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 20) || '（文字なし）';
+    const fsA = fieldset('位置を合わせる');
+    fsA.append(h('p', 'meta', `最初に選んだボックス「${name}」に、ほかの ${boxes.length - 1} 個を合わせます（最初のボックスは動きません）`));
+    const acts = h('div', 'actions');
+    acts.append(btn('左端を合わせる', () => alignFree(boxes, 'x')), btn('上端を合わせる', () => alignFree(boxes, 'y')));
+    fsA.append(acts);
+    el.append(fsA);
+  }
   const lca = commonAncestor(boxes);
   if (!lca || !lca.src) return;
   const kids = curSlide().boxes.filter((b) => b.parent === lca.path);
