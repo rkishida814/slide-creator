@@ -101,7 +101,8 @@ export function renderHTML(layout, opts = {}) {
       const outline = opts.outline
         ? (opts.outlineBoxes || s.boxes.filter((b) => b.depth > 0))
             .map((b) => {
-              return `<div class="ol" style="${pos(b.rect, L)}"></div>`;
+              const r = b.rotate ? `;transform-origin:center;transform:rotate(${b.rotate}deg)` : '';
+              return `<div class="ol" style="${pos(b.rect, L)}${r}"></div>`;
             })
             .join('\n')
         : '';

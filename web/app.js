@@ -973,13 +973,13 @@ function setupFrame() {
         ev.at = at;
         ev.members.forEach((b, i) => shiftBox(b, pos === 'x' ? at[i] - b.rect.x : 0, pos === 'y' ? at[i] - b.rect.y : 0));
         const k = ev.members.findIndex((b) => b.path === drag.box.path);
-        showGrab({ rect: { ...drag.box.rect, [pos]: at[k] } });
+        showGrab({ rect: { ...drag.box.rect, [pos]: at[k] }, rotate: drag.box.rotate });
         showGhost(railGuides(drag.rail));
         return;
       }
       const { dx, dy } = clampFree(drag.box, railDelta(drag, p.x - drag.p0.x, p.y - drag.p0.y));
       for (const b of [drag.box, ...(drag.kids || [])]) shiftBox(b, dx, dy);
-      showGrab({ rect: { ...drag.box.rect, x: drag.box.rect.x + dx, y: drag.box.rect.y + dy } });
+      showGrab({ rect: { ...drag.box.rect, x: drag.box.rect.x + dx, y: drag.box.rect.y + dy }, rotate: drag.box.rotate });
       if (drag.rail) showGhost(railGuides(drag.rail));
     }
     if (drag.draw || drag.free) {
@@ -1681,12 +1681,13 @@ function alignFree(boxes, axis) {
     status(`${axis === 'x' ? '左端' : '上端'}を合わせました（⌘Z で戻せます）`);
   });
 }
-function placeIn(el, rect) {
+// rot（度）：回したテキストボックスの印は、ボックスの真ん中を中心に同じ角度で回す
+function placeIn(el, rect, rot = 0) {
   if (!el) return;
   el.style.display = rect ? 'block' : 'none';
   if (!rect) return;
   const ppu = S.ppu;
-  Object.assign(el.style, { left: `${rect.x * ppu}px`, top: `${rect.y * ppu}px`, width: `${rect.w * ppu}px`, height: `${rect.h * ppu}px` });
+  Object.assign(el.style, { left: `${rect.x * ppu}px`, top: `${rect.y * ppu}px`, width: `${rect.w * ppu}px`, height: `${rect.h * ppu}px`, transformOrigin: 'center', transform: rot ? `rotate(${rot}deg)` : '' });
 }
 
 function frameEl(cls) {
@@ -1698,7 +1699,7 @@ function hover(box) {
   const el = frameEl('hov');
   if (!el) return;
   const show = box && !(S.sel || []).includes(box.path) && !(S.layer === 'block' && blockLeafPaths(box).every((p) => S.sel.includes(p)));
-  placeIn(el, show ? box.rect : null);
+  placeIn(el, show ? box.rect : null, show ? box.rotate || 0 : 0);
   const s = S.view?.s || 1;
   // 乗せたときの印は、選んだときより弱くする（線を細く薄く、塗りはごく薄く）
   el.style.outline = `${1 / s}px solid rgba(37, 99, 235, .4)`;
@@ -1708,7 +1709,7 @@ function hover(box) {
 function showDrop(box) {
   const el = frameEl('drop');
   if (!el) return;
-  placeIn(el, box ? box.rect : null);
+  placeIn(el, box ? box.rect : null, box?.rotate || 0);
   const s = S.view?.s || 1;
   el.style.outline = `${3 / s}px dashed #ea580c`;
   el.style.background = 'rgba(234, 88, 12, .12)';
@@ -1718,7 +1719,7 @@ function showDrop(box) {
 function showGrab(box) {
   const el = frameEl('grab');
   if (!el) return;
-  placeIn(el, box ? box.rect : null);
+  placeIn(el, box ? box.rect : null, box?.rotate || 0);
   const s = S.view?.s || 1;
   el.style.outline = `${2.5 / s}px solid #ea580c`;
   el.style.background = 'rgba(234, 88, 12, .08)';
@@ -1872,7 +1873,7 @@ function applyView() {
   const selRect = S.dragSel?.rect || selectionRect();
 
   const selEl = sec.querySelector('.sel');
-  placeIn(selEl, selRect);
+  placeIn(selEl, selRect, (S.sel || []).length === 1 && S.selected && !S.dragSel ? findBox(S.selected)?.rotate || 0 : 0);
   // 選んだ印：中身が見えるよう、線は少し透かし、塗りはごく薄くする
   selEl.style.outline = `${2 / s}px solid rgba(37, 99, 235, .5)`;
   selEl.style.background = 'rgba(37, 99, 235, .035)';
@@ -1906,7 +1907,17 @@ function applyView() {
     rz.style.display = ok ? 'block' : 'none';
     if (ok) {
       const z = 11 / s;
-      Object.assign(rz.style, { left: `${(selRect.x + selRect.w) * ppu - z / 2}px`, top: `${(selRect.y + selRect.h) * ppu - z / 2}px`, width: `${z}px`, height: `${z}px`, borderWidth: `${1.5 / s}px` });
+      // 回したボックスでは、回した後の右下の角に置く
+      let cx = selRect.x + selRect.w;
+      let cy = selRect.y + selRect.h;
+      if (rot0) {
+        const a = (rot0 * Math.PI) / 180;
+        const hx = selRect.w / 2;
+        const hy = selRect.h / 2;
+        cx = selRect.x + hx + hx * Math.cos(a) - hy * Math.sin(a);
+        cy = selRect.y + hy + hx * Math.sin(a) + hy * Math.cos(a);
+      }
+      Object.assign(rz.style, { left: `${cx * ppu - z / 2}px`, top: `${cy * ppu - z / 2}px`, width: `${z}px`, height: `${z}px`, borderWidth: `${1.5 / s}px` });
     }
   }
   const one = S.selected ? findBox(S.selected) : null;
