@@ -5,7 +5,7 @@ import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx, SB_DEFAULT } fr
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets, otherImages = 0, gapOpt = false, graphSwitch = false }) {
+export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets, otherImages = 0, cropFrom = [], gapOpt = false, graphSwitch = false }) {
   const dlg = $('#crop-dialog');
   const img = $('#crop-img');
   const rectEl = $('#crop-rect');
@@ -111,6 +111,20 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   const cropAllChk = $('#crop-all');
   cropAllChk.checked = false;
   $('#crop-all-row').hidden = !otherImages;
+  // ほかの画像のトリミング（[左, 上, 右, 下] の割合）を選んで、この画像に当てる。収め方も、その画像と同じにする
+  const fromSel = $('#crop-from');
+  fromSel.replaceChildren(new Option('選ぶ…', ''), ...cropFrom.map((c, i) => new Option(c.label + '　[' + c.crop.map(r3).join(', ') + ']', String(i))));
+  $('#crop-from-row').hidden = !cropFrom.length;
+  fromSel.onchange = () => {
+    const c = cropFrom[+fromSel.value];
+    fromSel.value = '';
+    if (!c) return;
+    [l, t, r, b] = c.crop.map(Number);
+    if (c.fit && (fitOpts || []).some(([v]) => v === c.fit)) fitSel.value = c.fit;
+    lock.checked = fitSel.value === 'cover';
+    showGap();
+    draw();
+  };
   // 適用したあと、画像の上下の余白を詰める（前回の選択を覚えておく）。切らずに全体を収めるときだけ効く
   const gapChk = $('#crop-gap');
   gapChk.checked = gapOpt && localStorage.getItem('crop-gap') === '1';

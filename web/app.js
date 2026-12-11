@@ -5658,6 +5658,7 @@ async function cropDialog(box, node, el) {
     scalebar: node.scalebar ?? null,
     ...scalebarCtx(box),
     otherImages: otherImageBoxes(box).length,
+    cropFrom: cropFromList(box),
     gapOpt: true,
     graphSwitch: isGraphSrc(node.image),
   });
@@ -5734,6 +5735,22 @@ function fitImageSide(box) {
   if (!c) return null;
   for (let b = box; b && b.path !== c.child.path; b = b.parent ? findBox(b.parent) : null) if (b !== box && b.kind === 'grid') return null;
   return resizeAlong(c, 'cols', c.child.path === box.path ? need : c.child.rect.w - (box.rect.w - need)) || null;
+}
+
+// トリミング画面で選べる、同じスライドのほかの画像のトリミング（同じ範囲・収め方は 1 つにまとめる）。{ label, crop, fit }
+function cropFromList(box) {
+  const seen = new Set();
+  const out = [];
+  for (const o of (curSlide()?.boxes || []).filter((x) => x.path !== box.path && x.kind === 'image' && x.node?.image != null)) {
+    const c = Array.isArray(o.node.crop) && o.node.crop.length === 4 ? o.node.crop.map(Number) : null;
+    if (!c) continue;
+    const fit = o.node.fit ?? o.inherited?.fit ?? 'contain';
+    const key = JSON.stringify([c, fit]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label: String(o.node.image).split('/').pop(), crop: c, fit });
+  }
+  return out;
 }
 
 // 同じスライドの、ほかの画像のボックス（layout.yaml に直接書いたもの）
