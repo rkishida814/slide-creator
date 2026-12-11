@@ -1263,6 +1263,15 @@ function setupFrame() {
     S.autoFitTried ||= new Set();
     for (const b of curSlide()?.boxes || []) {
       if (b.kind !== 'image' || !b.src || b.free || isGraphSrc(String(b.node?.image ?? ''))) continue;
+      // 画像の余白を別のボックスにするボックスは、詰めずに、余った側を空きのボックスにする
+      if (b.node?.split_target === 'image') {
+        if (b.node.split_below === false) continue;
+        const k2 = `imgside:${b.path}:${b.rect.w.toFixed(2)}x${b.rect.h.toFixed(2)}`;
+        if (S.autoFitTried.has(k2)) continue;
+        S.autoFitTried.add(k2);
+        if (fitTextBelow(b.path, doc)) break;
+        continue;
+      }
       if ((b.style?.valign || b.node?.valign || 'middle') !== 'top' || !imageHasGap(b)) continue;
       const key = `img:${b.path}:${b.rect.h.toFixed(2)}`;
       if (S.autoFitTried.has(key)) continue;
@@ -1281,6 +1290,8 @@ function setupFrame() {
 // 書いている途中の文字（まだ書き込んでいない）で調べるので、空のボックスも対象にする
 function fitTextBelow(path, doc, dry = false) {
   const box = findBox(path);
+  // 画像の余白を別のボックスにする（split_target: image）画像のボックス
+  if (box && box.src && !box.free && box.kind === 'image' && box.node?.split_target === 'image') return dry ? undefined : fitImageSplit(box, doc);
   if (!box || !box.src || !(box.kind === 'text' || (dry && box.kind === 'empty'))) return;
   const node = box.node || {};
   // 自由な位置のテキストボックスは、幅と高さを文字に合わせ、4 辺の余白を設定の値にする（下に空きのボックスは作らない）
@@ -1311,12 +1322,13 @@ function fitTextBelow(path, doc, dry = false) {
 // テキストの上・右・左に生じた余白を別のボックスにする。上は高さ、右・左は幅を文字に合わせ、余った側を空きのボックスにする。
 // すでにそうしてあれば（分割の中で、このボックスの長さが長さで決まっていて、余白の側の隣が空きのボックス）、長さだけ合わせ直す
 const SPLIT_SIDES = ['top', 'right', 'left'];
-function fitTextSide(box, side, doc) {
+// needIn：合わせる長さ（画像のときに渡す）。渡さなければ文字の高さ・幅を測る
+function fitTextSide(box, side, doc, needIn = null) {
   const u = S.layout.unit;
   const rows = side === 'top';
   const dir = rows ? 'rows' : 'cols';
   const L = (b) => (rows ? b.rect.h : b.rect.w);
-  const need = rows ? textNeed(box, doc) : textNeedW(box, doc);
+  const need = needIn ?? (rows ? textNeed(box, doc) : textNeedW(box, doc));
   if (!need) return;
   const path = box.path;
   const parent = box.parent ? findBox(box.parent) : null;
@@ -1363,6 +1375,24 @@ function fitTextSide(box, side, doc) {
   setSel((S.sel || []).map((x) => (x === path ? np : x)));
   return fileChanged(file);
 }
+// 画像の下・上・右・左に生じた余白を別のボックスにする（split_target: image）。ボックスの高さ・幅を画像（と画像の余白）に合わせ、余った側を空きのボックスにする
+function fitImageSplit(box, doc) {
+  const node = box.node || {};
+  if (node.split_below === false) return;
+  const side = SPLIT_SIDES.includes(node.split_side) ? node.split_side : 'bottom';
+  const need = side === 'bottom' || side === 'top' ? imageNeed(box) : imageNeedW(box);
+  if (!need) return;
+  if (side === 'bottom') return fitBoxHeight(box, need, toUnit('0.5cm', S.layout.unit));
+  return fitTextSide(box, side, doc, need);
+}
+// 画像のボックスに要る幅（画像と画像の余白）。画像が無ければ null
+function imageNeedW(b) {
+  const el = curSlide().elements.find((e) => e.path === b.path && e.type === 'image');
+  if (!el) return null;
+  const pad = parseBox(imagePadding(b.node), S.layout.unit);
+  return Math.ceil((el.rect.w + pad.l + pad.r) * 100) / 100;
+}
+
 // テキストのボックスに要る幅（文字を折り返さずに並べた幅と、左右の余白）。ボックスの幅を超えるときはボックスの幅
 function textNeedW(box, doc = $('#frame').contentDocument) {
   if (!box || box.kind !== 'text' || !doc || !S.view || !S.ppu) return null;
@@ -1755,16 +1785,17 @@ function fitBoxHeight(box, need, minRest, dry = false) {
 }
 
 // 余白を別のボックスにする側を変える。いまの側で分けてあれば、いったん 1 つに戻してから、新しい側で分け直す（⌘Z 1 回で戻る）
-async function setSplitSide(box, side) {
-  if (box.node?.split_below === false) return editOne(box, 'split_side', side);
+async function setSplitSide(box, side, key = 'split_side') {
+  if (box.node?.split_below === false) return editOne(box, key, side);
   const path = box.path;
   const par = box.parent;
   await unfitTextBelow(box);
-  const nb = findBox(path)?.kind === 'text' ? findBox(path) : par && findBox(par)?.kind === 'text' ? findBox(par) : null;
+  const kinds = ['text', 'image'];
+  const nb = kinds.includes(findBox(path)?.kind) ? findBox(path) : par && kinds.includes(findBox(par)?.kind) ? findBox(par) : null;
   if (!nb || !nb.src) return;
   const doc = S.files[nb.src.file].doc;
   setProp(doc, nb.src.path, 'split_below', undefined);
-  setProp(doc, nb.src.path, 'split_side', side);
+  setProp(doc, nb.src.path, key, side);
   S.pendingFit = [nb.path];
   S.mergeHist = true;
   return fileChanged(nb.src.file);
@@ -7694,7 +7725,8 @@ function buildSupport(box) {
     spacing,
     (() => {
       // 「テキストの［下・上・右・左］に生じた余白を別のボックスにする」。チェックで入り切り、プルダウンで余白の側を選ぶ
-      const chk = checkEl('テキストの', n0.split_below !== false, (x) => {
+      const hasImg = n0.image != null;
+      const chk = checkEl(hasImg ? '' : 'テキストの', n0.split_below !== false, (x) => {
         const b = cur();
         if (!b) return;
         if (x) {
@@ -7708,7 +7740,14 @@ function buildSupport(box) {
         if (b) return setSplitSide(b, v === 'bottom' ? undefined : v);
       });
       sideSel.className = 'support-side';
-      return lineOf(chk, sideSel, h('span', 'chk-tail', 'に生じた余白を別のボックスにする'));
+      // 画像のあるボックスでは、テキストと画像のどちらの余白かも選ぶ（split_target: image。テキストは書かない）
+      if (!hasImg) return lineOf(chk, sideSel, h('span', 'chk-tail', 'に生じた余白を別のボックスにする'));
+      const tgtSel = selectEl([['text', 'テキスト'], ['image', '画像']], n0.split_target === 'image' ? 'image' : 'text', (v) => {
+        const b = cur();
+        if (b) return setSplitSide(b, v === 'image' ? 'image' : undefined, 'split_target');
+      });
+      tgtSel.className = 'support-side';
+      return lineOf(chk, tgtSel, h('span', 'chk-tail', 'の'), sideSel, h('span', 'chk-tail', 'に生じた余白を別のボックスにする'));
     })(),
   );
   // ふだんは鉛筆のアイコンだけを小さく出し、マウスを乗せると開く。マウスが離れても開いたままにし、左上の × で畳む
