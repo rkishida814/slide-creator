@@ -5923,6 +5923,18 @@ function syncSupport() {
   if (!S.support || S.support.path !== one.path || S.support.stale) buildSupport(one);
   positionSupport();
 }
+// 同じボックスのパネルを作り直すときは、前の位置（ドラッグで動かしたかどうかも）を引き継ぐ
+function supportPos(path) {
+  const sp = S.support;
+  if (!sp || sp.path !== path || !sp.el.style.left) return null;
+  return { left: sp.el.style.left, top: sp.el.style.top, moved: sp.moved };
+}
+function restoreSupportPos(p) {
+  if (!p || !S.support) return;
+  S.support.el.style.left = p.left;
+  S.support.el.style.top = p.top;
+  S.support.moved = p.moved;
+}
 function closeSupport() {
   if (!S.support) return;
   S.support.ctl.detach();
@@ -5933,7 +5945,8 @@ function closeSupport() {
 // パネルを、ボックスに重ならない近くに置く（下・上・右・左の順に、入る所）。ドラッグで動かしたあとは、その位置のまま
 function positionSupport() {
   const sp = S.support;
-  if (!sp || sp.moved || sp.open) return; // 開いているあいだは動かさない（マウスの下から逃げないように）
+  // 開いているあいだは動かさない（マウスの下から逃げないように）。ただし、まだ置いていない（作ったばかりの）パネルは置く
+  if (!sp || ((sp.moved || sp.open) && sp.el.style.left)) return;
   const box = findBox(sp.path);
   const frame = $('#frame');
   const win = frame.contentWindow;
@@ -5996,6 +6009,7 @@ function caretRect(fr) {
 // 線（矢印・直線・曲線）のサポートパネル：種類・太さ・色・矢じり・矢じりの大きさ
 function buildLineSupport(box) {
   const wasOpen = !!S.supportOpen;
+  const prevPos = supportPos(box.path);
   closeSupport();
   const path = box.path;
   const cur = () => findBox(path);
@@ -6056,6 +6070,7 @@ function buildLineSupport(box) {
   el.append(pen, head, body);
   document.body.append(el);
   S.support = { path, el, ctl: { detach() {}, commit() {} }, moved: false };
+  restoreSupportPos(prevPos);
   const expand = () => {
     if (!el.classList.contains('collapsed')) return;
     el.classList.remove('collapsed');
@@ -6100,6 +6115,7 @@ function buildLineSupport(box) {
 
 function buildSupport(box) {
   const wasOpen = !!S.supportOpen; // 開いていたら、作り直しても・別のボックスを選んでも開いたままにする
+  const prevPos = supportPos(box.path);
   closeSupport();
   const path = box.path;
   const cur = () => findBox(path);
@@ -6561,6 +6577,7 @@ function buildSupport(box) {
   document.body.append(el);
   requestAnimationFrame(fitSupportLabels);
   S.support = { path, el, ctl, moved: false };
+  restoreSupportPos(prevPos);
   const expand = () => {
     if (!el.classList.contains('collapsed')) return;
     el.classList.remove('collapsed');
