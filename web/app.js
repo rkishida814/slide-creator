@@ -240,7 +240,14 @@ function prepareGraphs(resolved) {
     const sig = items.map((i) => `${i.key}\u0000${i.text}\u0000${Math.round(i.w)}x${Math.round(i.h)}`).join('\n');
     if (sig === S.graphFailSig) return false;
     const before = JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url]));
-    const { res, errors } = await renderGraphs(items);
+    // 描いているあいだ、そのボックスに動く点線の枠を付ける（反映を待っているのか、設定が効いていないのかを見分けられるように）
+    const pathOf = new Map(items.map((it) => [it.key, it.path]));
+    const { res, errors } = await renderGraphs(items, {
+      onBusy: (keys) => {
+        S.graphBusy = new Set(keys.map((k) => pathOf.get(k)).filter(Boolean));
+        markGraphBusy();
+      },
+    });
     errs.push(...errors);
     S.graphFailSig = errs.length ? sig : null;
     const tall = [];
@@ -269,6 +276,14 @@ function prepareGraphs(resolved) {
   // 描いている途中に頼まれたら、終わってからもう一度だけ描く
   graphJob = (graphJob || Promise.resolve()).catch(() => {}).then(run);
   return graphJob;
+}
+
+// 描いている途中のグラフのボックス（S.graphBusy）に、動く点線の枠を付ける。プレビューを描き直したときも付け直す
+function markGraphBusy() {
+  const doc = $('#frame')?.contentDocument;
+  if (!doc) return;
+  const busy = S.graphBusy || new Set();
+  for (const el of doc.querySelectorAll('[data-path].img, [data-path].missing')) el.classList.toggle('graph-busy', busy.has(el.dataset.path));
 }
 
 // グラフの組を決める（items：prepareGraphs のもの）。返すのは item → 組の名前（スライドの id を頭に付けたもの）
@@ -409,6 +424,13 @@ function renderSlideTabs() {
 }
 
 const FRAME_CSS = `
+.graph-busy::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 5;
+  background: linear-gradient(90deg, #1a73e8 50%, transparent 0) repeat-x, linear-gradient(90deg, #1a73e8 50%, transparent 0) repeat-x,
+    linear-gradient(0deg, #1a73e8 50%, transparent 0) repeat-y, linear-gradient(0deg, #1a73e8 50%, transparent 0) repeat-y;
+  background-size: 12px 2px, 12px 2px, 2px 12px, 2px 12px;
+  background-position: 0 0, 0 100%, 0 0, 100% 0;
+  animation: graph-busy .5s linear infinite; }
+@keyframes graph-busy { to { background-position: 12px 0, -12px 100%, 0 -12px, 100% 12px; } }
 html { background: #dfe3e8; }
 .ied { outline: none; cursor: text; }
 .txt { cursor: default; }
@@ -504,6 +526,7 @@ function setZoom(z) {
 
 function setupFrame() {
   hideShield();
+  markGraphBusy();
   const frame = $('#frame');
   const doc = frame.contentDocument;
   const sec = doc?.querySelector('section.slide');

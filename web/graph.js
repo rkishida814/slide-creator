@@ -112,10 +112,23 @@ const imgCache = new Map(); // key(中身+大きさ+余白) → { blob, url, w, 
  * @returns {{ res: Map<src, {blob, url, w, h, layout, want:{w,h}}>, errors: string[] }}
  *   描けないグラフがあっても、ほかのグラフは描く
  */
-export async function renderGraphs(all) {
+export async function renderGraphs(all, { onBusy } = {}) {
+  // onBusy(鍵の一覧)：graph-app に描かせている（描き終わっていない）グラフの鍵（it.key）。終わったら空の一覧で呼ぶ
+  const busy = new Set();
+  const tell = () => onBusy && onBusy([...busy]);
+  try {
+    return await renderAll(all, busy, tell);
+  } finally {
+    busy.clear();
+    tell();
+  }
+}
+async function renderAll(all, busy, tell) {
   const errors = [];
   const fail = (it, err) => { it.error = true; errors.push(`${it.src.split('/').pop()}（${err.message || err}）`); };
   const keyOf = (it) => `${it.text}\u0000${Math.round(it.w)}x${Math.round(it.h)}`;
+  for (const it of all) if (!natCache.has(keyOf(it))) busy.add(it.key ?? it.src);
+  if (busy.size) tell();
   // 1. 余白の下限なしで描いたときの余白（natural）を聞く
   await Promise.all(all.map(async (it) => {
     const k = keyOf(it);
@@ -147,10 +160,15 @@ export async function renderGraphs(all) {
   const R = groupMax((it) => it.x + it.w, 'r');
   const T = groupMax((it) => it.y, 't');
   const B = groupMax((it) => it.y + it.h, 'b');
-  // 3. その余白で描く
+  // 3. その余白で描く（描き直しが要るものを、描いている印に加える）
+  const marginsOf = (it) => ({ l: L.get(it), r: R.get(it), t: T.get(it), b: B.get(it) });
+  const n0 = busy.size;
+  for (const it of items) if (!imgCache.has(`${keyOf(it)}\u0000${JSON.stringify(marginsOf(it))}`)) busy.add(it.key ?? it.src);
+  for (const it of all) if (it.error) busy.delete(it.key ?? it.src);
+  if (busy.size !== n0) tell();
   const res = new Map();
   await Promise.all(items.map(async (it) => {
-    const margins = { l: L.get(it), r: R.get(it), t: T.get(it), b: B.get(it) };
+    const margins = marginsOf(it);
     const k = `${keyOf(it)}\u0000${JSON.stringify(margins)}`;
     try {
     if (!imgCache.has(k)) {
