@@ -1307,6 +1307,16 @@ function fitTextBelow(path, doc, dry = false) {
   if (node.split_below === false || (!dry && !String(node.text ?? '').trim())) return;
   // 上・右・左に生じた余白を別のボックスにする（split_side）。書いている途中の見せ方（dry）は下のときだけ
   const side = SPLIT_SIDES.includes(node.split_side) ? node.split_side : null;
+  // 余白を削除して隣のボックスを詰める（split_mode: close）
+  if (node.split_mode === 'close') {
+    if (dry) return;
+    const sd = side || 'bottom';
+    const need = sd === 'right' || sd === 'left' ? textNeedW(box, doc) : textNeed(box, doc);
+    if (!need) return;
+    // 文字が入りきらないときは、下を押し下げて伸ばす（下のときだけ）
+    if (sd === 'bottom' && need > box.rect.h + 0.01) return growDown(box, need - box.rect.h) || undefined;
+    return closeGap(box, sd, need);
+  }
   if (side) return dry ? undefined : fitTextSide(box, side, doc);
   const v = box.style?.valign || 'top';
   if (v !== 'top') return; // 中央・下に揃えた文字は、下に余白を作らない
@@ -1382,11 +1392,63 @@ function fitImageSplit(box, doc) {
   const side = SPLIT_SIDES.includes(node.split_side) ? node.split_side : 'bottom';
   const need = side === 'bottom' || side === 'top' ? imageNeed(box) : imageNeedW(box);
   if (!need) return;
+  if (node.split_mode === 'close') return closeGap(box, side, need);
   // 画像は、わずかな余り（0.05 cm 以上）でも分ける（画像の縁をほかの画像とそろえたいため）
   const minRest = toUnit('0.05cm', S.layout.unit);
   if (side === 'bottom') return fitBoxHeight(box, need, minRest);
   return fitTextSide(box, side, doc, need, minRest);
 }
+// 余白を削除して隣接するボックスを詰める：ボックスの高さ（上・下）・幅（右・左）を need に縮め、
+// その側で隣り合うボックス（同じ分割の中）を、空いた分だけ伸ばして隙間を埋める。
+// 下に隣のボックスが無いとき（列のいちばん下など）は、段ごと縮めて下の段を上に詰める。詰められなければ何もしない
+function closeGap(box, side, need) {
+  const rows = side === 'top' || side === 'bottom';
+  const dir = rows ? 'rows' : 'cols';
+  const L = (b) => (rows ? b.rect.h : b.rect.w);
+  const d = L(box) - need;
+  if (d < 0.01) return;
+  // 下で、列のいちばん下など：段ごと縮めて下の段を上に詰める（段の中のほかのボックスを切らない範囲で）
+  if (side === 'bottom') {
+    const c = sizeCtrl(box, 'rows');
+    const par = box.parent ? findBox(box.parent) : null;
+    const direct = par && par.kind === 'split' && par.node?.split === 'rows' && c && c.child.path === box.path && c.i + 1 < c.kids.length;
+    if (c && !direct) {
+      S.mergeHist = true;
+      const r = fitRowBelow(box, c, need);
+      if (r) return r;
+      S.mergeHist = false;
+    }
+  }
+  // 外側へたどり、その側に隣のボックスがある分割を探す。見つけたら、たどってきたボックスを d だけ縮め、隣を d だけ伸ばす
+  for (let b = box; b && b.parent; ) {
+    const parent = findBox(b.parent);
+    if (!parent || parent.kind !== 'split' || !parent.src) break;
+    if (parent.node?.split === dir) {
+      const kids = curSlide().boxes.filter((x) => x.parent === parent.path);
+      if (kids.length !== (parent.node.children || []).length) break;
+      const i = kids.findIndex((x) => x.path === b.path);
+      const j = side === 'bottom' || side === 'right' ? i + 1 : i - 1;
+      if (i >= 0 && kids[j]) {
+        const u = S.layout.unit;
+        const ratio = Array.isArray(parent.node.ratio) && parent.node.ratio.length === kids.length ? plain(parent.node.ratio) : Array(kids.length).fill(1);
+        let k = null;
+        kids.forEach((x, n) => {
+          if (k == null && typeof ratio[n] === 'number' && ratio[n] > 0) k = L(x) / ratio[n];
+        });
+        const change = (n, dd) => {
+          if (typeof ratio[n] === 'string' || !k) ratio[n] = round2(L(kids[n]) + dd) + u;
+          else ratio[n] = round4(ratio[n] + dd / k);
+        };
+        change(i, -d);
+        change(j, d);
+        S.mergeHist = true;
+        return edit(parent, 'ratio', ratio);
+      }
+    }
+    b = parent;
+  }
+}
+
 // 画像のボックスに要る幅（画像と画像の余白）。画像が無ければ null
 function imageNeedW(b) {
   const el = curSlide().elements.find((e) => e.path === b.path && e.type === 'image');
@@ -7759,14 +7821,21 @@ function buildSupport(box) {
         if (b) return setSplitSide(b, v === 'bottom' ? undefined : v);
       });
       sideSel.className = 'support-side';
+      // 余白をどうするか：別のボックスにする（書かない）／削除して隣接するボックスを詰める（split_mode: close）
+      const modeSel = selectEl([['box', '別のボックスにする'], ['close', '削除して隣接するボックスを詰める']], n0.split_mode === 'close' ? 'close' : 'box', (v) => {
+        const b = cur();
+        if (b) return setSplitSide(b, v === 'close' ? 'close' : undefined, 'split_mode');
+      });
+      modeSel.className = 'support-side';
+      const tail = [h('span', 'chk-tail', 'に生じた余白を'), modeSel];
       // 画像のあるボックスでは、テキストと画像のどちらの余白かも選ぶ（split_target: image。テキストは書かない）
-      if (!hasImg) return lineOf(chk, sideSel, h('span', 'chk-tail', 'に生じた余白を別のボックスにする'));
+      if (!hasImg) return lineOf(chk, sideSel, ...tail);
       const tgtSel = selectEl([['text', 'テキスト'], ['image', '画像']], n0.split_target === 'image' ? 'image' : 'text', (v) => {
         const b = cur();
         if (b) return setSplitSide(b, v === 'image' ? 'image' : undefined, 'split_target');
       });
       tgtSel.className = 'support-side';
-      return lineOf(chk, tgtSel, h('span', 'chk-tail', 'の'), sideSel, h('span', 'chk-tail', 'に生じた余白を別のボックスにする'));
+      return lineOf(chk, tgtSel, h('span', 'chk-tail', 'の'), sideSel, ...tail);
     })(),
   );
   // ふだんは鉛筆のアイコンだけを小さく出し、マウスを乗せると開く。マウスが離れても開いたままにし、左上の × で畳む
