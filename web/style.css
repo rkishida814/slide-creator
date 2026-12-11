@@ -425,3 +425,5 @@ dialog.graph-edit .ge-share { font-size: 13px; display: flex; align-items: cente
 dialog.graph-edit .ge-share[hidden] { display: none; }
 dialog.graph-edit .ge-fix { font-size: 13px; display: flex; align-items: center; gap: 4px; }
 #btn-align-x[hidden], #btn-align-y[hidden] { display: none; }
+/* 書式のパネルの回転の欄：余白の項目と離す */
+.rich-row .rich-sep + .rich-rot { margin-left: 6px; }

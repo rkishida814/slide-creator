@@ -7391,7 +7391,8 @@ function buildSupport(box) {
   line1.append(...kids.slice(0, k2));
   line2.append(...kids.slice(k2), alignH, alignV, h('span', 'rich-sep'), hlDrop, glowDrop, imgWrap);
   line3.append(grpPad);
-  if (isFreeText(cur())) line3.append(rotField(cur()));
+  // 回転は余白とは別の項目：区切りの縦線を挟む
+  if (isFreeText(cur())) line3.append(h('span', 'rich-sep'), rotField(cur()));
   ctl.bar.append(line1, line2, line3);
   document.addEventListener('mousedown', function outside(e) {
     if (!el.isConnected) return document.removeEventListener('mousedown', outside);
