@@ -10,7 +10,7 @@
 
 const DEFAULT_ORIGIN = 'https://graph-app-zzta.onrender.com';
 const CHART_PAGE = { scatter: 'scatter-plot', bar: 'bar-chart', box: 'box-plot', stacked: 'stacked-plot' };
-const READY_TIMEOUT = 120000; // graph-app のサーバーが眠っていると起きるまで 1 分ほどかかる
+const READY_TIMEOUT = 120000; // graph-app のサーバー（Render）は、しばらく使われないと止まり、次に開くと動き出すまで 1 分ほどかかる
 const CALL_TIMEOUT = 60000;
 
 export const GRAPH_RE = /\.ya?ml$/i;
@@ -180,7 +180,7 @@ export function editGraph(doc, { width, height, title } = {}) {
   return new Promise((resolve, reject) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'graph-edit';
-    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（眠っていると 1 分ほどかかります）</span><span class="sep"></span><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><iframe class="ge-frame"></iframe>`;
+    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><span class="sep"></span><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><iframe class="ge-frame"></iframe>`;
     dlg.querySelector('.ge-title').textContent = title || '';
     const fr = dlg.querySelector('iframe');
     const msg = dlg.querySelector('.ge-msg');

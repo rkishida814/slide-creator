@@ -334,7 +334,7 @@ async function rebuild() {
       const job = prepareGraphs(resolved);
       const quick = await Promise.race([job.then(() => true), new Promise((r) => setTimeout(() => r(false), 400))]);
       if (!quick) {
-        status('グラフを描いています…（graph-app が眠っていると 1 分ほどかかります）');
+        status('グラフを描いています…（graph-app をしばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）');
         job.then((changed) => changed && rebuild());
       }
     }
