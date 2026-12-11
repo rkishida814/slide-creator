@@ -171,3 +171,77 @@ export async function renderGraphs(all) {
   }));
   return { res, errors };
 }
+
+// ---- 編集：graph-app の画面そのものを大きなダイアログに開き、ふつうに直してもらう。
+// 「完了」で、いまの状態を graph.yaml の文字にして返す（{ yaml, doc }）。「やめる」なら null
+export function editGraph(doc, { width, height, title } = {}) {
+  const page = CHART_PAGE[doc?.chart];
+  if (!page) return Promise.reject(new Error(`chart が分かりません（${doc?.chart}）`));
+  return new Promise((resolve, reject) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'graph-edit';
+    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（眠っていると 1 分ほどかかります）</span><span class="sep"></span><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><iframe class="ge-frame"></iframe>`;
+    dlg.querySelector('.ge-title').textContent = title || '';
+    const fr = dlg.querySelector('iframe');
+    const msg = dlg.querySelector('.ge-msg');
+    const ok = dlg.querySelector('.ge-ok');
+    document.body.append(dlg);
+    let done = false;
+    const finish = (v, err) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('message', onMsg);
+      dlg.close();
+      dlg.remove();
+      err ? reject(err) : resolve(v);
+    };
+    const pending = new Map();
+    const ask = (m) => new Promise((ok2, ng) => {
+      const id = ++seq;
+      pending.set(id, { ok2, ng });
+      fr.contentWindow.postMessage({ ...m, id }, graphOrigin());
+    });
+    const onMsg = async (e) => {
+      if (e.origin !== graphOrigin() || e.source !== fr.contentWindow) return;
+      const m = e.data || {};
+      if (m.type === 'graph-fit-ready') {
+        try {
+          // 起動時の非同期の初期化（パレット・プリセットの読込）を少し待ってから流し込む
+          await new Promise((r) => setTimeout(r, 300));
+          const r = await ask({ type: 'graph-edit-load', doc, opts: { width, height } });
+          const errs = (r.issues || []).filter((i) => i.level === 'error');
+          if (errs.length) throw new Error(errs.map((i) => i.msg).join(' / '));
+          msg.textContent = '図の要素をクリックすると、右の欄で直せます。直し終えたら「完了」';
+          ok.disabled = false;
+        } catch (err) {
+          finish(null, err);
+        }
+        return;
+      }
+      if (m.type === 'graph-edit-result' && pending.has(m.id)) {
+        const p = pending.get(m.id);
+        pending.delete(m.id);
+        m.ok ? p.ok2(m) : p.ng(new Error(m.error || 'graph-app でエラーが起きました'));
+      }
+    };
+    window.addEventListener('message', onMsg);
+    dlg.querySelector('.ge-cancel').onclick = () => finish(null);
+    dlg.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      if (confirm('編集をやめますか？（直したところは保存しません）')) finish(null);
+    });
+    ok.onclick = async () => {
+      ok.disabled = true;
+      msg.textContent = '保存しています…';
+      try {
+        const r = await ask({ type: 'graph-edit-capture' });
+        finish({ yaml: r.yaml, doc: r.doc });
+      } catch (err) {
+        ok.disabled = false;
+        msg.textContent = `保存できません：${err.message}`;
+      }
+    };
+    fr.src = `${graphOrigin()}/${page}.html?embed=1`;
+    dlg.showModal();
+  });
+}

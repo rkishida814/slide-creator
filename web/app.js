@@ -6,7 +6,7 @@ import { renderHTML, loadUsedFonts, measureUnderlines, hasImageUnderline, measur
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
 import { buildPPTX, finishPPTX } from '../src/core/pptx.js';
 import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, isBgTree } from '../src/core/units.js';
-import { isGraphSrc, renderGraphs } from './graph.js';
+import { isGraphSrc, renderGraphs, editGraph } from './graph.js';
 // グラフはボックスの大きさで描くので、同じ YAML でもボックスごとに別の絵になる。画像の表（大きさ・URL）はボックスごとの鍵で引く
 const graphKey = (src, path) => `${src}\u0000${path}`;
 const LAYOUT_ENV = {
@@ -27,6 +27,7 @@ const IMAGE_RE = /\.(png|jpe?g|gif|svg|webp|tiff?)$/i;
 const CONV_RE = /\.(heic|heif|tiff?)$/i;
 // 画像のあるボックスで、画像を見ながらトリミングする画面を開く
 function openImageCrop(b) {
+  if (isGraphSrc(b.node?.image)) return openGraphEdit(b);
   const el = curSlide().elements.find((x) => x.path === b.path && x.type === 'image');
   return cropDialog(b, b.node, el);
 }
@@ -206,7 +207,9 @@ function prepareGraphs(resolved) {
           continue;
         }
         const gnode = sl.boxes.find((b) => b.path === e.path)?.node || {};
-        items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName: gnode.graph_group != null ? String(gnode.graph_group) : null });
+        // 手で直したグラフ（graph_auto: false）は、ほかとそろえない（直した見た目のまま）
+        const groupName = gnode.graph_auto === false ? 'none' : gnode.graph_group != null ? String(gnode.graph_group) : null;
+        items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName });
       }
     }
     // そろえる組（ボックスの graph_group）。組の中だけで、倍率（文字・線の大きさ）と軸の位置をそろえる。
@@ -4584,6 +4587,36 @@ function withImage(v, fn) {
   return fn(v);
 }
 
+// グラフを graph-app の画面で直す。完了したら YAML のファイルを書き換え、このボックスは自動でそろえないようにする
+async function openGraphEdit(box) {
+  const src = String(box.node?.image || '');
+  if (!S.source?.writable) return status('グラフの編集は、フォルダを開いているときだけできます（YAML のファイルに書き戻すため）', true);
+  let doc;
+  try {
+    doc = YAML.parse(await S.source.readText(src));
+  } catch (e) {
+    return status(`${src} を読めません：${e.message}`, true);
+  }
+  // 編集画面の図の大きさは、いまスライドに描いている大きさ（graph-app の px）にする
+  const want = S.graphs.get(graphKey(src, box.path))?.want;
+  let r;
+  try {
+    r = await editGraph(doc, { width: want?.w, height: want?.h, title: src });
+  } catch (e) {
+    return status(`グラフを編集できません：${e.message}`, true);
+  }
+  if (!r) return;
+  try {
+    await S.source.writeFile(src, r.yaml);
+  } catch (e) {
+    return status(`${src} に書き込めません：${e.message}`, true);
+  }
+  const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && String(b.node?.image || '') === src).length;
+  S.mergeHist = false;
+  await edit(box, 'graph_auto', false);
+  status(`${src} を保存しました。このグラフは自動でそろえません（左の欄で戻せます）${others ? `。同じ YAML を使っているほかの ${others} 個のボックスも変わります` : ''}。YAML の書き換えは ⌘Z では戻りません`);
+}
+
 // グラフ（graph-app の YAML）の「そろえる組」。同じ組のグラフどうしで、文字・線の大きさ（倍率）と軸の位置をそろえる
 function graphGroupRow(box, node) {
   const cur = node.graph_group != null ? String(node.graph_group) : '';
@@ -4599,7 +4632,15 @@ function graphGroupRow(box, node) {
   };
   const peers = g ? (curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map(label) : [];
   const note = cur === 'none' ? 'ほかのグラフとはそろえません' : peers.length ? `同じ組：${peers.join('、')}（文字・線の大きさと、端が同じものの軸の位置をそろえる）` : '同じ組のほかのグラフはありません';
-  return row('そろえる組', sel, note);
+  const wrap = h('div');
+  const manual = node.graph_auto === false;
+  // 手で直したグラフ：自動でそろえない。チェックを入れると自動に戻す
+  const autoChk = checkEl('ほかのグラフと自動でそろえる（文字・線の大きさ、軸の位置）', !manual, (x) => edit(box, 'graph_auto', x ? undefined : false));
+  wrap.append(autoChk);
+  if (!manual) wrap.append(row('そろえる組', sel, note));
+  else wrap.append(h('div', 'note', 'graph-app で直したグラフなので、直した見た目のまま置いています'));
+  wrap.append(h('div', 'actions', btn('graph-app で編集…', () => openGraphEdit(box))));
+  return wrap;
 }
 
 function imageFields(box, node, inh) {
