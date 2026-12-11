@@ -5715,8 +5715,20 @@ async function importImageFile(file) {
 // ボックスに画像を置く（pairs は image・crop の書き換え）。ボックスの大きさ・分け方は変えない
 // （以前は、文字の高さに縮めたテキストのボックスなら下の空きのボックスと 1 つにしていたが、勝手にほかのボックスと
 // まとめないため、やめた。大きくしたいときは、境界をドラッグする）
-function setBoxImage(box, pairs) {
-  return editMany(box, pairs);
+// 画像を置いた・替えたあと、画像の上下に余白があれば、そのまま詰める（置いた書き換えと合わせて 1 回として記録する。⌘Z 1 回で両方戻る）
+async function setBoxImage(box, pairs) {
+  const r = await editMany(box, pairs);
+  if (!pairs.some(([k, v]) => k === 'image' && v)) return r;
+  const b = findBox(box.path);
+  if (b && b.kind === 'image' && b.src && imageHasGap(b)) {
+    S.mergeHist = true;
+    try {
+      await fitImageBelow(b, true);
+    } finally {
+      S.mergeHist = false;
+    }
+  }
+  return r;
 }
 
 // ドラッグしているものにファイルが入っているか
@@ -5744,6 +5756,11 @@ async function dropImage(box, files) {
     await setBoxImage(box, pairs);
   } catch (e) {
     return status(`画像を置けません: ${e.message}`, true);
+  }
+  // 画像を置いたボックスを選ぶ（続けてトリミング・余白などを変えられるように）
+  if (S.layer === 'main' && findBox(box.path)) {
+    select(box.path);
+    startInline({ focus: false });
   }
   status(S.pickMsg || `画像 ${path} を置きました`);
 }
