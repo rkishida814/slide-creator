@@ -1253,7 +1253,24 @@ function setupFrame() {
       // きっかけになった変更（動かす・グループにするなど）と合わせて 1 回として記録する（⌘Z 1 回で戻る）
       S.mergeHist = true;
       editMany(b, [['w', f.w], ['h', f.h]]);
+      fitting = true;
       break;
+    }
+  }
+  // 上揃えの画像のボックスで、画像の下に余白が残っているもの（置いた・大きさが変わったなど）を、画像の高さまで詰める。1 つずつ処理する
+  // （グラフは除く。同じボックスを同じ高さで 2 度は試さない。詰められなかったときに繰り返さないため）
+  if (!fitting && !undone && S.layer === 'main') {
+    S.autoFitTried ||= new Set();
+    for (const b of curSlide()?.boxes || []) {
+      if (b.kind !== 'image' || !b.src || b.free || isGraphSrc(String(b.node?.image ?? ''))) continue;
+      if ((b.style?.valign || b.node?.valign || 'middle') !== 'top' || !imageHasGap(b)) continue;
+      const key = `img:${b.path}:${b.rect.h.toFixed(2)}`;
+      if (S.autoFitTried.has(key)) continue;
+      S.autoFitTried.add(key);
+      // きっかけになった変更と合わせて 1 回として記録する（⌘Z 1 回で戻る）
+      S.mergeHist = true;
+      if (fitImageBelow(b, true)) break;
+      S.mergeHist = false;
     }
   }
 }
@@ -1379,7 +1396,8 @@ function fitImageBelow(box, quiet = false) {
   // 行×列のマス目の中の画像は詰めない（外側の段を縮めると、マス目全体が 1 枚の画像の分だけ縮んでしまう）
   let inGrid = false;
   for (let b = box; c && b && b.path !== c.child.path; b = b.parent ? findBox(b.parent) : null) if (b !== box && b.kind === 'grid') inGrid = true;
-  const r = c && !inGrid && (fitRowBelow(box, c, need) || resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need)));
+  const fr = c && !inGrid ? fitRowBelow(box, c, need) : undefined;
+  const r = c && !inGrid && (fr !== undefined ? fr : resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need)));
   if (!r) {
     if (!quiet) status('このボックスの高さは変えられないため、画像の上下の余白を詰められません（行×列のマス目の中など）。', true);
     return null;
@@ -1388,33 +1406,56 @@ function fitImageBelow(box, quiet = false) {
   return r;
 }
 
-// 列のいちばん下のボックス（box）を need の高さに縮めるとき、列の中には受け取るボックスが無いので、列を含む段（左右の並び）ごと縮め、
-// 下の段を上に詰める。ほかの列は、いちばん下の空きのボックスを同じだけ縮める（空きが無い・足りない列があれば null）
+// 画像のボックスに要る高さ（画像と余白）。画像が無ければ null
+function imageNeed(b) {
+  const el = curSlide().elements.find((e) => e.path === b.path && e.type === 'image');
+  if (!el) return null;
+  const pad = parseBox(imagePadding(b.node), S.layout.unit);
+  return Math.ceil((el.rect.h + pad.t + pad.b) * 100) / 100;
+}
+// 画像のボックスが段（左右の並び）のいちばん下にあるとき、段ごと縮めて下の段を上に詰める。
+// 段の中のどのボックスも切らずに縮められる分だけ縮める（画像は画像の高さまで、列のいちばん下の空きは 0.05cm まで）。
+// 当てはまらない形なら undefined、当てはまるが縮められなければ null
 function fitRowBelow(box, c, need) {
-  if (c.child.path !== box.path || c.i !== c.kids.length - 1) return null;
-  const col = c.p;
-  const row = col.parent ? findBox(col.parent) : null;
-  if (!row || row.kind !== 'split' || row.node?.split !== 'cols' || !row.src) return null;
+  let row = null;
+  const par = box.parent ? findBox(box.parent) : null;
+  if (par && par.kind === 'split' && par.node?.split === 'cols') row = par; // 段の中に、画像のボックスが直接並ぶ
+  else if (c.child.path === box.path && c.i === c.kids.length - 1) {
+    const r = c.p.parent ? findBox(c.p.parent) : null; // 段の中の列（上下の分割）の、いちばん下
+    if (r && r.kind === 'split' && r.node?.split === 'cols') row = r;
+  }
+  if (!row || !row.src) return undefined;
   const cr = sizeCtrl(row, 'rows');
-  if (!cr) return null;
+  if (!cr) return undefined;
   const u = S.layout.unit;
   const MIN = toUnit('0.05cm', u);
-  const d = box.rect.h - need;
   const len = (b) => `${round2(b.rect.h)}${u}`;
+  const roomOf = (b) => {
+    if (b.kind === 'empty') return { room: b.rect.h - MIN };
+    if (b.kind === 'image' && b.src) {
+      const n = imageNeed(b);
+      return n == null ? { room: 0 } : { room: b.rect.h - n };
+    }
+    return { room: 0 };
+  };
+  let d = box.rect.h - need;
   const extra = [];
   for (const k of curSlide().boxes.filter((b) => b.parent === row.path)) {
-    if (k.path === col.path) {
-      // 画像の列：上のボックスの高さは保ち、画像のボックスが残り（= need）を受け持つ
-      extra.push([col, c.kids.map((b, j) => (j === c.i ? 1 : len(b)))]);
+    if (k.kind === 'empty') continue;
+    if (k.kind === 'image') {
+      d = Math.min(d, roomOf(k).room);
       continue;
     }
-    if (k.kind === 'empty') continue;
     if (k.kind !== 'split' || k.node?.split !== 'rows' || !k.src) return null;
     const ks = curSlide().boxes.filter((b) => b.parent === k.path);
     const last = ks[ks.length - 1];
-    if (ks.length !== (k.node.children || []).length || !last || last.kind !== 'empty' || last.rect.h - d < MIN) return null;
+    if (!last || ks.length !== (k.node.children || []).length) return null;
+    d = Math.min(d, roomOf(last).room);
+    // 列の上のボックスの高さは保ち、いちばん下のボックスが残りを受け持つ
     extra.push([k, ks.map((b, j) => (j === ks.length - 1 ? 1 : len(b)))]);
   }
+  d = Math.floor(d * 100) / 100;
+  if (d < 0.01) return null;
   return resizeAlong(cr, 'rows', row.rect.h - d, extra);
 }
 
