@@ -4731,7 +4731,7 @@ async function openGraphEdit(box) {
   const unset = [['graph_fixed', undefined], ['graph_auto', undefined]].filter(([k]) => box.node?.[k] !== undefined);
   if (unset.length) await editMany(box, unset);
   else await rebuild();
-  // 「完了したら固定する」：描き直し終わるのを待って、その画像で固定する
+  // 編集画面で「図として固定」が入っていたとき：描き直し終わるのを待って、その図で固定する
   if (r.fix) {
     await graphJob?.catch(() => {});
     const b2 = findBox(box.path);
@@ -4783,8 +4783,8 @@ function graphGroupRow(box, node) {
   const note = cur === 'none' ? 'ほかのグラフとはそろえません' : peers.length ? `同じ組のグラフ：${peers.join('、')}` : '同じ組のほかのグラフはありません';
   const wrap = h('div');
   const fixed = node.graph_fixed != null;
-  wrap.append(checkEl('固定する（PNG に保存して使い、graph-app で描き直さない）', fixed, (x) => setGraphFixed(box, x)));
-  if (fixed) wrap.append(h('div', 'note', `${String(node.graph_fixed).split('/').pop()} を使っています。大きさを変えても描き直さず、軸の位置合わせもしません`));
+  wrap.append(checkEl('図として固定', fixed, (x) => setGraphFixed(box, x)));
+  if (fixed) wrap.append(h('div', 'note', `図（${String(node.graph_fixed).split('/').pop()}）を使っています。graph-app で描き直さないので、すぐ表示されます。ボックスの大きさを変えても描き直さず、軸の位置合わせもしません`));
   wrap.append(row('そろえる組', sel, note));
   const acts = h('div', 'actions');
   acts.append(btn('graph-app で編集…', () => openGraphEdit(box)));
