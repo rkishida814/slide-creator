@@ -1031,7 +1031,9 @@ function setupFrame() {
   }
   // 自由な位置のテキストボックスで、文字より大きいままのもの（開いたときなど）を、文字に合わせて縮める。
   // 横には伸ばさない（幅を決めて折り返している段落を 1 行に伸ばさないため）。1 つずつ処理する
-  if (!fitting && S.layer === 'main') {
+  // ⌘Z で戻したところ（やり直しが残っている）では縮めない（縮めると新しい記録になり、やり直しが消えるため）
+  const undone = S.hist && S.histI < S.hist.length - 1;
+  if (!fitting && !undone && S.layer === 'main') {
     S.autoFitTried ||= new Set();
     for (const b of curSlide()?.boxes || []) {
       if (b.kind !== 'text' || !b.src || !b.free || !String(b.node?.text ?? '').trim()) continue;
@@ -1059,6 +1061,8 @@ function fitTextBelow(path, doc, dry = false) {
     if (dry || !String(node.text ?? '').trim()) return;
     const f = freeFitSize(box, doc);
     if (!f) return;
+    // きっかけになった変更（文字の大きさなど）と合わせて 1 回として記録する（⌘Z 1 回で両方戻る）
+    S.mergeHist = true;
     editMany(box, [['w', f.w], ['h', f.h]]);
     return true;
   }
