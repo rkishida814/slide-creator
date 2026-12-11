@@ -1146,8 +1146,10 @@ function setupFrame() {
   let rs = S.inlineRestore;
   S.inlineRestore = null;
   // 描き直しが始まったあとに書き始めたとき（書く欄が古いプレビューにある）は、新しいプレビューで書く欄にカーソルを入れ直す
+  // （押した位置に出したカーソルの位置を、そのまま新しいプレビューに写す。末尾に置き直すと、右端から書き始めることになる）
   if (!rs && S.inline && S.inline.ed.ownerDocument !== doc) {
-    rs = { path: S.inline.path, pos: null, focus: true };
+    const oed = S.inline.ed;
+    rs = { path: S.inline.path, pos: offsetsIn(oed), focus: true, inScript: caretInScript(oed) };
     S.support?.ctl.detach();
     S.inline = null;
   }
