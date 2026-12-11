@@ -4355,12 +4355,20 @@ function resizeAlong(c, dir, v, extra = []) {
         if (typeof ratio[j] === 'string' || !k) ratio[j] = `${round2(L(sibs[j]) + d)}${u}`;
         else ratio[j] = round4(ratio[j] + d / k);
       };
+      const inner = first;
       if (first) ratio[i] = `${round2(v)}${u}`;
       else change(i, delta);
       first = false;
       writes.push([q, ratio]);
+      let addEmpty = null; // 縮めた分を受け取る空きのボックスを、この並びの末尾に足す
       const commit = () => {
         const files = new Set();
+        if (addEmpty) {
+          const doc = S.files[addEmpty.src.file].doc;
+          const seq = doc.getIn([...addEmpty.src.path, 'children'], true);
+          if (addEmpty.src.mode === 'direct' && YAML.isSeq(seq)) seq.add(doc.createNode({}));
+          else setProp(doc, addEmpty.src.path, 'children', [...plain(addEmpty.node.children || []), {}]);
+        }
         for (const [qq, r] of [...extra, ...writes]) {
           setProp(S.files[qq.src.file].doc, qq.src.path, 'ratio', r);
           files.add(qq.src.file);
@@ -4371,6 +4379,12 @@ function resizeAlong(c, dir, v, extra = []) {
       // 縮めるとき：空いた分は、すぐ下（右）のボックスが受け取る
       if (delta < 0 && i + 1 < sibs.length) {
         change(i + 1, -delta);
+        return commit();
+      }
+      // いちばん下（右）のボックスを縮めるとき：空いた分を、新しい空きのボックスにして下（右）に置く
+      if (delta < 0 && inner && i + 1 === sibs.length && (q.node.children || []).length === sibs.length) {
+        ratio.push(ratio.some((x) => typeof x === 'number' && x > 0) && k ? round4(-delta / k) : 1);
+        addEmpty = q;
         return commit();
       }
       // 伸ばすとき：下（右）のボックスは押し下げ、その分は、下のほうの空きのボックスから取る。
