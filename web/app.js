@@ -4583,7 +4583,11 @@ function gridFields(box, node) {
   );
   const info = h('div', 'note', `置いたもの ${items} 個／セル ${cells} 個`);
   fs.append(info);
-  if (items !== cells) fs.append(h('div', 'actions', btn(`中身の数をセルの数（${cells}）に合わせる`, () => setChildCount(box, 'items', cells))));
+  if (items !== cells) {
+    const acts = h('div', 'actions');
+    acts.append(btn(`中身の数をセルの数（${cells}）に合わせる`, () => setChildCount(box, 'items', cells)));
+    fs.append(acts);
+  }
   return fs;
 }
 
@@ -4694,7 +4698,9 @@ function graphGroupRow(box, node) {
   const note = cur === 'none' ? 'ほかのグラフとはそろえません' : peers.length ? `同じ組のグラフ：${peers.join('、')}` : '同じ組のほかのグラフはありません';
   const wrap = h('div');
   wrap.append(row('そろえる組', sel, note));
-  wrap.append(h('div', 'actions', btn('graph-app で編集…', () => openGraphEdit(box))));
+  const acts = h('div', 'actions');
+  acts.append(btn('graph-app で編集…', () => openGraphEdit(box)));
+  wrap.append(acts);
   return wrap;
 }
 
