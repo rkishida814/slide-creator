@@ -787,7 +787,8 @@ function setupFrame() {
       // ⌥ を押しながら子をつかんだときだけ、その子を、親の左上を通る十字のレールの上で動かす
       if (drag.free && isFreeText(b)) {
         const par = groupParentOf(b);
-        if (par && !e.altKey) {
+        // 等間隔モードの並びに入っている子は、グループ全体ではなく、間隔をそろえたまま並びを広げる・縮める
+        if (par && !e.altKey && !evenPlanOf(b)) {
           drag.groupRoot = par;
           drag.kids = [par, ...groupChildrenOf(par).filter((x) => x.path !== b.path)];
         } else {
@@ -2896,7 +2897,7 @@ function nudgeFree(box, dx, dy, alone = false) {
   if (box.kind === 'arrow') return moveFree(box, dx, dy);
   // グループの子：ふつうはグループ全体を動かす。⌥ を押しながらのときだけ、その子をレールの上で動かす
   const root = groupParentOf(box);
-  if (root && !alone) {
+  if (root && !alone && !evenPlanOf(box)) {
     const m = clampFree(box, { dx, dy });
     if (Math.abs(m.dx) < 1e-9 && Math.abs(m.dy) < 1e-9) return;
     return moveFreeGroup(root, m.dx, m.dy);
