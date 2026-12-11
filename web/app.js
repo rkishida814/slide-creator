@@ -782,12 +782,18 @@ function setupFrame() {
     // 動かす・入れ替えるボックスは、押したまま少し待つか動かし始めたら、つかんだことを色で示す
     if ((drag.free && drag.free.end == null) || (drag.swap && !drag.row)) {
       drag.p0 ||= canvasPoint(e);
-      // グループ：子は親の左上を通る十字のレールの上だけを動く。親は子を連れて動く
+      // グループ：どのボックスをつかんでも、グループ全体が動く（PowerPoint と同じ）。
+      // ⌥ を押しながら子をつかんだときだけ、その子を、親の左上を通る十字のレールの上で動かす
       if (drag.free && isFreeText(b)) {
         const par = groupParentOf(b);
-        if (par) drag.rail = { x: par.rect.x, y: par.rect.y };
-        drag.kids = groupChildrenOf(b);
-        drag.even = evenPlanOf(b);
+        if (par && !e.altKey) {
+          drag.groupRoot = par;
+          drag.kids = [par, ...groupChildrenOf(par).filter((x) => x.path !== b.path)];
+        } else {
+          if (par) drag.rail = { x: par.rect.x, y: par.rect.y };
+          drag.kids = groupChildrenOf(b);
+          drag.even = evenPlanOf(b);
+        }
       }
       const d0 = drag;
       d0.hold = setTimeout(() => drag === d0 && grabOn(d0), 200);
@@ -1026,7 +1032,7 @@ function setupFrame() {
       if (d.box.kind === 'arrow') return Promise.resolve(moveFree(d.box, p.x - d.p0.x, p.y - d.p0.y, d.free.end, e.shiftKey)).then(() => select(d.box.path));
       if (d.even?.at) return Promise.resolve(writeEven(d.even.members, d.even.axis, d.even.at)).then(() => select(d.box.path));
       const { dx, dy } = clampFree(d.box, railDelta(d, p.x - d.p0.x, p.y - d.p0.y));
-      return Promise.resolve(moveFreeGroup(d.box, dx, dy)).then(() => select(d.box.path));
+      return Promise.resolve(moveFreeGroup(d.groupRoot || d.box, dx, dy)).then(() => select(d.box.path));
     }
     if (d.swap && d.row) {
       const t = leafAt(e);
@@ -2844,8 +2850,15 @@ function moveFreeGroup(box, dx, dy) {
   return fileChanged(file);
 }
 // 矢印キーで動かす。グループの子は、十字のレールの上だけ。親は子を連れて動く
-function nudgeFree(box, dx, dy) {
+function nudgeFree(box, dx, dy, alone = false) {
   if (box.kind === 'arrow') return moveFree(box, dx, dy);
+  // グループの子：ふつうはグループ全体を動かす。⌥ を押しながらのときだけ、その子をレールの上で動かす
+  const root = groupParentOf(box);
+  if (root && !alone) {
+    const m = clampFree(box, { dx, dy });
+    if (Math.abs(m.dx) < 1e-9 && Math.abs(m.dy) < 1e-9) return;
+    return moveFreeGroup(root, m.dx, m.dy);
+  }
   // 等間隔モードの並びの子：並びの向きの矢印で、間隔をそろえたまま広げる・縮める
   const ev = evenPlanOf(box);
   if (ev) {
@@ -8294,14 +8307,14 @@ function onKey(e) {
   }
   // 選んだだけの状態（カーソルを出していない）での操作
   const one1 = S.layer === 'main' && (S.sel || []).length === 1 && S.selected ? findBox(S.selected) : null;
+  // 矢印キー：自由な位置の要素を少しずつ動かす（Shift を押しながらだと大きく。⌥ を押しながらだと、グループの子だけを動かす）
+  const dirK = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (one1 && !mod && dirK && one1.free && one1.src) {
+    e.preventDefault();
+    const step = toUnit(e.shiftKey ? '1cm' : '0.1cm', S.layout.unit);
+    return nudgeFree(one1, dirK[0] * step, dirK[1] * step, e.altKey);
+  }
   if (one1 && !mod && !e.altKey) {
-    // 矢印キー：自由な位置の要素を少しずつ動かす（Shift を押しながらだと大きく）
-    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (dir && one1.free && one1.src) {
-      e.preventDefault();
-      const step = toUnit(e.shiftKey ? '1cm' : '0.1cm', S.layout.unit);
-      return nudgeFree(one1, dir[0] * step, dir[1] * step);
-    }
     // 文字を打つと、カーソルを出して、今の文字の続き（末尾）に入れる（上書きはしない）。Enter・F2 は、末尾にカーソルを出すだけ
     // （ボタンなどにキーの入力が向いているときは打たない。プレビューか画面の地の部分に向いているときだけ）
     const onBody = e.target === e.target.ownerDocument?.body || e.target === e.target.ownerDocument?.documentElement || e.target === $('#frame');
