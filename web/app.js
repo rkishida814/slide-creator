@@ -5313,31 +5313,11 @@ async function importImageFile(file) {
   return path;
 }
 
-// ボックスに画像を置く（pairs は image・crop の書き換え）。
-// 文字の高さに縮めて下の余白を別の空きのボックスにしてあったテキストのボックスなら、下の空きのボックスを戻して、
-// 元の大きさに画像を置く（縮めたままだと、画像が文字 1 行の高さに収まって小さくなる）。⌘Z 1 回で両方戻る
-async function setBoxImage(box, pairs) {
-  // 戻すのは、文字だけのボックス（画像なし）を「テキストの下に生じた余白を別のボックスにする」で上下 2 つに分けたものだけ。
-  // ボックスを縮めて下に空きを作ったもの（長さの決まったボックスと、下の空き）は、そのままにする（勝手に 1 つにしない）
-  // 見分け方：画像の無い文字だけのボックスで、高さが文字（と余白）の高さちょうどになっているもの
-  const need0 = box.kind === 'text' && (box.node || {}).image == null && (box.node || {}).split_below !== false ? textNeed(box) : null;
-  const wasTextOnly = need0 != null && Math.abs(need0 - box.rect.h) < 0.1;
-  await editMany(box, pairs);
-  if (!wasTextOnly || !pairs.some(([k, v]) => k === 'image' && v != null)) return;
-  const b = findBox(box.path);
-  const parent = b?.parent ? findBox(b.parent) : null;
-  if (!b || !parent || !parent.src || parent.kind !== 'split' || parent.node.split !== 'rows') return;
-  const sibs = curSlide().boxes.filter((x) => x.parent === parent.path);
-  const i = sibs.findIndex((x) => x.path === b.path);
-  const ratio0 = Array.isArray(parent.node.ratio) && parent.node.ratio.length === sibs.length ? parent.node.ratio : null;
-  if (!ratio0 || typeof ratio0[i] !== 'string' || !sibs[i + 1] || sibs[i + 1].kind !== 'empty') return;
-  if (sibs.length !== 2 || i !== 0) return;
-  const before = S.sel || [];
-  S.mergeHist = true;
-  const p = removeFromParent(parent, [i + 1]);
-  // 1 つに戻ったときは外側の位置を選ぶ
-  setSel(before.map((x) => (x === b.path && sibs.length === 2 ? parent.path : x)));
-  return p;
+// ボックスに画像を置く（pairs は image・crop の書き換え）。ボックスの大きさ・分け方は変えない
+// （以前は、文字の高さに縮めたテキストのボックスなら下の空きのボックスと 1 つにしていたが、勝手にほかのボックスと
+// まとめないため、やめた。大きくしたいときは、境界をドラッグする）
+function setBoxImage(box, pairs) {
+  return editMany(box, pairs);
 }
 
 // ドラッグしているものにファイルが入っているか
