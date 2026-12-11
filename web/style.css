@@ -424,3 +424,4 @@ dialog.graph-edit .ge-frame { flex: 1; border: 0; width: 100%; }
 dialog.graph-edit .ge-share { font-size: 13px; display: flex; align-items: center; gap: 4px; }
 dialog.graph-edit .ge-share[hidden] { display: none; }
 dialog.graph-edit .ge-fix { font-size: 13px; display: flex; align-items: center; gap: 4px; }
+#btn-align-x[hidden], #btn-align-y[hidden] { display: none; }

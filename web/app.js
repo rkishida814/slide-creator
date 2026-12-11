@@ -8495,6 +8495,11 @@ function evenSel() {
   return typeof ok === 'object' && ok.axis ? ok : null;
 }
 function syncDupBtn(one) {
+  // テキストボックスを 2 つ以上選んでいるときだけ、「左端を合わせる」「上端を合わせる」を出す
+  const sb = (S.sel || []).map(findBox).filter(Boolean);
+  const canAlign = S.layer === 'main' && sb.length > 1 && sb.every(isFreeText);
+  $('#btn-align-x').hidden = !canAlign;
+  $('#btn-align-y').hidden = !canAlign;
   const b = $('#btn-dup');
   if (!b.dataset.label) {
     b.dataset.label = b.textContent;
@@ -8526,6 +8531,8 @@ $('#btn-dup').onclick = () => {
   return duplicateRow();
 };
 $('#btn-delete').onclick = () => removeSelection();
+$('#btn-align-x').onclick = () => alignFree((S.sel || []).map(findBox).filter(Boolean), 'x');
+$('#btn-align-y').onclick = () => alignFree((S.sel || []).map(findBox).filter(Boolean), 'y');
 $('#btn-add-text').onclick = () => setTool('text');
 $('#btn-add-arrow').onclick = () => setTool('arrow');
 // 線の種類（矢印・直線・曲線）を選んだら、その線を引く道具にする
