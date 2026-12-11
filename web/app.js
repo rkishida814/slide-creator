@@ -9,6 +9,11 @@ import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, isBg
 import { isGraphSrc, renderGraphs, editGraph } from './graph.js';
 // グラフはボックスの大きさで描くので、同じ YAML でもボックスごとに別の絵になる。画像の表（大きさ・URL）はボックスごとの鍵で引く
 const graphKey = (src, path) => `${src}\u0000${path}`;
+// 固定の PNG（graph_fixed）が、その画像（graph.yaml）から作ったものか。名前で見分ける
+const fixedMatches = (fx, src) => {
+  const base = String(src).replace(/\.ya?ml$/i, '');
+  return fx === `${base}.fixed.png` || new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.fixed-\\d+\\.png$`).test(fx);
+};
 const LAYOUT_ENV = {
   imageKey: (src, path) => (isGraphSrc(src) ? graphKey(src, path) : src),
   // まだ描いていないグラフは、仮の大きさで置く
@@ -195,7 +200,9 @@ function prepareGraphs(resolved) {
         if ((e.type !== 'image' && e.type !== 'missing') || !isGraphSrc(e.src)) continue;
         const gnode = sl.boxes.find((b) => b.path === e.path)?.node || {};
         // 固定したグラフ（graph_fixed：保存した PNG）は、graph-app に描かせず、その PNG を使う
-        if (gnode.graph_fixed) {
+        // ただし、固定の PNG が今の画像のもの（<画像の名前>.fixed.png・.fixed-2.png …）でなければ使わない
+        // （画像を替えたのに固定の印だけ残っていると、前のグラフを出し続けてしまうため）
+        if (gnode.graph_fixed && fixedMatches(String(gnode.graph_fixed), e.src)) {
           const fx = String(gnode.graph_fixed);
           const key = e.key || graphKey(e.src, e.path);
           await loadImage(fx);
