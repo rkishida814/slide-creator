@@ -5935,6 +5935,12 @@ function textCtl(opts, onCommit) {
       if (plainIn) S.typeQueue.push(['text', plainIn]);
       return;
     }
+    // コピーした自由な位置のテキストボックスは、書く欄にカーソルがあっても、文字ではなくボックスとして貼る
+    // （クリップボードの文字が、コピーしたときのものと同じとき。ほかで文字をコピーしたなら、ふつうの文字の貼り付け）
+    if (S.clip?.free && (S.clip.plain == null || plainIn === S.clip.plain)) {
+      select(null);
+      return pasteFree();
+    }
     // コピーしたボックスを、空のボックスに貼る（クリックで書く欄が開いているので、⌘V がここに来る）
     if (S.clip && S.inline && (S.clip.plain == null || plainIn === S.clip.plain) && !ed.textContent.replace(/[\u200b\s]/g, '')) {
       const path = S.inline.path;
@@ -6107,7 +6113,12 @@ function textCtl(opts, onCommit) {
     ed.onblur = commit;
     ed.onpaste = pasteRich;
     ed.oncopy = (e) => {
-      copyRich(e);
+      if (copyRich(e)) return;
+      // 文字を選んでいない（カーソルだけ）ときの ⌘C は、ボックスごとのコピーにする（自由な位置のテキストボックスも）
+      e.preventDefault();
+      if (!(S.sel || []).length && S.inline) setSel([S.inline.path]);
+      copySelection();
+      if (S.clip?.plain) e.clipboardData.setData('text/plain', S.clip.plain);
     };
     ed.oncut = (e) => {
       if (copyRich(e)) D.execCommand('delete');
