@@ -412,9 +412,12 @@ aside.collapsed { scrollbar-gutter: auto; }
 dialog.graph-edit { border: 0; border-radius: 10px; padding: 0; width: 96vw; height: 94vh; max-width: none; max-height: none; box-shadow: 0 10px 40px rgba(0,0,0,.3); display: flex; flex-direction: column; overflow: hidden; }
 dialog.graph-edit:not([open]) { display: none; }
 dialog.graph-edit .ge-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line, #ddd); }
+dialog.graph-edit .ge-head > * { white-space: nowrap; flex-shrink: 0; }
+dialog.graph-edit .ge-head > .ge-msg { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 dialog.graph-edit .ge-title { color: var(--muted); }
 dialog.graph-edit .ge-msg { color: var(--muted); font-size: 13px; }
-dialog.graph-edit .sep { flex: 1; background: none; border: 0; height: auto; width: auto; margin: 0; }
+dialog.graph-edit .ge-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 6px 12px; border-bottom: 1px solid var(--line, #ddd); }
+dialog.graph-edit .ge-opts-note { color: var(--muted); font-size: 12px; }
 dialog.graph-edit .ge-frame { flex: 1; border: 0; width: 100%; }
 dialog.graph-edit .ge-share { font-size: 13px; display: flex; align-items: center; gap: 4px; }
 dialog.graph-edit .ge-share[hidden] { display: none; }

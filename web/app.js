@@ -4698,7 +4698,7 @@ async function openGraphEdit(box) {
   const peerSrcs = g ? [...new Set((curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map((b) => String(b.node?.image || '')).filter((x) => x && x !== src))] : [];
   let r;
   try {
-    r = await editGraph(doc, { width: fw, height: fh, title: src, fixed: box.node?.graph_fixed != null, shareLabel: peerSrcs.length ? `同じ組のほかのグラフ（${peerSrcs.map((x) => x.split('/').pop()).join('、')}）にも、文字・線の設定を写す` : '' });
+    r = await editGraph(doc, { width: fw, height: fh, title: src, fixed: box.node?.graph_fixed != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
   } catch (e) {
     return status(`グラフを編集できません：${e.message}`, true);
   }

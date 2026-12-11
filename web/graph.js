@@ -198,7 +198,7 @@ export function editGraph(doc, { width, height, title, shareLabel, fixed = false
   return new Promise((resolve, reject) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'graph-edit';
-    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><span class="sep"></span><label class="ge-share" hidden><input type="checkbox" checked> <span></span></label><label class="ge-fix" title="入れておくと、右の「完了（YAML に保存）」を押したとき、直した内容で描いた図を PNG に保存し、スライドではその PNG を使う（graph-app で描き直さないので、すぐ表示される）"><input type="checkbox"> 図として固定</label><button type="button" class="ge-crop" title="編集をやめて（直したところは保存しない）、トリミングの画面を開く">トリミングに切り替え</button><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><iframe class="ge-frame"></iframe>`;
+    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><button type="button" class="ge-crop" title="編集をやめて（直したところは保存しない）、トリミングの画面を開く">トリミングに切り替え</button><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><div class="ge-opts"><label class="ge-share" hidden><input type="checkbox" checked> <span></span></label><label class="ge-fix" title="入れておくと、「完了（YAML に保存）」を押したとき、直した内容で描いた図を PNG に保存し、スライドではその PNG を使う（graph-app で描き直さないので、すぐ表示される）"><input type="checkbox"> 図として固定</label><span class="ge-opts-note">（どちらも「完了（YAML に保存）」を押したときに行う）</span></div><iframe class="ge-frame"></iframe>`;
     dlg.querySelector('.ge-title').textContent = title || '';
     const fixChk = dlg.querySelector('.ge-fix input');
     fixChk.checked = !!fixed;
@@ -236,7 +236,7 @@ export function editGraph(doc, { width, height, title, shareLabel, fixed = false
           const r = await ask({ type: 'graph-edit-load', doc, opts: { width, height } });
           const errs = (r.issues || []).filter((i) => i.level === 'error');
           if (errs.length) throw new Error(errs.map((i) => i.msg).join(' / '));
-          msg.textContent = '図の要素をクリックすると、右の欄で直せます。直し終えたら「完了」';
+          msg.textContent = '図の要素をクリックすると、右の欄で直せます';
           ok.disabled = false;
         } catch (err) {
           finish(null, err);
