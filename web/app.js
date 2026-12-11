@@ -522,7 +522,7 @@ function renderPreview() {
     outline: S.outline || S.layer !== 'main',
     outlineBoxes: S.layer === 'bg' ? curSlide().boxes : S.layer === 'block' ? blockRoots() : undefined,
     srcURL: (src) => S.imageURLs.get(src) || '',
-  }).replace('</style>', `${FRAME_CSS}</style>`);
+  }).replace('</style>', `${FRAME_CSS}${keepViewCSS(frame)}</style>`).replace('</body>', `${keepScrollJS()}</body>`);
   frame.onload = setupFrame;
   // プレビューに直接書いていたら、カーソルの位置を覚えておき、描き直したあとに戻す
   if (S.inline) {
@@ -540,6 +540,23 @@ function renderPreview() {
   }
   showShield(frame);
   frame.srcdoc = html;
+}
+
+// 描き直したプレビューを、最初に映る瞬間から、描き直す前と同じ拡大・位置・スクロールで出す。
+// （付けないと、読み込み終わって setupFrame・applyView が付けるまでの一瞬、拡大なし・左上寄せで映り、
+// 矢印キーで動かすたびに画面がちらつく）
+function keepViewCSS(frame) {
+  const v = S.view;
+  if (!v) return '';
+  const sp = frame.contentDocument?.querySelector('.zoom-space');
+  const w = sp ? sp.offsetWidth : 0;
+  const hh = sp ? sp.offsetHeight : 0;
+  return `\nsection.slide { transform-origin: 0 0; transform: translate(${v.offX}px, ${v.offY}px) scale(${v.s}); }\nbody { min-width: ${w}px; min-height: ${hh}px; }\n`;
+}
+function keepScrollJS() {
+  const x = S.scroll?.x || 0;
+  const y = S.scroll?.y || 0;
+  return x || y ? `<script>scrollTo(${x}, ${y})</script>` : '';
 }
 
 // プレビューを作り直しているあいだのクリックは、どこにも届かずに捨てられる。
