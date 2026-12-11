@@ -1,5 +1,5 @@
 // トリミング画面。元画像の上で範囲を動かし、[左, 上, 右, 下]（0〜1）を返す。
-// 戻り値：{ crop: 配列 | 'clear'（外す）, fit: 収め方 }（適用・外す）/ null（取り消し）
+// 戻り値：{ crop: 配列 | 'clear'（全体）, fit: 収め方, ... }（適用）/ { remove: true }（画像を削除）/ null（戻る）
 import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx, SB_DEFAULT } from '../src/core/scalebar.js';
 
 const $ = (s) => document.querySelector(s);
@@ -90,6 +90,14 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   const calibInfo = $('#sb-calib-info');
   const recalBtn = $('#sb-recal');
   const lenIn = $('#sb-len');
+  const unitSel = $('#sb-unit');
+  // 長さは数値と単位の 2 つの欄。読み書きは "10 µm" の形（数値と単位のあいだに空白）
+  const lenStr = () => (lenIn.value !== '' ? `${lenIn.value} ${unitSel.value}` : '');
+  const setLenStr = (s) => {
+    const v = parseLen(s);
+    lenIn.value = v ? String(Math.round(v.len * 1000) / 1000) : '';
+    if (v) unitSel.value = v.unit;
+  };
   const colorSel = $('#sb-color');
   const glowChk = $('#sb-glow');
   const glowSize = $('#sb-glow-size');
@@ -106,6 +114,10 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   const gapChk = $('#crop-gap');
   gapChk.checked = gapOpt && localStorage.getItem('crop-gap') === '1';
   gapChk.onchange = () => localStorage.setItem('crop-gap', gapChk.checked ? '1' : '0');
+  // 左右も同じ（前回の選択を覚えておく）
+  const gapXChk = $('#crop-gapx');
+  gapXChk.checked = gapOpt && localStorage.getItem('crop-gapx') === '1';
+  gapXChk.onchange = () => localStorage.setItem('crop-gapx', gapXChk.checked ? '1' : '0');
   const gapRow = $('#crop-gap-row');
   const showGap = () => { gapRow.hidden = !gapOpt || fitSel.value !== 'contain'; };
   showGap();
@@ -117,8 +129,12 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   let barDrag = null;
   let textDx = 0; // 文字の横のずれ（pt）。文字をドラッグして変える
   sbBtn.hidden = !sbOK;
-  sbTools.hidden = true;
-  sbBtn.classList.remove('on');
+  // スケールバーのボタンは入／切。入のときだけ下の設定の欄を開く（スケールバーがあれば入で開く）
+  const setSbOn = (on) => {
+    sbTools.hidden = !on;
+    sbBtn.classList.toggle('on', on);
+  };
+  setSbOn(sbOK && !!sb);
   allChk.checked = false;
   // 設定の欄（線・文字の見た目）
   const setFields = (o) => {
@@ -133,7 +149,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     textDx = st.dx;
   };
   setFields(sb);
-  lenIn.value = sb?.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '';
+  setLenStr(sb?.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '');
   // 同じスライドのほかのスケールバーの設定
   presetSel.replaceChildren(new Option('—', ''), ...(sbPresets || []).map((p, i) => new Option(p.label, String(i))));
   presetSel.parentElement.hidden = !(sbPresets || []).length;
@@ -222,8 +238,10 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     return { x: Math.min(Math.max(0, (e.clientX - R.left) * k), natural.w), y: Math.min(Math.max(0, (e.clientY - R.top) * k), natural.h) };
   };
   sbBtn.onclick = () => {
-    sbTools.hidden = !sbTools.hidden;
-    sbBtn.classList.toggle('on', !sbTools.hidden);
+    const on = sbTools.hidden;
+    setSbOn(on);
+    // 切にしたら、スケールバーを外す（⌘Z で戻せる）
+    if (!on) sb = null;
     showCalib();
     drawSB();
   };
@@ -235,7 +253,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   };
   // 長さを書き換えた：較正済みならバーの長さを変える。未較正なら、いまのバー（なぞった線）でこの長さとして較正する
   lenIn.onchange = () => {
-    const v = parseLen(lenIn.value);
+    const v = parseLen(lenStr());
     if (!sb || !v) return drawSB();
     if (!calib && sb.px > 0) {
       calib = { px: sb.px, len: v.len, unit: v.unit };
@@ -246,6 +264,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     showCalib();
     drawSB();
   };
+  unitSel.onchange = () => lenIn.onchange();
   for (const el of [colorSel, glowChk, glowSize, sizeIn, widthIn, gapIn, boldChk]) el.oninput = el.onchange = () => drawSB();
   colorSel.onchange = () => {
     // 光彩の既定：黒は有り、白は無し
@@ -265,7 +284,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     else if (sb.x == null) Object.assign(sb, { x: 0.05, y: 0.92 });
     if (src.len > 0 && src.unit) {
       Object.assign(sb, { len: src.len, unit: src.unit });
-      lenIn.value = fmtLen(src.len, src.unit);
+      setLenStr(fmtLen(src.len, src.unit));
     }
     if (!calib && src.calib && metersPerPx(src.calib)) {
       calib = { ...src.calib };
@@ -275,10 +294,11 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     showCalib();
     drawSB();
   };
-  $('#sb-del').onclick = () => {
-    sb = null;
-    lenIn.value = '';
-    drawSB();
+  // トリミングの範囲を画像全体に戻す（画面は閉じない）
+  $('#crop-clear').onclick = () => {
+    [l, t, r, b] = [0, 0, 1, 1];
+    applyLock(null);
+    draw();
   };
   layer.onpointerdown = (e) => {
     e.preventDefault();
@@ -319,11 +339,11 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
       // 較正済み：引いた長さを、切りのよい長さにし、バーもその長さにする
       Object.assign(sb, niceLen(px, calib));
       delete sb.px;
-      lenIn.value = fmtLen(sb.len, sb.unit);
+      setLenStr(fmtLen(sb.len, sb.unit));
     } else {
       // 未較正：引いた線（もとのバーをなぞった線）を、長さの欄の値として較正する
       sb.px = Math.round(px * 10) / 10;
-      const v = parseLen(lenIn.value);
+      const v = parseLen(lenStr());
       if (v) {
         calib = { px: sb.px, len: v.len, unit: v.unit };
         Object.assign(sb, v);
@@ -393,7 +413,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   // この画面の中の「元に戻す」（⌘Z）・「やり直す」（⇧⌘Z）。トリミングの範囲・スケールバーの位置・長さ・見た目を、操作ごとに記録する
   const hist = [];
   const fwd = [];
-  const snap = () => JSON.stringify({ c: [l, t, r, b], sb, calib, copiedCalib, lk: sbOK ? look() : null, len: lenIn.value, lock: lock.checked, fit: fitSel.value });
+  const snap = () => JSON.stringify({ c: [l, t, r, b], sb, calib, copiedCalib, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, fit: fitSel.value });
   let cur = null;
   const commit = () => {
     const s = snap();
@@ -410,7 +430,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     calib = o.calib;
     copiedCalib = o.copiedCalib;
     if (o.lk) setFields(o.lk);
-    lenIn.value = o.len;
+    setLenStr(o.len);
+    setSbOn(sbOK && !!o.sb);
     lock.checked = o.lock;
     fitSel.value = o.fit;
     showGap();
@@ -460,7 +481,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     fwd.length = 0;
     cur = null;
     commit();
-    // Enter は適用（form の既定では、最初のボタン「トリミングを外す」になってしまう）
+    // Enter は適用（form の既定では、最初の送信ボタン「画像を削除」になってしまう）
     // Backspace・Delete は、画像を削除（ボックスから外す）
     dlg.onkeydown = (e) => {
       if (e.isComposing) return;
@@ -471,8 +492,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
         e.stopPropagation();
         return undo(e.shiftKey);
       }
-      // 入力欄で消す文字は、画像の削除にしない
-      if ((e.key === 'Backspace' || e.key === 'Delete') && e.target.matches?.('input, select, textarea')) return;
+      // 文字を書く欄で消す文字は、画像の削除にしない（チェックボックス・プルダウンにフォーカスがあるときは削除にする）
+      if ((e.key === 'Backspace' || e.key === 'Delete') && e.target.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea')) return;
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();
         return dlg.close('remove');
@@ -489,9 +510,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
       const v = dlg.returnValue;
       if (v === 'ok') {
         const full = l <= 0.0005 && t <= 0.0005 && r >= 0.9995 && b >= 0.9995;
-        resolve({ crop: full ? 'clear' : [r3(l), r3(t), r3(r), r3(b)], fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, fitGap: !gapRow.hidden && gapChk.checked });
-      } else if (v === 'clear') resolve({ crop: 'clear', fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, fitGap: !gapRow.hidden && gapChk.checked });
-      else if (v === 'remove') resolve({ remove: true });
+        resolve({ crop: full ? 'clear' : [r3(l), r3(t), r3(r), r3(b)], fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, fitGap: !gapRow.hidden && gapChk.checked, fitGapX: !gapRow.hidden && gapXChk.checked });
+      } else if (v === 'remove') resolve({ remove: true });
       else resolve(null);
     };
   });

@@ -64,17 +64,18 @@
     <div class="crop-tools">
       <div class="crop-row">
         <label>収め方 <select id="crop-fit"></select></label>
-        <label class="chk"><input type="checkbox" id="crop-lock"> 表示するボックスと同じ縦横比にする</label>
+        <label class="chk"><input type="checkbox" id="crop-lock"> ボックスと同じ縦横比にする</label>
         <span id="crop-values"></span>
       </div>
       <div class="crop-row" id="crop-all-row">
-        <label class="chk"><input type="checkbox" id="crop-all"> 適用するとき、このスライドのほかの画像も同じトリミングの大きさにする（位置はそれぞれのまま）</label>
+        <label class="chk"><input type="checkbox" id="crop-all"> このスライドのほかの画像も同じトリミングの大きさにする（位置はそれぞれのまま）</label>
       </div>
       <div class="crop-row" id="crop-gap-row">
-        <label class="chk"><input type="checkbox" id="crop-gap"> 適用したあと、画像の上下の余白をトリミングに合わせて詰める</label>
+        <label class="chk"><input type="checkbox" id="crop-gap"> 画像の上下の余白をトリミングに合わせて詰める</label>
+        <label class="chk"><input type="checkbox" id="crop-gapx"> 画像の左右の余白をトリミングに合わせて詰める</label>
       </div>
       <div class="crop-row">
-        <button type="button" id="sb-btn" title="画像の上をドラッグして、横のスケールバーを置く">スケールバー</button>
+        <button type="button" id="sb-btn" title="押すと入／切。入にして画像の上をドラッグすると、横のスケールバーを置く。切にするとスケールバーを外す">スケールバー</button>
       </div>
     </div>
     <div class="sb-tools" id="sb-tools" hidden>
@@ -83,27 +84,25 @@
         <button type="button" id="sb-recal" class="sb-link">較正をやり直す</button>
       </div>
       <div class="sb-row">
-        <label>長さ <input id="sb-len" size="7"></label>
+        <label>長さ <input id="sb-len" type="number" min="0" step="any"><select id="sb-unit"><option>pm</option><option>nm</option><option selected>µm</option><option>mm</option><option>cm</option><option>m</option></select></label>
         <label>色 <select id="sb-color"><option value="black">黒</option><option value="white">白</option></select></label>
         <label class="chk"><input type="checkbox" id="sb-glow"> 光彩</label>
         <label>光彩の大きさ <input id="sb-glow-size" type="number" min="0.5" step="0.5"> pt</label>
         <label>文字 <input id="sb-size" type="number" min="4" step="1"> pt</label>
         <label class="chk"><input type="checkbox" id="sb-bold"> 太字</label>
         <label>線の太さ <input id="sb-width" type="number" min="0.5" step="0.5"> pt</label>
-        <label title="文字を上下にドラッグしても変えられる">文字と線の間 <input id="sb-gap" type="number" min="0" step="0.5"> pt</label>
+        <label title="数値を上下にドラッグしても変えられる">数値–バー間距離 <input id="sb-gap" type="number" min="0" step="0.5"> pt</label>
       </div>
       <div class="sb-row">
         <label>このスライドのほかのバーの設定を使う <select id="sb-preset"></select></label>
-        <label class="chk"><input type="checkbox" id="sb-all"> 適用するとき、このスライドのほかのスケールバーも同じ設定にする</label>
-        <span class="sep"></span>
-        <button type="button" id="sb-del">スケールバーを外す</button>
+        <label class="chk"><input type="checkbox" id="sb-all"> このスライドのほかのスケールバーも同じ設定にする</label>
       </div>
     </div>
     <div class="crop-buttons">
-      <button value="clear" id="crop-clear">トリミングを外す</button>
+      <button type="button" id="crop-clear" title="トリミングの範囲を画像全体に戻す">トリミングを初期化</button>
       <button value="remove" id="crop-remove" title="このボックスから画像を外す（フォルダの画像のファイルは消さない）。Backspace でも外す">画像を削除</button>
       <span class="sep"></span>
-      <button value="cancel">取り消す</button>
+      <button value="cancel">戻る</button>
       <button value="ok" class="primary">適用</button>
     </div>
   </form>

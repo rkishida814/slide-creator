@@ -102,7 +102,11 @@ button.tool.on { background: var(--text); color: #fff; border-color: var(--text)
 #sb-btn { color: var(--text, #222); }
 #sb-btn.on { background: #dbe8fb; border-color: #4a7fd6; color: #1d4ed8; }
 .sb-tools { color: var(--text, #222); }
-.sb-tools input[type=number] { width: 4.5em; }
+.sb-tools[hidden] { display: none; }
+.sb-tools input[type=number] { width: 3.4em; }
+.sb-tools .sb-row { gap: 10px; }
+#sb-len { width: 4em; }
+#sb-unit { margin-left: 2px; }
 .sb-tools .sep { flex: 1; }
 .sb-link { background: none; border: 0; color: #2563eb; text-decoration: underline; padding: 0; cursor: pointer; }
 .sb-label { cursor: ns-resize; user-select: none; }

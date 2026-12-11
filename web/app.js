@@ -7,6 +7,13 @@ import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag
 import { buildPPTX, finishPPTX } from '../src/core/pptx.js';
 import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, isBgTree } from '../src/core/units.js';
 import { isGraphSrc, renderGraphs } from './graph.js';
+// グラフはボックスの大きさで描くので、同じ YAML でもボックスごとに別の絵になる。画像の表（大きさ・URL）はボックスごとの鍵で引く
+const graphKey = (src, path) => `${src}\u0000${path}`;
+const LAYOUT_ENV = {
+  imageKey: (src, path) => (isGraphSrc(src) ? graphKey(src, path) : src),
+  // まだ描いていないグラフは、仮の大きさで置く
+  imageSize: (k) => S.imageSizes.get(k) ?? (k.includes('\u0000') && !S.imageErrors.has(k) ? { w: 1000, h: 1000 } : null),
+};
 import { FolderSource, UrlSource, MemorySource, download } from './source.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { openCrop } from './crop.js';
@@ -175,7 +182,7 @@ async function loadImage(src) {
 let graphJob = null;
 function prepareGraphs(resolved) {
   const run = async () => {
-    const lay = layoutDoc(resolved, { imageSize: (src) => S.imageSizes.get(src) || null });
+    const lay = layoutDoc(resolved, LAYOUT_ENV);
     const fixedScale = Number(resolved.graph_scale) > 0 ? Number(resolved.graph_scale) : null;
     const pt = (v) => convert(v, lay.unit, 'pt');
     const items = [];
@@ -198,7 +205,7 @@ function prepareGraphs(resolved) {
           errs.push(`${e.src}（YAML として読めません）`);
           continue;
         }
-        items.push({ src: e.src, slide: sl.id, text, doc, c: e.cell || e.rect });
+        items.push({ src: e.src, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect });
       }
     }
     // 倍率（graph-app の 1px をスライドの何 pt にするか）はスライドごとに 1 つ。
@@ -216,7 +223,7 @@ function prepareGraphs(resolved) {
       Object.assign(it, { x: pt(it.c.x) / sc, y: pt(it.c.y) / sc, w: pt(it.c.w) / sc, h: pt(it.c.h) / sc });
     }
     // 前と同じ中身・大きさで描けなかったときは、繰り返し頼まない（graph-app に届かないときなど）
-    const sig = items.map((i) => `${i.src}\u0000${i.text}\u0000${Math.round(i.w)}x${Math.round(i.h)}`).join('\n');
+    const sig = items.map((i) => `${i.key}\u0000${i.text}\u0000${Math.round(i.w)}x${Math.round(i.h)}`).join('\n');
     if (sig === S.graphFailSig) return false;
     const before = JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url]));
     const { res, errors } = await renderGraphs(items);
@@ -224,17 +231,21 @@ function prepareGraphs(resolved) {
     S.graphFailSig = errs.length ? sig : null;
     const tall = [];
     for (const it of items) {
-      const r = res.get(it.src);
-      if (!r) {
-        S.graphs.delete(it.src);
-        S.imageSizes.set(it.src, null);
-        S.imageErrors.set(it.src, 'グラフを描けませんでした');
-        continue;
+      const r = res.get(it.key);
+      // ボックスごとの鍵に加えて、YAML の場所でも引けるようにしておく（トリミング画面・画像の選択肢の縮小画像）
+      for (const k of [it.key, it.src]) {
+        if (!r) {
+          S.graphs.delete(k);
+          S.imageSizes.set(k, null);
+          S.imageErrors.set(k, 'グラフを描けませんでした');
+          continue;
+        }
+        S.graphs.set(k, r);
+        S.imageURLs.set(k, r.url);
+        S.imageSizes.set(k, { w: r.w, h: r.h });
+        S.imageErrors.delete(k);
       }
-      S.graphs.set(it.src, r);
-      S.imageURLs.set(it.src, r.url);
-      S.imageSizes.set(it.src, { w: r.w, h: r.h });
-      S.imageErrors.delete(it.src);
+      if (!r) continue;
       if (r.layout && r.layout.fh > r.want.h + 1) tall.push(it.src.split('/').pop());
     }
     S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}`
@@ -276,7 +287,6 @@ async function rebuild() {
     // まだ描けていなければ仮の大きさで先に表示し、描き終えたら描き直す
     const graphSrcs = [...srcs].filter(isGraphSrc);
     if (graphSrcs.length) {
-      for (const g of graphSrcs) if (!S.graphs.has(g) && !S.imageErrors.has(g)) S.imageSizes.set(g, { w: 1000, h: 1000 });
       const job = prepareGraphs(resolved);
       const quick = await Promise.race([job.then(() => true), new Promise((r) => setTimeout(() => r(false), 400))]);
       if (!quick) {
@@ -291,7 +301,7 @@ async function rebuild() {
     S.lastImageMsg = msg;
     // 選択肢には、フォルダの画像に加えて layout.yaml で使っている画像も入れる（Web 上のフォルダは一覧できないため）
     for (const x of srcs) if (!S.assets.includes(x)) S.assets.push(x);
-    S.layout = layoutDoc(resolved, { imageSize: (src) => S.imageSizes.get(src) || null });
+    S.layout = layoutDoc(resolved, LAYOUT_ENV);
     S.error = null;
   } catch (e) {
     S.error = e.message;
@@ -4642,6 +4652,35 @@ async function cropDialog(box, node, el) {
       S.mergeHist = false;
     }
   }
+  // 左右の余白も同じように詰める（1 つずつ。詰めるたびに描き直されるので、順に待つ）
+  if (result.fitGapX) {
+    const paths = [box.path, ...(result.cropAll ? otherImageBoxes(findBox(box.path) || box).map((o) => o.path) : [])];
+    let done = 0;
+    for (const p of paths) {
+      const b = findBox(p);
+      if (!b || b.kind !== 'image') continue;
+      S.mergeHist = true;
+      let r = fitImageSide(b);
+      if (r && r.then) r = await r;
+      S.mergeHist = false;
+      if (r) done++;
+    }
+    if (done) status('画像の左右の余白を詰めました');
+  }
+}
+
+// 画像のボックスの幅を、表示している画像の幅（余白を含む）まで縮める。空いた分は、すぐ右のボックスが受け取る
+// （いちばん右なら、空きのボックスを右に足す）。縮めたら真（か、真になる Promise）、縮められなければ null
+function fitImageSide(box) {
+  const el = curSlide().elements.find((e) => e.path === box.path && e.type === 'image');
+  if (!el) return null;
+  const pad = parseBox(imagePadding(box.node), S.layout.unit);
+  const need = Math.ceil((el.rect.w + pad.l + pad.r) * 100) / 100;
+  if (box.rect.w - need < 0.01) return null;
+  const c = sizeCtrl(box, 'cols');
+  if (!c) return null;
+  for (let b = box; b && b.path !== c.child.path; b = b.parent ? findBox(b.parent) : null) if (b !== box && b.kind === 'grid') return null;
+  return resizeAlong(c, 'cols', c.child.path === box.path ? need : c.child.rect.w - (box.rect.w - need)) || null;
 }
 
 // 同じスライドの、ほかの画像のボックス（layout.yaml に直接書いたもの）
@@ -6346,19 +6385,40 @@ function buildSupport(box) {
   imgBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="1.5"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3 3 3-4 5 6"/></svg><span class="arr">▾</span>';
   const imgMenu = h('div', 'rich-menu');
   imgMenu.hidden = true;
+  // 画像を選ぶ。このボックスに画像があり、選んだ画像をこのスライドの別のボックスが使っていれば、2 つのボックスの画像を入れ換える
+  // （トリミング・スケールバーも画像と一緒に移す）。画像を外したときは、メニューを開いたままにする（続けて選べるように）
   const setImage = (p) => {
-    imgMenu.hidden = true;
+    if (p) imgMenu.hidden = true;
     const b = cur();
     if (!b) return;
+    const n0 = node();
+    const mine = n0.image != null ? String(n0.image) : null;
+    const other = p && mine && mine !== p ? curSlide().boxes.find((o) => o.path !== b.path && o.src && o.node && typeof o.node === 'object' && o.node.image != null && String(o.node.image) === p) : null;
+    if (other) {
+      const on = other.node;
+      const od = S.files[other.src.file].doc;
+      setProp(od, other.src.path, 'image', mine);
+      setProp(od, other.src.path, 'crop', n0.crop != null ? plain(n0.crop) : undefined);
+      setProp(od, other.src.path, 'scalebar', n0.scalebar != null ? plain(n0.scalebar) : undefined);
+      if (other.src.file !== b.src.file) fileChanged(other.src.file);
+      S.mergeHist = true;
+      return editMany(b, [['image', p], ['crop', on.crop != null ? plain(on.crop) : undefined], ['scalebar', on.scalebar != null ? plain(on.scalebar) : undefined]]).then(() => {
+        S.mergeHist = false;
+        status(`${String(p).split('/').pop()} と ${mine.split('/').pop()} を、2 つのボックスで入れ換えました（⌘Z で戻せます）`);
+      });
+    }
     const pairs = [['image', p]];
-    if (node().crop != null) pairs.push(['crop', undefined]);
-    setBoxImage(b, pairs).then(() => p && status(S.pickMsg || ''));
+    if (n0.crop != null) pairs.push(['crop', undefined]);
+    setBoxImage(b, pairs).then(() => (p ? status(S.pickMsg || '') : !imgMenu.hidden && fillImgMenu()));
   };
   imgBtn.onmousedown = (e) => {
     e.preventDefault();
     if (!imgMenu.hidden) return (imgMenu.hidden = true);
     // ほかのメニュー（余白の上下左右・▾ のメニュー）は閉じる
     el.querySelectorAll('.rich-menu').forEach((m) => m !== imgMenu && (m.hidden = true));
+    fillImgMenu();
+  };
+  function fillImgMenu() {
     imgMenu.innerHTML = '';
     const item = (html, fn) => {
       const b = h('button', 'rich-btn rich-item');
@@ -6413,7 +6473,7 @@ function buildSupport(box) {
     });
     imgMenu.hidden = false;
     fitMenu(imgMenu);
-  };
+  }
   imgWrap.append(imgBtn, imgMenu);
   // 余白：文字の余白（padding）と画像の余白（image_padding）。上下左右に同じ値。書いていなければ 0.5 cm
   const u0 = S.layout.unit;

@@ -163,7 +163,7 @@ export async function renderGraphs(all) {
       });
       imgCache.set(k, { blob, url: img.src, w: img.naturalWidth, h: img.naturalHeight, layout: r.layout });
     }
-    res.set(it.src, { ...imgCache.get(k), want: { w: Math.round(it.w), h: Math.round(it.h) } });
+    res.set(it.key ?? it.src, { ...imgCache.get(k), want: { w: Math.round(it.w), h: Math.round(it.h) } });
     } catch (err) {
       fail(it, err);
     }

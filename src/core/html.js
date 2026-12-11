@@ -193,7 +193,7 @@ function renderElement(e, L, opts) {
     const [l, t, r, b] = e.crop;
     const fw = e.rect.w / (r - l); // 切り抜く前の画像全体を表示した場合の大きさ
     const fh = e.rect.h / (b - t);
-    const url = opts.srcURL ? opts.srcURL(e.src) : e.src;
+    const url = opts.srcURL ? opts.srcURL(e.key ?? e.src) : e.src;
     return `<div ${data} class="img${e.background ? ' bg' : ''}" style="${pos(e.rect, L)}"><img src="${esc(url)}" style="left:${L(-l * fw)};top:${L(-t * fh)};width:${L(fw)};height:${L(fh)}"></div>`;
   }
   if (e.type === 'text') {

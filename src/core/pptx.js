@@ -94,7 +94,7 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
         const full = { w: box.w / (r - l), h: box.h / (b - t) }; // 切り抜く前の全体の大きさ
         const cropped = l > 1e-6 || t > 1e-6 || r < 1 - 1e-6 || b < 1 - 1e-6;
         slide.addImage({
-          ...(await imageRef(e.src)),
+          ...(await imageRef(e.key ?? e.src)),
           x: box.x,
           y: box.y,
           ...(cropped
