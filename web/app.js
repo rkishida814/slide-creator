@@ -4780,8 +4780,15 @@ async function setGraphFixed(box, on) {
   const base = src.replace(/\.ya?ml$/i, '');
   let name = `${base}.fixed.png`;
   for (let i = 2; used.has(name); i++) name = `${base}.fixed-${i}.png`;
+  // PNG の中に graph.yaml を入れておく（graph-app の「セッションを読込」にこの PNG を渡すと、元のグラフとして開ける）
+  let png = r.blob;
   try {
-    await S.source.writeFile(name, r.blob);
+    png = await pngWithText(r.blob, 'graph-yaml', await S.source.readText(src));
+  } catch {
+    /* 入れられなければ、画像だけ保存する */
+  }
+  try {
+    await S.source.writeFile(name, png);
   } catch (e) {
     return status(`${name} に保存できません：${e.message}`, true);
   }
@@ -4789,6 +4796,44 @@ async function setGraphFixed(box, on) {
   S.imageURLs.delete(name);
   await edit(box, 'graph_fixed', name);
   status(`グラフを固定しました（${name.split('/').pop()} に保存）。graph-app に描かせないので、すぐ表示されます。ボックスの大きさを変えても描き直さず、同じ組の軸の位置合わせもしません`);
+}
+
+// PNG に文字を入れる（iTXt。圧縮なし、UTF-8）。IHDR のすぐ後ろに置く
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(u8) {
+  let c = 0xffffffff;
+  for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+async function pngWithText(blob, keyword, text) {
+  const src = new Uint8Array(await blob.arrayBuffer());
+  const enc = new TextEncoder();
+  const body = new Uint8Array([...enc.encode(keyword), 0, 0, 0, 0, 0, ...enc.encode(text)]);
+  const type = enc.encode('iTXt');
+  const chunk = new Uint8Array(12 + body.length);
+  const dv = new DataView(chunk.buffer);
+  dv.setUint32(0, body.length);
+  chunk.set(type, 4);
+  chunk.set(body, 8);
+  const forCrc = new Uint8Array(4 + body.length);
+  forCrc.set(type, 0);
+  forCrc.set(body, 4);
+  dv.setUint32(8 + body.length, crc32(forCrc));
+  // 先頭 8 バイトの印と IHDR（長さ 13 → 25 バイト）の後ろに入れる
+  const at = 8 + 25;
+  const out = new Uint8Array(src.length + chunk.length);
+  out.set(src.subarray(0, at), 0);
+  out.set(chunk, at);
+  out.set(src.subarray(at), at + chunk.length);
+  return new Blob([out], { type: 'image/png' });
 }
 
 // YAML の図の幅（graph-app の px）。書いていなければ graph-app の既定
