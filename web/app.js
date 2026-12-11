@@ -429,10 +429,10 @@ function renderSlideTabs() {
   el.innerHTML = '';
   const slides = S.layout?.slides || [];
   if (!slides.length) return;
-  const sel = selectEl([...slides.map((s, i) => [s.id, `${i + 1}ページ`]), ['__add', '＋ 新しいページを足す'], ['__dup', '＋ このページを複製して足す']], S.slideId, (v) => {
-    if (v === '__add' || v === '__dup') {
+  const sel = selectEl([...slides.map((s, i) => [s.id, `${i + 1}ページ`]), ['__add', '＋ 新しいページを追加'], ['__dup', '＋ このページを複製して追加'], ...(slides.length > 1 ? [['__del', '－ このページを削除']] : [])], S.slideId, (v) => {
+    if (v === '__add' || v === '__dup' || v === '__del') {
       sel.value = S.slideId;
-      return addSlide(v === '__dup');
+      return v === '__del' ? deleteSlide() : addSlide(v === '__dup');
     }
     S.slideId = v;
     S.bgEdit = null;
@@ -462,7 +462,22 @@ function addSlide(dup) {
   doc.getIn(['slides']).items.splice(at, 0, doc.createNode(slide));
   S.slideId = id;
   setSel([]);
-  return fileChanged('layout.yaml').then(() => status(`${at + 1}ページ目に${dup ? 'このページの複製' : '新しいページ'}を足しました（⌘Z で戻せます）`));
+  return fileChanged('layout.yaml').then(() => status(`${at + 1}ページ目に${dup ? 'このページの複製' : '新しいページ'}を追加しました（⌘Z で戻せます）`));
+}
+
+// いまのページを消す（1 ページしか無いときは消さない）。消したら、すぐ前のページ（先頭なら次のページ）を開く
+function deleteSlide() {
+  const doc = S.files['layout.yaml']?.doc;
+  const list = getJS(doc, ['slides']);
+  if (!Array.isArray(list)) return status('layout.yaml に slides がありません', true);
+  if (list.length <= 1) return status('ページが 1 つしか無いので削除できません', true);
+  const i = list.findIndex((x) => String(x?.id) === S.slideId);
+  if (i < 0) return status('このページは layout.yaml の slides に無いので削除できません', true);
+  if (!confirm(`${i + 1}ページ目を削除しますか？（⌘Z で戻せます）`)) return;
+  doc.getIn(['slides']).items.splice(i, 1);
+  S.slideId = String(list[i > 0 ? i - 1 : 1]?.id);
+  setSel([]);
+  return fileChanged('layout.yaml').then(() => status(`${i + 1}ページ目を削除しました（⌘Z で戻せます）`));
 }
 
 const FRAME_CSS = `
