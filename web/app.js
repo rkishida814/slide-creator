@@ -1323,7 +1323,7 @@ function fitTextBelow(path, doc, dry = false) {
 // すでにそうしてあれば（分割の中で、このボックスの長さが長さで決まっていて、余白の側の隣が空きのボックス）、長さだけ合わせ直す
 const SPLIT_SIDES = ['top', 'right', 'left'];
 // needIn：合わせる長さ（画像のときに渡す）。渡さなければ文字の高さ・幅を測る
-function fitTextSide(box, side, doc, needIn = null) {
+function fitTextSide(box, side, doc, needIn = null, minRest = null) {
   const u = S.layout.unit;
   const rows = side === 'top';
   const dir = rows ? 'rows' : 'cols';
@@ -1348,8 +1348,8 @@ function fitTextSide(box, side, doc, needIn = null) {
     S.mergeHist = true;
     return edit(parent, 'ratio', ratio);
   }
-  // 余りが 0.5 cm に満たないときは分けない
-  if (L(box) - need < toUnit('0.5cm', u)) return;
+  // 余りが minRest（文字は 0.5 cm）に満たないときは分けない
+  if (L(box) - need < (minRest ?? toUnit('0.5cm', u))) return;
   S.mergeHist = true;
   const { file, path: ypath, mode } = box.src;
   const ydoc = S.files[file].doc;
@@ -1382,8 +1382,10 @@ function fitImageSplit(box, doc) {
   const side = SPLIT_SIDES.includes(node.split_side) ? node.split_side : 'bottom';
   const need = side === 'bottom' || side === 'top' ? imageNeed(box) : imageNeedW(box);
   if (!need) return;
-  if (side === 'bottom') return fitBoxHeight(box, need, toUnit('0.5cm', S.layout.unit));
-  return fitTextSide(box, side, doc, need);
+  // 画像は、わずかな余り（0.05 cm 以上）でも分ける（画像の縁をほかの画像とそろえたいため）
+  const minRest = toUnit('0.05cm', S.layout.unit);
+  if (side === 'bottom') return fitBoxHeight(box, need, minRest);
+  return fitTextSide(box, side, doc, need, minRest);
 }
 // 画像のボックスに要る幅（画像と画像の余白）。画像が無ければ null
 function imageNeedW(b) {
