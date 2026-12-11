@@ -1186,6 +1186,9 @@ function setupFrame() {
     // 打った文字がプレビューに届くよう、プレビューにキーの入力を向ける
     if (b && S.layer === 'main') {
       startInline({ focus: false });
+      // 文字の上を押したときは、1 回のクリックで押した位置にカーソルを出す（テキストボックスと同じ）。文字の外（余白・画像）なら選ぶだけ
+      const ed = S.inline?.path === b.path ? S.inline.ed : null;
+      if (ed && !(e.metaKey || e.ctrlKey || e.shiftKey) && onGlyph(ed, e)) return placeCaret(ed, { point: { x: e.clientX, y: e.clientY } });
       frame.focus({ preventScroll: true });
     }
   });
