@@ -1379,13 +1379,43 @@ function fitImageBelow(box, quiet = false) {
   // 行×列のマス目の中の画像は詰めない（外側の段を縮めると、マス目全体が 1 枚の画像の分だけ縮んでしまう）
   let inGrid = false;
   for (let b = box; c && b && b.path !== c.child.path; b = b.parent ? findBox(b.parent) : null) if (b !== box && b.kind === 'grid') inGrid = true;
-  const r = c && !inGrid && resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need));
+  const r = c && !inGrid && (fitRowBelow(box, c, need) || resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need)));
   if (!r) {
     if (!quiet) status('このボックスの高さは変えられないため、画像の上下の余白を詰められません（行×列のマス目の中など）。', true);
     return null;
   }
   if (!quiet) Promise.resolve(r).then(() => status('画像の上下の余白を詰めました'));
   return r;
+}
+
+// 列のいちばん下のボックス（box）を need の高さに縮めるとき、列の中には受け取るボックスが無いので、列を含む段（左右の並び）ごと縮め、
+// 下の段を上に詰める。ほかの列は、いちばん下の空きのボックスを同じだけ縮める（空きが無い・足りない列があれば null）
+function fitRowBelow(box, c, need) {
+  if (c.child.path !== box.path || c.i !== c.kids.length - 1) return null;
+  const col = c.p;
+  const row = col.parent ? findBox(col.parent) : null;
+  if (!row || row.kind !== 'split' || row.node?.split !== 'cols' || !row.src) return null;
+  const cr = sizeCtrl(row, 'rows');
+  if (!cr) return null;
+  const u = S.layout.unit;
+  const MIN = toUnit('0.05cm', u);
+  const d = box.rect.h - need;
+  const len = (b) => `${round2(b.rect.h)}${u}`;
+  const extra = [];
+  for (const k of curSlide().boxes.filter((b) => b.parent === row.path)) {
+    if (k.path === col.path) {
+      // 画像の列：上のボックスの高さは保ち、画像のボックスが残り（= need）を受け持つ
+      extra.push([col, c.kids.map((b, j) => (j === c.i ? 1 : len(b)))]);
+      continue;
+    }
+    if (k.kind === 'empty') continue;
+    if (k.kind !== 'split' || k.node?.split !== 'rows' || !k.src) return null;
+    const ks = curSlide().boxes.filter((b) => b.parent === k.path);
+    const last = ks[ks.length - 1];
+    if (ks.length !== (k.node.children || []).length || !last || last.kind !== 'empty' || last.rect.h - d < MIN) return null;
+    extra.push([k, ks.map((b, j) => (j === ks.length - 1 ? 1 : len(b)))]);
+  }
+  return resizeAlong(cr, 'rows', row.rect.h - d, extra);
 }
 
 // ボックスを d だけ下に伸ばす。上下の分割の中で、このボックスより下にある空きのボックスを近い順に縮めて、
