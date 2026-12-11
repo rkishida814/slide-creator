@@ -180,7 +180,7 @@ export function editGraph(doc, { width, height, title, shareLabel } = {}) {
   return new Promise((resolve, reject) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'graph-edit';
-    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><span class="sep"></span><label class="ge-share" hidden><input type="checkbox" checked> <span></span></label><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><iframe class="ge-frame"></iframe>`;
+    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><span class="sep"></span><label class="ge-share" hidden><input type="checkbox" checked> <span></span></label><button type="button" class="ge-crop" title="編集をやめて（直したところは保存しない）、トリミングの画面を開く">トリミングに切り替え</button><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><iframe class="ge-frame"></iframe>`;
     dlg.querySelector('.ge-title').textContent = title || '';
     const share = dlg.querySelector('.ge-share');
     if (shareLabel) {
@@ -231,6 +231,7 @@ export function editGraph(doc, { width, height, title, shareLabel } = {}) {
     };
     window.addEventListener('message', onMsg);
     dlg.querySelector('.ge-cancel').onclick = () => finish(null);
+    dlg.querySelector('.ge-crop').onclick = () => finish({ switchTo: 'crop' });
     dlg.addEventListener('cancel', (e) => {
       e.preventDefault();
       if (confirm('編集をやめますか？（直したところは保存しません）')) finish(null);

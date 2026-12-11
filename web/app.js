@@ -4608,7 +4608,12 @@ function graphFigWidth(doc) {
 // グラフを graph-app の画面で直す。完了したら YAML のファイルを書き換え、このボックスは自動でそろえないようにする
 async function openGraphEdit(box) {
   const src = String(box.node?.image || '');
-  if (!S.source?.writable) return status('グラフの編集は、フォルダを開いているときだけできます（YAML のファイルに書き戻すため）', true);
+  if (!S.source?.writable) {
+    // 書き戻せないときは、トリミングの画面を開く
+    status('グラフの編集は、フォルダを開いているときだけできます（YAML のファイルに書き戻すため）。トリミングの画面を開きます', true);
+    const el = curSlide().elements.find((x) => x.path === box.path && x.type === 'image');
+    return cropDialog(box, box.node, el);
+  }
   let doc;
   try {
     doc = YAML.parse(await S.source.readText(src));
@@ -4630,6 +4635,10 @@ async function openGraphEdit(box) {
     return status(`グラフを編集できません：${e.message}`, true);
   }
   if (!r) return;
+  if (r.switchTo === 'crop') {
+    const el = curSlide().elements.find((x) => x.path === box.path && x.type === 'image');
+    return cropDialog(box, box.node, el);
+  }
   try {
     await S.source.writeFile(src, r.yaml);
   } catch (e) {
@@ -4830,8 +4839,10 @@ async function cropDialog(box, node, el) {
     ...scalebarCtx(box),
     otherImages: otherImageBoxes(box).length,
     gapOpt: true,
+    graphSwitch: isGraphSrc(node.image),
   });
   if (!result) return;
+  if (result.switchTo === 'graph') return openGraphEdit(box);
   // 画像を削除：ボックスから画像とトリミングを外す（フォルダの画像のファイルは残す）
   if (result.remove) return editMany(box, [['image', undefined], ['crop', undefined]]).then(() => status('画像を削除しました（⌘Z で戻せます）'));
   const pairs = [['crop', result.crop === 'clear' ? undefined : result.crop]];
