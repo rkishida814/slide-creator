@@ -2575,8 +2575,9 @@ function groupMultiSelect(b) {
     setSel(rest.map((x) => x.path));
   } else {
     const next = cur.length ? [...cur, b] : [b];
-    const ok = groupSelCheck(next);
-    if (typeof ok === 'string') return status(ok, true);
+    // テキストボックスなら、グループに入っていなくても、別のグループでも、いっしょに選べる（コピー・削除などのため）。
+    // 等間隔モードは、同じグループの同じ並びを選んだときだけ（evenSel）
+    if (next.some((x) => !isFreeText(x))) return status('テキストボックスだけを、⌘クリックでいっしょに選べます', true);
     setSel(next.map((x) => x.path));
   }
   applyView();
@@ -4196,10 +4197,94 @@ function stripIds(n) {
   return out;
 }
 
+// 自由な位置のテキストボックス・線をコピーする（いくつでも）。グループの親を選んでいれば、子も一緒にコピーし、
+// 親子の関係（子の group: 親の id）も保つ
+function copyFree(boxes) {
+  const all = [...boxes];
+  for (const b of boxes) for (const c of groupChildrenOf(b)) if (!all.some((x) => x.path === c.path)) all.push(c);
+  // 書いた順（重なりの順）を保つ
+  const order = (b) => Number(String(b.path).match(/free(\d+)$/)?.[1] ?? 0);
+  all.sort((a, b) => order(a) - order(b));
+  const nodes = all.map((b) => {
+    const n = writtenNode(b);
+    return typeof n === 'string' ? { text: n } : n;
+  });
+  const plainText = nodes.map((n) => (typeof n.text === 'string' ? n.text.replace(/<[^>]*>/g, '') : '')).filter((t) => t.trim()).join('\n') || '（slide-creator のテキストボックス）';
+  S.clip = { free: nodes, slide: S.slideId, plain: plainText, count: nodes.length };
+  navigator.clipboard?.writeText(plainText).catch(() => {
+    if (S.clip?.plain === plainText) S.clip.plain = null;
+  });
+  const extra = all.length - boxes.length;
+  status(`${boxes.length} 個をコピーしました${extra ? `（グループの子 ${extra} 個も含めて ${all.length} 個）` : ''}。⌘V で貼り付けます`);
+}
+
+// コピーした自由な位置の要素を、いまのページに貼り付ける。同じページなら少しずらす。
+// id は、いまのページで使っていない名前に付け替え、グループの子の group もそれに合わせる
+async function pasteFree() {
+  const i = S.layout.slides.findIndex((x) => x.id === S.slideId);
+  const doc = S.files['layout.yaml']?.doc;
+  if (i < 0 || !doc) return;
+  const nodes = structuredClone(S.clip.free);
+  const used = new Set(curSlide().boxes.map((b) => b.id).filter(Boolean));
+  const fresh = (old) => {
+    const base = String(old).replace(/\d+$/, '') || 'g';
+    let k = 1;
+    while (used.has(`${base}${k}`)) k++;
+    used.add(`${base}${k}`);
+    return `${base}${k}`;
+  };
+  const map = new Map();
+  for (const n of nodes) if (n.id != null) map.set(String(n.id), fresh(n.id));
+  const shift = S.clip.slide === S.slideId ? toUnit('0.5cm', S.layout.unit) : 0;
+  S.clip.slide = S.slideId; // 続けて貼ると、さらにずらす
+  if (shift) S.clip.free = S.clip.free.map((n) => moveNode(n, shift));
+  for (const n of nodes) {
+    if (n.id != null) n.id = map.get(String(n.id));
+    // 親を一緒にコピーしていない子は、グループから外す
+    if (n.group != null) {
+      if (map.has(String(n.group))) n.group = map.get(String(n.group));
+      else delete n.group;
+    }
+  }
+  const put = nodes.map((n) => moveNode(n, shift));
+  const list = doc.getIn(['slides', i, 'free'], true);
+  let seq = list;
+  if (!YAML.isSeq(seq)) {
+    seq = doc.createNode([]);
+    doc.setIn(['slides', i, 'free'], seq);
+    seq = doc.getIn(['slides', i, 'free'], true);
+  }
+  const k0 = seq.items.length;
+  for (const n of put) {
+    const node = doc.createNode(n);
+    node.flow = true;
+    seq.items.push(node);
+  }
+  await fileChanged('layout.yaml');
+  // 貼り付けたもの（free の k0 番目から後ろ）を選ぶ（id を持つものは、パスが id になる）
+  setSel(curSlide().boxes.filter((b) => b.free && b.src?.path?.[2] === 'free' && b.src.path[3] >= k0).map((b) => b.path));
+  applyView();
+  renderProps();
+  status(`${put.length} 個を貼り付けました（⌘Z で戻せます）`);
+}
+// 自由な位置の要素を d だけ右下にずらした写し
+function moveNode(n, d) {
+  if (!d) return n;
+  const o = { ...n };
+  if (Array.isArray(o.arrow)) o.arrow = o.arrow.map((v) => round2(Number(v) + d));
+  else {
+    if (o.x != null) o.x = round2(Number(o.x) + d);
+    if (o.y != null) o.y = round2(Number(o.y) + d);
+  }
+  return o;
+}
+
 function copySelection() {
+  const frees = (S.sel || []).map(findBox).filter(Boolean);
+  if (frees.length && frees.every((b) => b.free)) return copyFree(frees);
+  if (frees.some((b) => b.free)) return status('自由な位置の要素と、ふつうのボックスを一緒にはコピーできません', true);
   const u = selectionUnit();
   if (!u) return;
-  if (u.box?.free) return status('自由な位置のテキストボックス・矢印は、コピーできません', true);
   const r = selectionRect();
   let node;
   if (u.kind === 'node') {
@@ -4236,6 +4321,7 @@ function copySelection() {
 }
 
 function pasteSelection() {
+  if (S.clip?.free) return pasteFree();
   const u = selectionUnit();
   if (!u || !S.clip) return;
   const r = selectionRect();
@@ -8031,7 +8117,7 @@ function onKey(e) {
     copySelection();
     return;
   }
-  if (mod && e.code === 'KeyV' && (S.sel || []).length) {
+  if (mod && e.code === 'KeyV' && ((S.sel || []).length || S.clip?.free)) {
     if (!S.clip) {
       e.preventDefault();
       return status('先にコピーしてください（ボックスを選んで ⌘C）', true);
