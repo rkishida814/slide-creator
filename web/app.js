@@ -4905,7 +4905,9 @@ async function importImageFile(file) {
 async function setBoxImage(box, pairs) {
   // 戻すのは、文字だけのボックス（画像なし）を「テキストの下に生じた余白を別のボックスにする」で上下 2 つに分けたものだけ。
   // ボックスを縮めて下に空きを作ったもの（長さの決まったボックスと、下の空き）は、そのままにする（勝手に 1 つにしない）
-  const wasTextOnly = box.kind === 'text' && (box.node || {}).image == null && (box.node || {}).split_below !== false;
+  // 見分け方：画像の無い文字だけのボックスで、高さが文字（と余白）の高さちょうどになっているもの
+  const need0 = box.kind === 'text' && (box.node || {}).image == null && (box.node || {}).split_below !== false ? textNeed(box) : null;
+  const wasTextOnly = need0 != null && Math.abs(need0 - box.rect.h) < 0.1;
   await editMany(box, pairs);
   if (!wasTextOnly || !pairs.some(([k, v]) => k === 'image' && v != null)) return;
   const b = findBox(box.path);
