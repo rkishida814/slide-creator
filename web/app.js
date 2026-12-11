@@ -4197,11 +4197,10 @@ function stripIds(n) {
   return out;
 }
 
-// 自由な位置のテキストボックス・線をコピーする（いくつでも）。グループの親を選んでいれば、子も一緒にコピーし、
-// 親子の関係（子の group: 親の id）も保つ
+// 自由な位置のテキストボックス・線をコピーする（選んだものだけ。いくつでも）。
+// 親と子をいっしょに選んでいれば、親子の関係（子の group: 親の id）も保つ
 function copyFree(boxes) {
   const all = [...boxes];
-  for (const b of boxes) for (const c of groupChildrenOf(b)) if (!all.some((x) => x.path === c.path)) all.push(c);
   // 書いた順（重なりの順）を保つ
   const order = (b) => Number(String(b.path).match(/free(\d+)$/)?.[1] ?? 0);
   all.sort((a, b) => order(a) - order(b));
@@ -4214,8 +4213,7 @@ function copyFree(boxes) {
   navigator.clipboard?.writeText(plainText).catch(() => {
     if (S.clip?.plain === plainText) S.clip.plain = null;
   });
-  const extra = all.length - boxes.length;
-  status(`${boxes.length} 個をコピーしました${extra ? `（グループの子 ${extra} 個も含めて ${all.length} 個）` : ''}。⌘V で貼り付けます`);
+  status(`${all.length} 個をコピーしました。⌘V で貼り付けます`);
 }
 
 // コピーした自由な位置の要素を、いまのページに貼り付ける。同じページなら少しずらす。
