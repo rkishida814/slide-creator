@@ -1972,6 +1972,17 @@ function leafIn(slide, e) {
 // ---- 自由な位置の要素（スライドの free:。テキストボックスと矢印）
 const arrowEl = (b, slide = realSlide()) => slide?.elements.find((e) => e.type === 'arrow' && e.path === b.path) || null;
 const pxToUnit = (px) => px / ((S.view?.s || 1) * (S.ppu || 1));
+// 回したボックスの判定用：点を、ボックスの真ん中のまわりに逆向きに回し、回す前の向きの座標にする
+function unrot(b, p) {
+  const r = b?.rotate;
+  if (!r) return p;
+  const a = (-r * Math.PI) / 180;
+  const cx = b.rect.x + b.rect.w / 2;
+  const cy = b.rect.y + b.rect.h / 2;
+  const dx = p.x - cx;
+  const dy = p.y - cy;
+  return { x: cx + dx * Math.cos(a) - dy * Math.sin(a), y: cy + dx * Math.sin(a) + dy * Math.cos(a) };
+}
 function freeAt(slide, x, y) {
   const tol = pxToUnit(6);
   for (let i = slide.boxes.length - 1; i >= 0; i--) {
@@ -1982,7 +1993,8 @@ function freeAt(slide, x, y) {
       if (a && distToLine([x, y], a.pts, a.curve) <= Math.max(a.wu, tol)) return b;
     } else {
       const q = b.rect;
-      if (x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h) return b;
+      const u = unrot(b, { x, y });
+      if (u.x >= q.x && u.x <= q.x + q.w && u.y >= q.y && u.y <= q.y + q.h) return b;
     }
   }
   return null;
@@ -2737,7 +2749,7 @@ const isFreeText = (b) => !!(b && b.free && b.src && b.kind !== 'arrow');
 const FREE_EDGE_PX = 6;
 function onFreeEdge(b, e) {
   if (!isFreeText(b) || !S.ppu) return false;
-  const p = canvasPoint(e);
+  const p = unrot(b, canvasPoint(e));
   const band = FREE_EDGE_PX / (S.ppu * (S.view?.s || 1));
   const r = b.rect;
   const d = Math.min(p.x - r.x, r.x + r.w - p.x, p.y - r.y, r.y + r.h - p.y);
