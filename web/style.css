@@ -416,3 +416,5 @@ dialog.graph-edit .ge-title { color: var(--muted); }
 dialog.graph-edit .ge-msg { color: var(--muted); font-size: 13px; }
 dialog.graph-edit .sep { flex: 1; background: none; border: 0; height: auto; width: auto; margin: 0; }
 dialog.graph-edit .ge-frame { flex: 1; border: 0; width: 100%; }
+dialog.graph-edit .ge-share { font-size: 13px; display: flex; align-items: center; gap: 4px; }
+dialog.graph-edit .ge-share[hidden] { display: none; }

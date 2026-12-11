@@ -207,8 +207,7 @@ function prepareGraphs(resolved) {
           continue;
         }
         const gnode = sl.boxes.find((b) => b.path === e.path)?.node || {};
-        // 手で直したグラフ（graph_auto: false）は、ほかとそろえない（直した見た目のまま）
-        const groupName = gnode.graph_auto === false ? 'none' : gnode.graph_group != null ? String(gnode.graph_group) : null;
+        const groupName = gnode.graph_group != null ? String(gnode.graph_group) : null;
         items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName });
       }
     }
@@ -4613,9 +4612,12 @@ async function openGraphEdit(box) {
   const want = S.graphs.get(graphKey(src, box.path))?.want;
   const fw = graphFigWidth(doc);
   const fh = want?.w > 0 ? Math.round((fw * want.h) / want.w) : undefined;
+  // 同じ組のほかのグラフ（YAML ごとに 1 つ）。完了したとき、文字・線の設定を写す
+  const g = S.graphGroupOf?.get(box.path);
+  const peerSrcs = g ? [...new Set((curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map((b) => String(b.node?.image || '')).filter((x) => x && x !== src))] : [];
   let r;
   try {
-    r = await editGraph(doc, { width: fw, height: fh, title: src });
+    r = await editGraph(doc, { width: fw, height: fh, title: src, shareLabel: peerSrcs.length ? `同じ組のほかのグラフ（${peerSrcs.map((x) => x.split('/').pop()).join('、')}）にも、文字・線の設定を写す` : '' });
   } catch (e) {
     return status(`グラフを編集できません：${e.message}`, true);
   }
@@ -4625,10 +4627,53 @@ async function openGraphEdit(box) {
   } catch (e) {
     return status(`${src} に書き込めません：${e.message}`, true);
   }
+  const copied = [], failed = [];
+  if (r.share && peerSrcs.length) {
+    for (const ps of peerSrcs) {
+      try {
+        const pd = YAML.parse(await S.source.readText(ps));
+        copyGraphStyle(r.doc, pd);
+        await S.source.writeFile(ps, graphYamlText(pd));
+        copied.push(ps.split('/').pop());
+      } catch (e) {
+        failed.push(`${ps.split('/').pop()}（${e.message}）`);
+      }
+    }
+  }
   const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && String(b.node?.image || '') === src).length;
   S.mergeHist = false;
-  await edit(box, 'graph_auto', false);
-  status(`${src} を保存しました。このグラフは自動でそろえません（左の欄で戻せます）${others ? `。同じ YAML を使っているほかの ${others} 個のボックスも変わります` : ''}。YAML の書き換えは ⌘Z では戻りません`);
+  // 以前の版が書いた graph_auto は使わないので消す
+  if (box.node?.graph_auto !== undefined) await edit(box, 'graph_auto', undefined);
+  else await rebuild();
+  status(`${src} を保存しました${copied.length ? `。${copied.join('、')} にも文字・線の設定を写しました` : ''}${failed.length ? `。写せなかったもの：${failed.join('、')}` : ''}${others ? `。同じ YAML を使っているほかの ${others} 個のボックスも変わります` : ''}。YAML の書き換えは ⌘Z では戻りません`, failed.length > 0);
+}
+
+// 同じ組のグラフで共通にする設定（文字・線・図の幅）。図の幅も同じにすると、倍率が同じになり文字の大きさがそろう。
+// 種類（chart）が違うグラフには、どの種類にもある項目だけ写す。元のグラフに無い項目（既定値のまま）は、写す先からも消す
+const GRAPH_SHARE_COMMON = ['fig-width', 'font-size', 'axis-width', 'axis-font', 'label-font-size', 'label-font', 'ylabel-label-offset', 'ylabel-axis-offset'];
+const GRAPH_SHARE_KIND = {
+  scatter: ['marker-size', 'marker-edge-width', 'line-width', 'errbar-width', 'xlabel-font-size', 'xlabel-font', 'xlabel-label-offset', 'sig-scale', 'sig-gap'],
+  bar: ['xlabel-font-size', 'sglabel-font-size', 'xtitle-font-size', 'xlabel-font', 'xlabel-offset', 'sglabel-offset', 'xtitle-offset', 'bar-edge-lw', 'eb-linewidth', 'cap-size', 'dot-size', 'dot-stroke-lw', 'bar-width', 'sig-scale', 'sig-gap', 'y2label-font-size', 'y2label-axis-offset'],
+  box: ['xlabel-font-size', 'sglabel-font-size', 'xtitle-font-size', 'xlabel-font', 'xlabel-offset', 'sglabel-offset', 'xtitle-offset', 'bar-edge-lw', 'eb-linewidth', 'cap-size', 'dot-size', 'dot-stroke-lw', 'bar-width', 'sig-scale', 'sig-gap', 'dbox-lw', 'y2label-font-size', 'y2label-axis-offset'],
+  stacked: ['xlabel-label-offset'],
+};
+function copyGraphStyle(from, to) {
+  const same = from?.chart === to?.chart || (['bar', 'box'].includes(from?.chart) && ['bar', 'box'].includes(to?.chart));
+  const keys = [...GRAPH_SHARE_COMMON, ...(same ? GRAPH_SHARE_KIND[from.chart] || [] : [])];
+  const fv = from?.style?.vals || {};
+  to.style = to.style || {};
+  const tv = (to.style.vals = to.style.vals || {});
+  for (const k of keys) {
+    if (fv[k] !== undefined) tv[k] = fv[k];
+    else delete tv[k];
+  }
+  return to;
+}
+// graph-app と同じ書き方（数の並びは 1 行）で YAML にする
+function graphYamlText(doc) {
+  const d = new YAML.Document(doc);
+  YAML.visit(d, { Seq(_, n) { if (n.items.every((i) => YAML.isScalar(i))) n.flow = true; } });
+  return d.toString({ lineWidth: 0 });
 }
 
 // グラフ（graph-app の YAML）の「そろえる組」。同じ組のグラフどうしで、文字・線の大きさ（倍率）と軸の位置をそろえる
@@ -4645,14 +4690,9 @@ function graphGroupRow(box, node) {
     return t || String(b.node?.image || b.path).split('/').pop();
   };
   const peers = g ? (curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map(label) : [];
-  const note = cur === 'none' ? 'ほかのグラフとはそろえません' : peers.length ? `同じ組：${peers.join('、')}（文字・線の大きさと、端が同じものの軸の位置をそろえる）` : '同じ組のほかのグラフはありません';
+  const note = cur === 'none' ? 'ほかのグラフとはそろえません' : peers.length ? `同じ組：${peers.join('、')}（倍率と、端が同じものの軸の位置をそろえる。graph-app で編集したとき、文字・線の設定も写せる）` : '同じ組のほかのグラフはありません';
   const wrap = h('div');
-  const manual = node.graph_auto === false;
-  // 手で直したグラフ：自動でそろえない。チェックを入れると自動に戻す
-  const autoChk = checkEl('ほかのグラフと自動でそろえる（文字・線の大きさ、軸の位置）', !manual, (x) => edit(box, 'graph_auto', x ? undefined : false));
-  wrap.append(autoChk);
-  if (!manual) wrap.append(row('そろえる組', sel, note));
-  else wrap.append(h('div', 'note', 'graph-app で直したグラフなので、直した見た目のまま置いています'));
+  wrap.append(row('そろえる組', sel, note));
   wrap.append(h('div', 'actions', btn('graph-app で編集…', () => openGraphEdit(box))));
   return wrap;
 }

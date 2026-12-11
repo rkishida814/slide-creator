@@ -174,14 +174,19 @@ export async function renderGraphs(all) {
 
 // ---- 編集：graph-app の画面そのものを大きなダイアログに開き、ふつうに直してもらう。
 // 「完了」で、いまの状態を graph.yaml の文字にして返す（{ yaml, doc }）。「やめる」なら null
-export function editGraph(doc, { width, height, title } = {}) {
+export function editGraph(doc, { width, height, title, shareLabel } = {}) {
   const page = CHART_PAGE[doc?.chart];
   if (!page) return Promise.reject(new Error(`chart が分かりません（${doc?.chart}）`));
   return new Promise((resolve, reject) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'graph-edit';
-    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><span class="sep"></span><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><iframe class="ge-frame"></iframe>`;
+    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><span class="sep"></span><label class="ge-share" hidden><input type="checkbox" checked> <span></span></label><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><iframe class="ge-frame"></iframe>`;
     dlg.querySelector('.ge-title').textContent = title || '';
+    const share = dlg.querySelector('.ge-share');
+    if (shareLabel) {
+      share.hidden = false;
+      share.querySelector('span').textContent = shareLabel;
+    }
     const fr = dlg.querySelector('iframe');
     const msg = dlg.querySelector('.ge-msg');
     const ok = dlg.querySelector('.ge-ok');
@@ -235,7 +240,7 @@ export function editGraph(doc, { width, height, title } = {}) {
       msg.textContent = '保存しています…';
       try {
         const r = await ask({ type: 'graph-edit-capture' });
-        finish({ yaml: r.yaml, doc: r.doc });
+        finish({ yaml: r.yaml, doc: r.doc, share: !!shareLabel && share.querySelector('input').checked });
       } catch (err) {
         ok.disabled = false;
         msg.textContent = `保存できません：${err.message}`;
