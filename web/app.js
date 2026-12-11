@@ -496,6 +496,16 @@ function setupFrame() {
     const ae = document.activeElement;
     if (ae && ae !== document.body && ae !== frame) ae.blur();
     if (e.button !== 0) return;
+    // 分割の境界（並びのいちばん下・右の縁も）の上で押したら、境界を動かす。
+    // 書いているボックスの縁でも動かせるよう、文字の選択より先に調べる（矢印のカーソルが出ているのに動かない、を無くす）
+    if (!S.tool) {
+      const edge0 = splitEdgeAt(e);
+      if (edge0) {
+        e.preventDefault();
+        drag = { edge: edge0, edges: linkedEdges(edge0), x: e.clientX, y: e.clientY, moving: false };
+        return;
+      }
+    }
     // カーソルを出して書いているときに、その文字の中を押したら、ふつうの文字の選択（ドラッグで範囲を選ぶ）にする。
     // 選んだだけ（カーソルを出していない）のときは、ボックスの操作（動かす・選ぶ）にする
     if (S.inline && S.inline.ed.contains(e.target) && edFocused()) {
