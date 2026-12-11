@@ -2315,6 +2315,13 @@ function moveSplitEdges(eds, pos) {
     if (e.leaf) return splitOffEnd(e.leaf, e.dir, L + d);
     return resizeAlong({ p: e.p, kids: e.kids, i: e.i, child: e.kids[e.i] }, e.dir, L + d);
   }
+  // 境界を上（左）へ動かして上（左）のボックスを縮めるとき：下（右）のボックスの大きさは変えず（上・左へずれる）、
+  // 空いた分は、並びのいちばん下（右）の空きのボックス（無ければ新しく作る）が受け取る
+  if (eds.length === 1 && d < 0) {
+    const e = eds[0];
+    const L = e.dir === 'rows' ? e.kids[e.i].rect.h : e.kids[e.i].rect.w;
+    return resizeAlong({ p: e.p, kids: e.kids, i: e.i, child: e.kids[e.i] }, e.dir, L + d);
+  }
   const files = new Set();
   for (const e of eds) {
     setProp(S.files[e.p.src.file].doc, e.p.src.path, 'ratio', edgeRatio(e, d));
@@ -4455,13 +4462,17 @@ function resizeAlong(c, dir, v, extra = []) {
         // 描き直しを待てるよう、終わったら true になる Promise を返す
         return Promise.all([...files].map((f) => fileChanged(f))).then(() => true);
       };
-      // 縮めるとき：空いた分は、すぐ下（右）のボックスが受け取る
-      if (delta < 0 && i + 1 < sibs.length) {
-        change(i + 1, -delta);
-        return commit();
+      // 縮めるとき：下（右）のボックスの大きさは変えない（上・左へずれる）。空いた分は、この並びのいちばん下（右）の空きのボックスが受け取る
+      if (delta < 0) {
+        let j = -1;
+        for (let t = sibs.length - 1; t > i; t--) if (sibs[t].kind === 'empty') { j = t; break; }
+        if (j >= 0) {
+          change(j, -delta);
+          return commit();
+        }
       }
-      // いちばん下（右）のボックスを縮めるとき：空いた分を、新しい空きのボックスにして下（右）に置く
-      if (delta < 0 && inner && i + 1 === sibs.length && (q.node.children || []).length === sibs.length) {
+      // 下（右）に空きのボックスが無いとき：空いた分を、新しい空きのボックスにして並びの末尾に置く
+      if (delta < 0 && inner && (q.node.children || []).length === sibs.length) {
         ratio.push(ratio.some((x) => typeof x === 'number' && x > 0) && k ? round4(-delta / k) : 1);
         addEmpty = q;
         return commit();
