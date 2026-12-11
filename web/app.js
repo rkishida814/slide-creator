@@ -2701,7 +2701,7 @@ async function addGroupChild(box) {
   const k = list.items.length - 1;
   await fileChanged(file);
   select(`${S.slideId}/free${k}`);
-  status('グループに子のテキストボックスを足しました（親の左上から上下左右の線の上だけを動きます）');
+  status('グループに子のテキストボックスを追加しました（親の左上から上下左右の線の上だけを動きます）');
 }
 function leaveGroup(box) {
   return edit(box, 'group', undefined).then(() => status('グループから外しました（ふつうのテキストボックスになりました）'));
@@ -5131,7 +5131,7 @@ function pickBtn(onPicked) {
 
 async function pickImageFile() {
   if (!S.source?.writable) {
-    status('画像は、フォルダを開いているときだけ足せます', true);
+    status('画像は、フォルダを開いているときだけ追加できます', true);
     return null;
   }
   const input = document.createElement('input');
@@ -5225,7 +5225,7 @@ async function dropImage(box, files) {
   if (!box) return status(S.layer === 'main' ? '画像は、空・文字・画像のボックスの上で離してください' : '画像のドラッグは、ふつうの編集の画面でだけ使えます', true);
   const file = files.find((f) => f.type.startsWith('image/') || CONV_RE.test(f.name) || isGraphSrc(f.name));
   if (!file) return status('画像のファイルではありません（png・jpeg・gif・svg・webp・heic・tiff と、graph-app のグラフの YAML を置けます）', true);
-  if (!S.source?.writable) return status('画像は、フォルダを開いているときだけ足せます', true);
+  if (!S.source?.writable) return status('画像は、フォルダを開いているときだけ追加できます', true);
   const path = await importImageFile(file);
   if (!path) return;
   const pairs = [['image', path]];
@@ -8176,7 +8176,7 @@ function syncDupBtn(one) {
   b.textContent = { group: 'グループ追加', leave: 'グループ離脱', even: evOn ? '等間隔モード：オン' : '等間隔モード' }[m] || b.dataset.label;
   b.title = {
     even: evOn ? '押すと等間隔モードを外す' : '押すと、選んだ並びのボックスを、いまの間隔の平均にそろえる（親は動かさない）。そのあとは、子をドラッグすると、間隔をそろえたまま広げたり縮めたりする',
-    group: '下・右・上・左の順に、空いている場所に、このテキストボックスの文字を写した子のテキストボックスを足す（子は、このボックスの左上から上下左右の線の上だけを動く）',
+    group: '下・右・上・左の順に、空いている場所に、このテキストボックスの文字を写した子のテキストボックスを追加する（子は、このボックスの左上から上下左右の線の上だけを動く）',
     leave: 'このテキストボックスをグループから外し、ふつうのテキストボックスにする',
   }[m] || b.dataset.tip;
   b.disabled = !(m || dupPlan());
