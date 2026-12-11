@@ -205,7 +205,7 @@ function prepareGraphs(resolved) {
           errs.push(`${e.src}（YAML として読めません）`);
           continue;
         }
-        items.push({ src: e.src, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect });
+        items.push({ src: e.src, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign });
       }
     }
     // 倍率（graph-app の 1px をスライドの何 pt にするか）はスライドごとに 1 つ。
@@ -1258,6 +1258,37 @@ function textNeed(box, doc = $('#frame').contentDocument) {
 
 // ボックスの高さを need にする。すでに上下の分割で高さが長さで決まり、すぐ下が空きなら、高さだけ合わせ直す。
 // そうでなければ、上下に分けて下を空きにする（余りが minRest に満たないときは分けない）
+// 上下（左右）に分けた中にないボックスを、高さ（幅）len に縮める：ボックスを上下（左右）に分け、
+// 上（左）を元の中身（長さ len で固定）、下（右）を空きのボックスにする。縮められなければ null
+function splitOffEnd(box, dir, len) {
+  if (!box || !box.src || box.free || !isLeaf(box)) return null;
+  const L = dir === 'rows' ? box.rect.h : box.rect.w;
+  if (!(len > 0) || L - len < 0.01) return null;
+  const u = S.layout.unit;
+  const { file, path: ypath, mode } = box.src;
+  const ydoc = S.files[file].doc;
+  let pn = writtenNode(box);
+  if (typeof pn === 'string') pn = { text: pn };
+  const content = Object.fromEntries(Object.entries(pn || {}).filter(([k]) => !FRAME_KEYS.includes(k)));
+  const ratio = [`${round2(len)}${u}`, 1];
+  const children = [content, {}];
+  if (mode === 'direct') {
+    const keep = Object.fromEntries(Object.entries(pn || {}).filter(([k]) => FRAME_KEYS.includes(k)));
+    replaceNode(ydoc, ypath, { ...keep, split: dir, ratio, children });
+  } else {
+    for (const k of CONTENT_KEYS) setProp(ydoc, ypath, k, null);
+    for (const k of Object.keys(content)) if (!CONTENT_KEYS.includes(k)) setProp(ydoc, ypath, k, null);
+    setProp(ydoc, ypath, 'split', dir);
+    setProp(ydoc, ypath, 'ratio', ratio);
+    setProp(ydoc, ypath, 'children', children);
+  }
+  // 選択は、中身の入ったボックス（分けた上側・左側）に移す
+  const path = box.path;
+  if (S.inline?.path === path) S.inline.path = `${path}.0`;
+  setSel((S.sel || []).map((x) => (x === path ? `${path}.0` : x)));
+  return fileChanged(file).then(() => true);
+}
+
 function fitBoxHeight(box, need, minRest, dry = false) {
   const u = S.layout.unit;
   const path = box.path;
@@ -2210,7 +2241,19 @@ function splitEdgeAt(e) {
     const hitE = dir === 'rows' ? Math.abs(y - atE) <= tol && x >= last.x && x <= last.x + last.w : Math.abs(x - atE) <= tol && y >= last.y && y <= last.y + last.h;
     if (hitE && (!end || p.depth > end.p.depth)) end = { p, kids, i: kids.length - 1, dir, at: atE, end: true };
   }
-  return best || end;
+  if (best || end) return best || end;
+  // 上下（左右）に分けた中にないボックスの、下（右）の縁：縮めると、ボックスを分けて下（右）を空きにする
+  for (const b of slide.boxes) {
+    if (!b.src || b.free || !isLeaf(b)) continue;
+    const r = b.rect;
+    for (const dir of ['rows', 'cols']) {
+      if (sizeCtrl(b, dir)) continue; // 分けた中にあるものは、上の境界・縁で扱う
+      const at = dir === 'rows' ? r.y + r.h : r.x + r.w;
+      const hit = dir === 'rows' ? Math.abs(y - at) <= tol && x >= r.x && x <= r.x + r.w : Math.abs(x - at) <= tol && y >= r.y && y <= r.y + r.h;
+      if (hit) return { p: null, leaf: b, kids: [b], i: 0, dir, at, end: true };
+    }
+  }
+  return null;
 }
 // 境界を pos まで動かしたときの位置（両側の部分が細くなりすぎないように止める）
 function edgePos(ed, pos) {
@@ -2229,7 +2272,7 @@ function edgePos(ed, pos) {
   return Math.max(lo, Math.min(hi, pos));
 }
 function edgeGuide(ed, pos) {
-  const R = ed.p.rect;
+  const R = (ed.p || ed.leaf).rect;
   return ed.dir === 'rows' ? { x1: R.x, y1: pos, x2: R.x + R.w, y2: pos } : { x1: pos, y1: R.y, x2: pos, y2: R.y + R.h };
 }
 // 複数のボックスを選んでいるときは、選んだボックスを含む分割のうち、同じ向きで同じ位置にある境界もまとめて動かす
@@ -2269,6 +2312,7 @@ function moveSplitEdges(eds, pos) {
   if (eds[0].end) {
     const e = eds[0];
     const L = e.dir === 'rows' ? e.kids[e.i].rect.h : e.kids[e.i].rect.w;
+    if (e.leaf) return splitOffEnd(e.leaf, e.dir, L + d);
     return resizeAlong({ p: e.p, kids: e.kids, i: e.i, child: e.kids[e.i] }, e.dir, L + d);
   }
   const files = new Set();
@@ -4333,10 +4377,12 @@ function sizeFields(box) {
       });
     }
     if (!c) {
-      // 外側で分けられていない向きは、値を出すだけ
-      const i = numEl(r3(lenOf(box)), '', () => {});
-      i.disabled = true;
-      return i;
+      // 外側で分けられていない向き：縮めるときだけ書ける（ボックスを分けて、残りを空きのボックスにする）
+      return numEl(r3(lenOf(box)), '', (v) => {
+        if (!(+v > 0)) return;
+        if (+v >= lenOf(box) - 0.01) return status(dir === 'rows' ? 'このボックスは、これより高くできません（下に空きのボックスがありません）。' : 'このボックスは、これより広くできません（右に空きのボックスがありません）。', true);
+        return splitOffEnd(box, dir, +v);
+      });
     }
     if (c.p.src.mode === 'shared') shared = true;
     const n = c.kids.length;
