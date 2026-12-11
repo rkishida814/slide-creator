@@ -498,6 +498,8 @@ const FRAME_CSS = `
 html { background: #dfe3e8; }
 .ied { outline: none; cursor: text; }
 .txt { cursor: default; }
+body.hov-edge, body.hov-edge * { cursor: move !important; }
+body.hov-text, body.hov-text * { cursor: text !important; }
 body.bgedit .txt, body.bgedit .img:not(.bg) { opacity: .25; }
 body { background: transparent !important; overflow: auto; margin: 0; }
 .zoom-space { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -670,14 +672,26 @@ function setupFrame() {
         return;
       }
     }
+    // テキストボックスの縁：書いている途中でも書くのをやめて、ボックスを選ぶ・動かす（下のふつうのボックスの操作へ）
+    const fb = !S.tool && S.layer === 'main' ? pickAt(e) : null;
+    const edgeHit = fb && onFreeEdge(fb, e);
+    if (edgeHit && edFocused() && S.inline?.path === fb.path) S.inline.ed.blur();
+    // テキストボックスの内側（縁でない所）：押した位置に文字のカーソルを出す（選んでいなくても 1 回で。⌘ を押していれば複数選び）
+    if (fb && !edgeHit && isFreeText(fb) && !(e.metaKey || e.ctrlKey || e.shiftKey) && !(edFocused() && S.inline?.path === fb.path)) {
+      e.preventDefault();
+      if (S.selected !== fb.path || (S.sel || []).length !== 1) select(fb.path);
+      startInline({ point: { x: e.clientX, y: e.clientY } });
+      downInEd = true;
+      return;
+    }
     // カーソルを出して書いているときに、その文字の中を押したら、ふつうの文字の選択（ドラッグで範囲を選ぶ）にする。
     // 選んだだけ（カーソルを出していない）のときは、ボックスの操作（動かす・選ぶ）にする
-    if (S.inline && S.inline.ed.contains(e.target) && edFocused()) {
+    if (!edgeHit && S.inline && S.inline.ed.contains(e.target) && edFocused()) {
       downInEd = true;
       return;
     }
     // 書いているボックスの、文字の外（余白など）を押しても、書くのをやめない（別のボックスを選ぶまで書き続ける）
-    if (edFocused() && S.layer === 'main' && pickAt(e)?.path === S.inline.path) {
+    if (!edgeHit && edFocused() && S.layer === 'main' && pickAt(e)?.path === S.inline.path) {
       e.preventDefault();
       downInEd = true;
       return;
@@ -820,7 +834,13 @@ function setupFrame() {
         doc.body.style.cursor = ed ? (ed.dir === 'rows' ? 'row-resize' : 'col-resize') : '';
         if (ed) return hover(null);
       }
-      return hover(S.layer === 'bg' ? bgHoverAt(e) : pickAt(e));
+      const hb = S.layer === 'bg' ? bgHoverAt(e) : pickAt(e);
+      // テキストボックス：縁は移動の矢印、内側は文字のカーソル
+      const ft = !S.tool && S.layer === 'main' && isFreeText(hb);
+      const edgeH = ft && onFreeEdge(hb, e);
+      doc.body.classList.toggle('hov-edge', !!edgeH);
+      doc.body.classList.toggle('hov-text', !!ft && !edgeH);
+      return hover(hb);
     }
     if (drag.edge) {
       if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 2) return;
@@ -1162,9 +1182,13 @@ function setupFrame() {
       if (b.kind !== 'text' || !b.src || !b.free || !String(b.node?.text ?? '').trim()) continue;
       const f = freeFitSize(b, doc, false);
       if (!f) continue;
+      // 測り直すたびに 0.01 だけ違う値になって行ったり来たりしないよう、ごく小さな差では書き換えない
+      if (Math.abs(f.w - b.rect.w) < 0.03 && Math.abs(f.h - b.rect.h) < 0.03) continue;
       const key = `${b.path}:${f.w}x${f.h}`;
       if (S.autoFitTried.has(key)) continue;
       S.autoFitTried.add(key);
+      // きっかけになった変更（動かす・グループにするなど）と合わせて 1 回として記録する（⌘Z 1 回で戻る）
+      S.mergeHist = true;
       editMany(b, [['w', f.w], ['h', f.h]]);
       break;
     }
@@ -2549,6 +2573,16 @@ function moveFree(box, dx, dy, end, shift) {
 // ---- グループ：自由な位置のテキストボックス（親）から、十字のレールの上に子のテキストボックスを足す。
 // 子は group: 親の id を持ち、親の左上を通る横の線か縦の線の上にだけ動かせる。親を動かすと、子も一緒に動く
 const isFreeText = (b) => !!(b && b.free && b.src && b.kind !== 'arrow');
+// テキストボックスの縁（内側の幅 6px の帯）の上か。縁はボックスを選ぶ・動かす所、内側は文字を書く所（PowerPoint と同じ）
+const FREE_EDGE_PX = 6;
+function onFreeEdge(b, e) {
+  if (!isFreeText(b) || !S.ppu) return false;
+  const p = canvasPoint(e);
+  const band = FREE_EDGE_PX / (S.ppu * (S.view?.s || 1));
+  const r = b.rect;
+  const d = Math.min(p.x - r.x, r.x + r.w - p.x, p.y - r.y, r.y + r.h - p.y);
+  return d >= -band && d <= band;
+}
 function groupParentOf(box) {
   const g = box?.node?.group;
   if (!g) return null;
@@ -2747,6 +2781,53 @@ async function addGroupChild(box) {
   select(`${S.slideId}/free${k}`);
   status('グループに子のテキストボックスを追加しました（親の左上から上下左右の線の上だけを動きます）');
 }
+// 選んだテキストボックスをまとめて 1 つのグループにする（PowerPoint の「グループ化」）。
+// 親は、選んだ中ですでに親のもの、無ければいちばん上（同じ高さなら左）のもの。ほかは子にする。
+// 選んだボックスが別のグループの親なら、その子も新しいグループに入れる
+function groupRoot(b) {
+  return groupParentOf(b) || b;
+}
+function canMakeGroup(boxes) {
+  if (boxes.length < 2 || !boxes.every(isFreeText)) return false;
+  const roots = new Set(boxes.map((b) => groupRoot(b).path));
+  return roots.size > 1;
+}
+async function makeGroup(boxes) {
+  if (!canMakeGroup(boxes)) return;
+  const slide = curSlide();
+  const parent = boxes.find((b) => groupChildrenOf(b).length && !b.node?.group)
+    || [...boxes].sort((a, c) => a.rect.y - c.rect.y || a.rect.x - c.rect.x)[0];
+  const { file } = parent.src;
+  const doc = S.files[file].doc;
+  let id = parent.id;
+  if (!id) {
+    const used = new Set(slide.boxes.map((b) => b.id).filter(Boolean));
+    let k = 1;
+    while (used.has(`g${k}`)) k++;
+    id = `g${k}`;
+    setProp(doc, parent.src.path, 'id', id);
+  }
+  if (parent.node?.group) setProp(doc, parent.src.path, 'group', undefined);
+  const kids = new Map();
+  for (const b of boxes) {
+    if (b.path === parent.path) continue;
+    kids.set(b.path, b);
+    for (const c of groupChildrenOf(b)) kids.set(c.path, c);
+  }
+  for (const c of groupChildrenOf(parent)) kids.delete(c.path);
+  const files = new Set([file]);
+  for (const b of kids.values()) {
+    if (b.path === parent.path) continue;
+    setProp(S.files[b.src.file].doc, b.src.path, 'group', id);
+    files.add(b.src.file);
+  }
+  for (const f of files) await fileChanged(f);
+  // ボックスの番号は変わらないので、同じものを選んだままにする
+  setSel(boxes.map((b) => b.path).filter((x) => findBox(x)));
+  applyView();
+  renderProps();
+  status(`${kids.size + 1} 個のテキストボックスを 1 つのグループにしました（親を動かすと全部が動きます。⌘Z で戻せます）`);
+}
 function leaveGroup(box) {
   return edit(box, 'group', undefined).then(() => status('グループから外しました（ふつうのテキストボックスになりました）'));
 }
@@ -2781,7 +2862,7 @@ function nudgeFree(box, dx, dy) {
 }
 function removeFree(box) {
   const { file, path } = box.src;
-  if (box.kind !== 'arrow' && String(box.node?.text ?? '').trim() && !confirm('このテキストボックスと中身を消しますか？')) return;
+  // 確認は出さない（⌘Z で戻せる）
   S.files[file].doc.deleteIn(path);
   setSel([]);
   return fileChanged(file).then(() => status(box.kind === 'arrow' ? `${LINE_LABEL[box.line] || '線'}を消しました` : 'テキストボックスを消しました'));
@@ -8256,6 +8337,17 @@ const CLEAR_KEYS = ['image', 'image_padding', 'crop', 'fit', 'split', 'children'
 function clearSelection() {
   const one = S.selected ? findBox(S.selected) : null;
   if (one?.free) return removeFree(one); // 自由な位置の要素は、要素ごと消す
+  // 自由な位置の要素だけをいくつも選んでいたら、まとめて消す（後ろの番号から消して、番号がずれないようにする）
+  const frees = (S.sel || []).map(findBox).filter(Boolean);
+  if (frees.length > 1 && frees.every((b) => b.free && b.src)) {
+    const files = new Set();
+    for (const b of [...frees].sort((a, c) => c.src.path[c.src.path.length - 1] - a.src.path[a.src.path.length - 1])) {
+      S.files[b.src.file].doc.deleteIn(b.src.path);
+      files.add(b.src.file);
+    }
+    setSel([]);
+    return Promise.all([...files].map((f) => fileChanged(f))).then(() => status(`${frees.length} 個を消しました（⌘Z で戻せます）`));
+  }
   const slide = curSlide();
   const leaves = [...new Set((S.sel || []).map(findBox).filter(Boolean).flatMap((b) => slide.boxes.filter((x) => isLeaf(x) && within(x, b))))];
   const targets = leaves.filter((b) => b.src && !(b.kind === 'text' && String(b.node?.text ?? '') === ''));
@@ -8324,8 +8416,10 @@ function dupMode(one) {
   if (S.layer !== 'main') return null;
   // グループのテキストボックスを、同じ並びでいくつも選んでいるときは、等間隔モードの切り替え
   if ((S.sel || []).length > 1) {
-    const ok = groupSelCheck(S.sel.map(findBox).filter(Boolean));
-    return typeof ok === 'object' && ok.axis ? 'even' : null;
+    const bs = S.sel.map(findBox).filter(Boolean);
+    const ok = groupSelCheck(bs);
+    if (typeof ok === 'object' && ok.axis) return 'even';
+    return canMakeGroup(bs) ? 'make' : null;
   }
   if (!isFreeText(one) || (S.sel || []).length !== 1) return null;
   return one.node?.group ? 'leave' : 'group';
@@ -8344,17 +8438,19 @@ function syncDupBtn(one) {
   const ev = m === 'even' ? evenSel() : null;
   const evOn = !!(ev && evenAxes(ev.root).includes(ev.axis));
   b.classList.toggle('on', evOn);
-  b.textContent = { group: 'グループ追加', leave: 'グループ離脱', even: evOn ? '等間隔モード：オン' : '等間隔モード' }[m] || b.dataset.label;
+  b.textContent = { make: 'グループにする', group: 'グループ追加', leave: 'グループ離脱', even: evOn ? '等間隔モード：オン' : '等間隔モード' }[m] || b.dataset.label;
   b.title = {
     even: evOn ? '押すと等間隔モードを外す' : '押すと、選んだ並びのボックスを、いまの間隔の平均にそろえる（親は動かさない）。そのあとは、子をドラッグすると、間隔をそろえたまま広げたり縮めたりする',
     group: '下・右・上・左の順に、空いている場所に、このテキストボックスの文字を写した子のテキストボックスを追加する（子は、このボックスの左上から上下左右の線の上だけを動く）',
     leave: 'このテキストボックスをグループから外し、ふつうのテキストボックスにする',
+    make: '選んだテキストボックスを 1 つのグループにする（いちばん上のボックスが親になり、親を動かすと全部が動く）',
   }[m] || b.dataset.tip;
   b.disabled = !(m || dupPlan());
 }
 $('#btn-dup').onclick = () => {
   const one = S.selected ? findBox(S.selected) : null;
   const m = dupMode(one);
+  if (m === 'make') return makeGroup((S.sel || []).map(findBox).filter(Boolean));
   if (m === 'group') return addGroupChild(one);
   if (m === 'leave') return leaveGroup(one);
   if (m === 'even') {
