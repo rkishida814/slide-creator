@@ -2170,6 +2170,7 @@ function splitEdgeAt(e) {
   const { x, y } = canvasPoint(e);
   const tol = pxToUnit(5);
   let best = null;
+  let end = null; // 並びのいちばん下（右）のボックスの下（右）の縁。境界が無いときだけ使う
   for (const p of slide.boxes) {
     const dir = p.node?.split;
     if (p.kind !== 'split' || !p.src || p.free || (dir !== 'rows' && dir !== 'cols')) continue;
@@ -2183,17 +2184,24 @@ function splitEdgeAt(e) {
       const hit = dir === 'rows' ? Math.abs(y - at) <= tol && x >= R.x && x <= R.x + R.w : Math.abs(x - at) <= tol && y >= R.y && y <= R.y + R.h;
       if (hit && (!best || p.depth > best.p.depth)) best = { p, kids, i, dir, at };
     }
+    // いちばん下（右）の縁：ドラッグで縮めると、空いた分が新しい空きのボックスになる（resizeAlong）
+    const last = kids[kids.length - 1].rect;
+    const atE = dir === 'rows' ? last.y + last.h : last.x + last.w;
+    const hitE = dir === 'rows' ? Math.abs(y - atE) <= tol && x >= last.x && x <= last.x + last.w : Math.abs(x - atE) <= tol && y >= last.y && y <= last.y + last.h;
+    if (hitE && (!end || p.depth > end.p.depth)) end = { p, kids, i: kids.length - 1, dir, at: atE, end: true };
   }
-  return best;
+  return best || end;
 }
 // 境界を pos まで動かしたときの位置（両側の部分が細くなりすぎないように止める）
 function edgePos(ed, pos) {
   const k = (b) => (ed.dir === 'rows' ? [b.rect.y, b.rect.h] : [b.rect.x, b.rect.w]);
   const [s0] = k(ed.kids[ed.i]);
-  const [s1, l1] = k(ed.kids[ed.i + 1]);
   const m = pxToUnit(12);
   // 上下の分割では、テキストのボックスを、文字と余白が収まる高さより縮めない
   const need = (b) => (ed.dir === 'rows' ? textNeed(b) || 0 : 0);
+  // いちばん下（右）の縁は、縮める向きにだけ動かす
+  if (ed.end) return Math.max(Math.min(s0 + Math.max(m, need(ed.kids[ed.i])), ed.at), Math.min(ed.at, pos));
+  const [s1, l1] = k(ed.kids[ed.i + 1]);
   let lo = s0 + Math.max(m, need(ed.kids[ed.i]));
   let hi = s1 + l1 - Math.max(m, need(ed.kids[ed.i + 1]));
   lo = Math.min(lo, ed.at); // すでに文字があふれていても、いまの位置からは動かせるようにする
@@ -2208,7 +2216,7 @@ function edgeGuide(ed, pos) {
 // （例：各段の「時刻｜内容」の境界を、段を選んでまとめてずらす）
 function linkedEdges(ed) {
   const sel = (S.sel || []).map(findBox).filter(Boolean);
-  if (sel.length < 2 || !sel.some((b) => within(b, ed.p))) return [ed];
+  if (ed.end || sel.length < 2 || !sel.some((b) => within(b, ed.p))) return [ed];
   const slide = curSlide();
   const tol = pxToUnit(3);
   const out = [ed];
@@ -2238,6 +2246,11 @@ function edgeDelta(eds, pos) {
 function moveSplitEdges(eds, pos) {
   const d = edgeDelta(eds, pos);
   if (Math.abs(d) < 1e-4) return;
+  if (eds[0].end) {
+    const e = eds[0];
+    const L = e.dir === 'rows' ? e.kids[e.i].rect.h : e.kids[e.i].rect.w;
+    return resizeAlong({ p: e.p, kids: e.kids, i: e.i, child: e.kids[e.i] }, e.dir, L + d);
+  }
   const files = new Set();
   for (const e of eds) {
     setProp(S.files[e.p.src.file].doc, e.p.src.path, 'ratio', edgeRatio(e, d));
