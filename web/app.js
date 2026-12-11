@@ -8564,7 +8564,7 @@ function onKey(e) {
   const dirK = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (one1 && !mod && dirK && one1.free && one1.src) {
     e.preventDefault();
-    const step = toUnit(e.shiftKey ? '1cm' : '0.1cm', S.layout.unit);
+    const step = toUnit(e.shiftKey ? '1cm' : '0.02cm', S.layout.unit);
     return nudgeFree(one1, dirK[0] * step, dirK[1] * step, e.altKey);
   }
   if (one1 && !mod && !e.altKey) {
