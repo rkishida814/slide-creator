@@ -429,7 +429,11 @@ function renderSlideTabs() {
   el.innerHTML = '';
   const slides = S.layout?.slides || [];
   if (!slides.length) return;
-  const sel = selectEl(slides.map((s, i) => [s.id, `${i + 1}ページ`]), S.slideId, (v) => {
+  const sel = selectEl([...slides.map((s, i) => [s.id, `${i + 1}ページ`]), ['__add', '＋ 新しいページを足す'], ['__dup', '＋ このページを複製して足す']], S.slideId, (v) => {
+    if (v === '__add' || v === '__dup') {
+      sel.value = S.slideId;
+      return addSlide(v === '__dup');
+    }
     S.slideId = v;
     S.bgEdit = null;
     if (S.layer === 'block') refreshAutoBlocks();
@@ -440,6 +444,25 @@ function renderSlideTabs() {
   });
   sel.className = 'page-select';
   el.append(sel);
+}
+
+// ページを足す（dup：いまのページを複製する。でなければ、何も無いページ）。いまのページのすぐ後ろに入れて、そのページを開く
+function addSlide(dup) {
+  const doc = S.files['layout.yaml']?.doc;
+  const list = getJS(doc, ['slides']);
+  if (!Array.isArray(list)) return status('layout.yaml に slides がありません', true);
+  const ids = new Set(list.map((x) => String(x?.id)));
+  let n = list.length + 1;
+  while (ids.has(`s${n}`)) n++;
+  const id = `s${n}`;
+  const i = list.findIndex((x) => String(x?.id) === S.slideId);
+  const at = i < 0 ? list.length : i + 1;
+  const src = i >= 0 ? JSON.parse(JSON.stringify(list[i])) : null;
+  const slide = dup && src ? { ...src, id } : { id, root: {} };
+  doc.getIn(['slides']).items.splice(at, 0, doc.createNode(slide));
+  S.slideId = id;
+  setSel([]);
+  return fileChanged('layout.yaml').then(() => status(`${at + 1}ページ目に${dup ? 'このページの複製' : '新しいページ'}を足しました（⌘Z で戻せます）`));
 }
 
 const FRAME_CSS = `
