@@ -93,8 +93,19 @@ function layoutFree(f, k, inh, ctx) {
   }
   const rect = { x: toUnit(f.x ?? 0, u), y: toUnit(f.y ?? 0, u), w: toUnit(f.w ?? 5, u), h: toUnit(f.h ?? 2, u) };
   const n0 = ctx.boxes.length;
+  const e0 = ctx.elements.length;
   walk(f, rect, inh, path, ctx, 1, null);
   if (ctx.boxes[n0]) ctx.boxes[n0].free = true;
+  // rotate（度、時計回り）：ボックスの真ん中を中心に、中の要素（文字・背景・画像）をまとめて回す
+  const rot = Number(f.rotate) || 0;
+  if (rot && ctx.boxes[n0]) {
+    const C = { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
+    ctx.boxes[n0].rotate = rot;
+    for (const e of ctx.elements.slice(e0)) {
+      e.rot = rot;
+      e.rotC = C;
+    }
+  }
 }
 
 function pickInherit(node, base) {

@@ -141,6 +141,8 @@ slides:
       - {arrow: [20, 10, 12, 4], width: 3, color: "#C00000", head: end, glow: {color: "#ffff00", size: 6, opacity: 1}}
 ```
 
+テキストボックスの `rotate` は回す角度（度、時計回り。-180〜180）。ボックスの真ん中を中心に、文字・背景・画像をまとめて回す。画面では、テキストボックスを選ぶと上の真ん中に出る T 字のつまみ（青い丸）をドラッグして回す（Shift を押しながらだと 15° ずつ）。左の欄の「回転」にも角度を書ける。PPTX では PowerPoint の図形の回転になる。
+
 線の `arrow` は `[始点の x, 始点の y, …, 終点の x, 終点の y]`（2 点以上の点の列）。`curve: true` で点を通る曲線にする。`width` は太さ（pt。既定 3）、`head` は矢じりの位置（`end`（既定）/ `start` / `both` / `none`。`none` が直線）、`head_size` は矢じりの大きさ（`sm` / `med`（既定）/ `lg`。PowerPoint の小・中・大で、線の太さの 2・3・5 倍）、`glow` は光彩（`glow: true` は黄色・6 pt）。PPTX では PowerPoint の線（矢じりは「三角」）と「光彩」になる。3 点以上の線・曲線は、PowerPoint のフリーフォームになる。
 
 どのノードにも書けるもの：

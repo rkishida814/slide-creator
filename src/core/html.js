@@ -97,7 +97,7 @@ export function renderHTML(layout, opts = {}) {
 
   const body = slides
     .map((s) => {
-      const els = s.elements.map((e) => renderElement(e, L, opts)).join('\n');
+      const els = s.elements.map((e) => rotated(e, renderElement(e, L, opts), L)).join('\n');
       const outline = opts.outline
         ? (opts.outlineBoxes || s.boxes.filter((b) => b.depth > 0))
             .map((b) => {
@@ -179,6 +179,13 @@ function scalebarHTML(e, L) {
   return line + text;
 }
 
+// 回したテキストボックスの要素：ボックスの真ん中（rotC）を中心に回す（いちばん外側の要素の style に付ける）
+function rotated(e, html, L) {
+  if (!e.rot || !e.rotC || !html) return html;
+  const ox = e.rotC.x - e.rect.x;
+  const oy = e.rotC.y - e.rect.y;
+  return html.replace('style="', `style="transform-origin:${L(ox)} ${L(oy)};transform:rotate(${e.rot}deg);`);
+}
 function renderElement(e, L, opts) {
   const data = `data-path="${esc(e.path)}"`;
   if (e.type === 'rect') {

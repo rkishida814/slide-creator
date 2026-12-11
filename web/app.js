@@ -508,6 +508,9 @@ section.slide { position: absolute; left: 0; top: 0; box-shadow: 0 1px 6px rgba(
 .hov { z-index: 9; }
 .sel { z-index: 10; }
 .grpsel { position: absolute; pointer-events: none; display: none; z-index: 9; }
+.rotk { position: absolute; pointer-events: none; display: none; z-index: 13; }
+.rotk-bar { position: absolute; left: 50%; background: rgba(37, 99, 235, .8); transform: translateX(-50%); }
+.rotk-knob { position: absolute; left: 50%; transform: translateX(-50%); border-radius: 50%; background: #fff; border-style: solid; border-color: #2563eb; pointer-events: auto; cursor: grab; }
 .drop { z-index: 11; }
 .grab { z-index: 12; }
 .rsz { position: absolute; display: none; z-index: 13; background: #fff; border-style: solid; border-color: #2563eb; box-sizing: border-box; cursor: nwse-resize; }
@@ -638,7 +641,7 @@ function setupFrame() {
   doc.body.classList.toggle('bgedit', S.layer === 'bg');
   if (S.tool) doc.body.style.cursor = 'crosshair';
   S.ppu = sec.getBoundingClientRect().width / S.layout.width; // キャンバスの単位あたりの px
-  for (const cls of ['hov', 'sel', 'grpsel', 'drop', 'grab', 'rsz']) {
+  for (const cls of ['hov', 'sel', 'grpsel', 'drop', 'grab', 'rsz', 'rotk']) {
     const d = doc.createElement('div');
     d.className = cls;
     sec.append(d);
@@ -735,6 +738,18 @@ function setupFrame() {
         drag.p0 = snapToEdges(drag.p0);
       }
       return;
+    }
+    // テキストボックスの T 字のつまみ：ドラッグで、ボックスの真ん中を中心に回す
+    if (e.target.classList?.contains('rotk-knob')) {
+      const bx = S.selected ? findBox(S.selected) : null;
+      if (bx) {
+        e.preventDefault();
+        const C = { x: bx.rect.x + bx.rect.w / 2, y: bx.rect.y + bx.rect.h / 2 };
+        const p = canvasPoint(e);
+        drag = { spin: { box: bx, C, a0: Math.atan2(p.y - C.y, p.x - C.x), rot0: bx.rotate || 0, deg: bx.rotate || 0 }, x: e.clientX, y: e.clientY, moving: false };
+        doc.body.style.cursor = 'grabbing';
+        return;
+      }
     }
     // 選んだ線の上の丸いつまみ：ドラッグで回す
     const rot = rotHandleAt(e);
@@ -866,6 +881,28 @@ function setupFrame() {
       drag.moving = !!dir;
       return showGhost(dir ? { guides: lineBoxes(drag.box, drag.p0, p, dir).map((b) => lineGuide(b, drag.p0, dir)) } : null);
     }
+    // テキストボックスを回す：真ん中から見たマウスの向きの変わった分だけ回す（Shift で 15° ずつ）
+    if (drag.spin) {
+      drag.moving = true;
+      const sp = drag.spin;
+      const p = canvasPoint(e);
+      let deg = sp.rot0 + ((Math.atan2(p.y - sp.C.y, p.x - sp.C.x) - sp.a0) * 180) / Math.PI;
+      deg = e.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg);
+      deg = ((((deg + 180) % 360) + 360) % 360) - 180;
+      sp.deg = deg;
+      const ppu = S.ppu;
+      for (const el of doc.querySelectorAll(`[data-path="${CSS.escape(sp.box.path)}"]`)) {
+        el.style.transformOrigin = `${sp.C.x * ppu - el.offsetLeft}px ${sp.C.y * ppu - el.offsetTop}px`;
+        el.style.transform = deg ? `rotate(${deg}deg)` : '';
+      }
+      const sec = doc.querySelector('section.slide');
+      for (const c of ['.sel', '.rotk']) {
+        const el = sec?.querySelector(c);
+        if (el) el.style.transform = deg ? `rotate(${deg}deg)` : '';
+      }
+      status(`回転 ${deg}°`);
+      return;
+    }
     // 線を回す：中心から見たマウスの向きの変わった分だけ回す（Shift で 15° ずつ）
     if (drag.rotate) {
       drag.moving = true;
@@ -988,6 +1025,16 @@ function setupFrame() {
       const plan = d.slide.axis ? d.slide.plans[d.slide.axis] : null;
       if (plan && Math.abs(d.slide.d || 0) > 1e-4) return applySlide(plan, d.slide.d);
       return;
+    }
+    if (d.spin) {
+      dragged = true;
+      doc.body.style.cursor = '';
+      if (!d.moving || d.spin.deg === d.spin.rot0) return applyView();
+      const sp = d.spin;
+      return Promise.resolve(edit(sp.box, 'rotate', sp.deg || undefined)).then(() => {
+        select(sp.box.path);
+        status(`${sp.deg}° に回しました（⌘Z で戻せます）`);
+      });
     }
     if (d.rotate) {
       dragged = true;
@@ -1825,6 +1872,24 @@ function applyView() {
   // 選んだ印：中身が見えるよう、線は少し透かし、塗りはごく薄くする
   selEl.style.outline = `${2 / s}px solid rgba(37, 99, 235, .5)`;
   selEl.style.background = 'rgba(37, 99, 235, .035)';
+  // 回したテキストボックス：選んだ枠も同じ角度で回して見せる。上の真ん中に、回すための T 字のつまみを出す
+  const one0 = (S.sel || []).length === 1 && S.selected ? findBox(S.selected) : null;
+  const rot0 = one0 && !S.dragSel ? one0.rotate || 0 : 0;
+  selEl.style.transformOrigin = 'center';
+  selEl.style.transform = rot0 ? `rotate(${rot0}deg)` : '';
+  const rk = sec.querySelector('.rotk');
+  if (rk) {
+    const showK = one0 && isFreeText(one0) && S.layer === 'main' && !S.dragSel;
+    placeIn(rk, showK ? one0.rect : null);
+    if (showK) {
+      if (!rk.firstChild) rk.innerHTML = '<div class="rotk-bar"></div><div class="rotk-knob" title="ドラッグで回す（Shift を押しながらだと 15° ずつ）"></div>';
+      const bar = 22 / s;
+      const kd = 12 / s;
+      Object.assign(rk.style, { transformOrigin: 'center', transform: rot0 ? `rotate(${rot0}deg)` : '' });
+      Object.assign(rk.firstChild.style, { top: `${-bar}px`, height: `${bar}px`, width: `${1.5 / s}px` });
+      Object.assign(rk.lastChild.style, { top: `${-bar - kd}px`, width: `${kd}px`, height: `${kd}px`, borderWidth: `${1.5 / s}px`, boxSizing: 'border-box' });
+    }
+  }
   // グループの印：選んだボックスがグループに入っていたら、グループ全体（親と子すべて）を点線で囲む
   const gEl = sec.querySelector('.grpsel');
   const gr = S.layer === 'main' && !S.dragSel ? groupRectOfSel() : null;
@@ -3028,7 +3093,11 @@ function freeRectFields(box) {
   fs.append(
     row('位置', h2(numEl(round2(r.x), 'x', (v) => edit(box, 'x', +v)), numEl(round2(r.y), 'y', (v) => edit(box, 'y', +v)), u)),
     row('大きさ', h2(numEl(round2(r.w), '幅', (v) => +v > 0 && edit(box, 'w', +v)), '×', numEl(round2(r.h), '高さ', (v) => +v > 0 && edit(box, 'h', +v)), u)),
-    h('p', 'note', 'ボックスの縁（文字の外側の余白）をドラッグすると動かせます。'),
+    row('回転', h2(numEl(String(box.rotate || 0), '角度', (v) => {
+      const d = ((((Math.round(+v || 0) + 180) % 360) + 360) % 360) - 180;
+      return edit(box, 'rotate', d || undefined);
+    }), '°（時計回り）')),
+    h('p', 'note', 'ボックスの縁（文字の外側の余白）をドラッグすると動かせます。上の青い丸をドラッグすると回します（Shift を押しながらだと 15° ずつ）。'),
   );
   return fs;
 }

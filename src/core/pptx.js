@@ -33,9 +33,21 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
     const slide = pres.addSlide();
     for (const e of s.elements) {
       const box = { x: e.rect.x * k, y: e.rect.y * k, w: e.rect.w * k, h: e.rect.h * k };
+      // 回したテキストボックスの要素：PowerPoint は図形をそれぞれの真ん中で回すので、
+      // 要素の真ん中を、ボックスの真ん中のまわりに回した位置へ動かしてから、同じ角度を付ける
+      const rotOpt = {};
+      if (e.rot && e.rotC) {
+        const a = (e.rot * Math.PI) / 180;
+        const cx = e.rect.x + e.rect.w / 2 - e.rotC.x;
+        const cy = e.rect.y + e.rect.h / 2 - e.rotC.y;
+        box.x += (cx * Math.cos(a) - cy * Math.sin(a) - cx) * k;
+        box.y += (cx * Math.sin(a) + cy * Math.cos(a) - cy) * k;
+        rotOpt.rotate = ((e.rot % 360) + 360) % 360;
+      }
       if (e.type === 'rect') {
         slide.addShape(pres.ShapeType.rect, {
           ...box,
+          ...rotOpt,
           fill: e.fill ? { color: hex(e.fill) } : { type: 'none' },
           line: e.border ? { color: hex(e.border.color, '000000'), width: e.border.width ?? 1 } : { type: 'none' },
         });
@@ -101,6 +113,7 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
             ? { w: full.w, h: full.h, sizing: { type: 'crop', x: l * full.w, y: t * full.h, w: box.w, h: box.h } }
             : { w: box.w, h: box.h }),
           altText: e.path,
+          ...rotOpt,
         });
       } else if (e.type === 'text') {
         if (!String(e.text).trim() && !e.text_bg) continue; // 文字の無いボックスの、空の文字の要素は出さない
@@ -116,6 +129,7 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
         slide.addText(textRuns(e.text, f, e.para_space, glow, f.size, e.line_height), {
           ...(glow ? { glow } : {}),
           ...tbox,
+          ...rotOpt,
           ...(tb ? { fill: { color: hex(tb.color, 'FFFF00'), transparency: Math.round((1 - tb.opacity) * 100) } } : {}),
           // 英語用と日本語用を「|」でつないで渡し、書き出した後で分ける（finishPPTX）
           fontFace: `${pptxFontName(f.family || DEFAULT_FONT)}|${pptxFontName(f.family_ja || DEFAULT_FONT_JA)}`,
