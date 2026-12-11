@@ -5004,6 +5004,8 @@ function textCtl(opts, onCommit) {
     const arrow = iconBtn('rich-arrow', '▾', title, () => {
       const open = menu.hidden;
       menus.forEach((m) => (m.hidden = true));
+      // 同じパネルのほかのメニュー（画像・余白の上下左右）も閉じる
+      wrapM.closest('.support')?.querySelectorAll('.rich-menu').forEach((m) => (m.hidden = true));
       if (open) {
         saveSel();
         menu.innerHTML = '';
@@ -6312,6 +6314,8 @@ function buildSupport(box) {
   imgBtn.onmousedown = (e) => {
     e.preventDefault();
     if (!imgMenu.hidden) return (imgMenu.hidden = true);
+    // ほかのメニュー（余白の上下左右・▾ のメニュー）は閉じる
+    el.querySelectorAll('.rich-menu').forEach((m) => m !== imgMenu && (m.hidden = true));
     imgMenu.innerHTML = '';
     const item = (html, fn) => {
       const b = h('button', 'rich-btn rich-item');
@@ -6398,8 +6402,7 @@ function buildSupport(box) {
     btn.onmousedown = (e) => {
       e.preventDefault();
       if (!menu.hidden) return (menu.hidden = true);
-      padMenus.forEach((m) => (m.hidden = true));
-      imgMenu.hidden = true;
+      el.querySelectorAll('.rich-menu').forEach((m) => m !== menu && (m.hidden = true));
       menu.innerHTML = '';
       const b4 = parseBox(curVal(), u0);
       const v = [b4.t, b4.r, b4.b, b4.l].map((x) => Math.round(x * 1000) / 1000);
