@@ -229,7 +229,7 @@ function layoutImage(node, rect, style, path, ctx) {
   const nat = ctx.env.imageSize(key);
   if (!nat) {
     ctx.issues.push({ level: 'error', path, msg: `画像が読めない: ${src}` });
-    ctx.elements.push({ type: 'missing', path, rect, src, key, align, valign });
+    ctx.elements.push({ type: 'missing', path, rect, src, key });
     return;
   }
   let [l, t, r, b] = node.crop || [0, 0, 1, 1];
@@ -266,7 +266,7 @@ function layoutImage(node, rect, style, path, ctx) {
   if (dpi < ctx.minDpi) {
     ctx.issues.push({ level: 'warn', path, msg: `画像の解像度が低い: ${Math.round(dpi)} dpi（基準 ${ctx.minDpi}）${src}` });
   }
-  ctx.elements.push({ type: 'image', path, src, key, align, valign, rect: disp, cell: rect, crop: [l, t, r, b], natural: nat, dpi: Math.round(dpi) });
+  ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, crop: [l, t, r, b], natural: nat, dpi: Math.round(dpi) });
   // スケールバー：元画像の画素の位置を、表示している画像の位置に直して描く
   const sb = node.scalebar;
   if (sb && typeof sb === 'object') {

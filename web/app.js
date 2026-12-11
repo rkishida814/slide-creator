@@ -208,29 +208,19 @@ function prepareGraphs(resolved) {
         items.push({ src: e.src, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign });
       }
     }
-    // 縦横比は YAML の図の大きさ（fig-width・fig-height。書いていなければ graph-app の既定）のまま変えない。
-    // 倍率（graph-app の 1px をスライドの何 pt にするか）はスライドごとに 1 つ：各グラフをその大きさのままボックスに収める倍率の、いちばん小さいもの。
-    // 描く大きさは、その倍率でボックスに収まる最大の大きさ（縦横比は YAML のまま）。文字・線の太さは、どのグラフも同じ大きさになる
-    const FIG_DEFAULT = { scatter: [380, 536], bar: [410, 578], box: [410, 578], stacked: [400, 564] };
+    // 倍率（graph-app の 1px をスライドの何 pt にするか）はスライドごとに 1 つ。
+    // 各グラフを YAML に書いた図の大きさ（fig-width・fig-height）のままボックスに収める倍率を求め、そのいちばん小さいものを使う。
+    // こうすると、文字の大きさ・線の太さは graph-app で決めた見た目のまま、どのグラフも同じ大きさで並ぶ
     const scales = new Map();
     for (const it of items) {
       const v = it.doc?.style?.vals || {};
-      const d = FIG_DEFAULT[it.doc?.chart] || [400, 560];
-      it.fw = Number(v['fig-width']) || d[0];
-      it.fh = Number(v['fig-height']) || d[1];
-      const k = Math.min(pt(it.c.w) / it.fw, pt(it.c.h) / it.fh);
+      const fw = Number(v['fig-width']) || 578, fh = Number(v['fig-height']) || 410;
+      const k = Math.min(pt(it.c.w) / fw, pt(it.c.h) / fh);
       scales.set(it.slide, Math.min(scales.get(it.slide) ?? Infinity, k));
     }
-    const FRAC = { left: 0, center: 0.5, right: 1, top: 0, middle: 0.5, bottom: 1 };
     for (const it of items) {
       const sc = fixedScale || scales.get(it.slide);
-      const a = it.fw / it.fh;
-      const cw = pt(it.c.w) / sc, ch = pt(it.c.h) / sc;
-      const w = Math.min(cw, ch * a), h = w / a;
-      // 画像を置く位置（ボックスの中で揃える位置）。軸をそろえる組は、この位置の端で決める
-      const x = pt(it.c.x) / sc + (cw - w) * (FRAC[it.align] ?? 0.5);
-      const y = pt(it.c.y) / sc + (ch - h) * (FRAC[it.valign] ?? 0.5);
-      Object.assign(it, { x, y, w, h });
+      Object.assign(it, { x: pt(it.c.x) / sc, y: pt(it.c.y) / sc, w: pt(it.c.w) / sc, h: pt(it.c.h) / sc });
     }
     // 前と同じ中身・大きさで描けなかったときは、繰り返し頼まない（graph-app に届かないときなど）
     const sig = items.map((i) => `${i.key}\u0000${i.text}\u0000${Math.round(i.w)}x${Math.round(i.h)}`).join('\n');
