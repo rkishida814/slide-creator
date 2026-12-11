@@ -137,7 +137,8 @@ export async function renderGraphs(all) {
     const out = new Map();
     for (const it of items) {
       const e = edge(it);
-      const peers = items.filter((o) => o.slide === it.slide && Math.abs(edge(o) - e) < EPS);
+      // 余白をそろえるのは、同じ組（it.group）の中で端が同じグラフどうしだけ
+      const peers = items.filter((o) => (o.group ?? o.slide) === (it.group ?? it.slide) && Math.abs(edge(o) - e) < EPS);
       out.set(it, Math.max(...peers.map((o) => o.natural?.[side] ?? 0)));
     }
     return out;

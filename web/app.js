@@ -205,23 +205,32 @@ function prepareGraphs(resolved) {
           errs.push(`${e.src}（YAML として読めません）`);
           continue;
         }
-        items.push({ src: e.src, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign });
+        const gnode = sl.boxes.find((b) => b.path === e.path)?.node || {};
+        items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName: gnode.graph_group != null ? String(gnode.graph_group) : null });
       }
     }
-    // 倍率（graph-app の 1px をスライドの何 pt にするか）はスライドごとに 1 つ。
-    // 各グラフを YAML に書いた図の大きさ（fig-width・fig-height）のままボックスに収める倍率を求め、そのいちばん小さいものを使う。
-    // こうすると、文字の大きさ・線の太さは graph-app で決めた見た目のまま、どのグラフも同じ大きさで並ぶ
+    // そろえる組（ボックスの graph_group）。組の中だけで、倍率（文字・線の大きさ）と軸の位置をそろえる。
+    //   書いていない … 自動：同じスライドで、ボックスの端（左・右・上・下）が同じグラフどうしを 1 つの組にする（つながったものも同じ組）
+    //   none       … そろえない（このグラフだけの倍率で描く）
+    //   ほかの名前 … 同じ名前のグラフどうしで 1 つの組
+    const groupOf = graphGroups(items, pt);
+    for (const it of items) it.group = groupOf.get(it);
+    // 倍率（graph-app の 1px をスライドの何 pt にするか）は組ごとに 1 つ：各グラフを YAML の図の大きさ（fig-width・fig-height）のまま
+    // ボックスに収める倍率の、組の中でいちばん小さいもの。描く大きさは、その倍率でボックスいっぱいの大きさ
+    const FIG_DEFAULT = { scatter: [380, 536], bar: [410, 578], box: [410, 578], stacked: [400, 564] };
     const scales = new Map();
     for (const it of items) {
       const v = it.doc?.style?.vals || {};
-      const fw = Number(v['fig-width']) || 578, fh = Number(v['fig-height']) || 410;
+      const d = FIG_DEFAULT[it.doc?.chart] || [400, 560];
+      const fw = Number(v['fig-width']) || d[0], fh = Number(v['fig-height']) || d[1];
       const k = Math.min(pt(it.c.w) / fw, pt(it.c.h) / fh);
-      scales.set(it.slide, Math.min(scales.get(it.slide) ?? Infinity, k));
+      scales.set(it.group, Math.min(scales.get(it.group) ?? Infinity, k));
     }
     for (const it of items) {
-      const sc = fixedScale || scales.get(it.slide);
+      const sc = fixedScale || scales.get(it.group);
       Object.assign(it, { x: pt(it.c.x) / sc, y: pt(it.c.y) / sc, w: pt(it.c.w) / sc, h: pt(it.c.h) / sc });
     }
+    S.graphGroupOf = new Map(items.map((it) => [it.path, it.group]));
     // 前と同じ中身・大きさで描けなかったときは、繰り返し頼まない（graph-app に届かないときなど）
     const sig = items.map((i) => `${i.key}\u0000${i.text}\u0000${Math.round(i.w)}x${Math.round(i.h)}`).join('\n');
     if (sig === S.graphFailSig) return false;
@@ -255,6 +264,31 @@ function prepareGraphs(resolved) {
   // 描いている途中に頼まれたら、終わってからもう一度だけ描く
   graphJob = (graphJob || Promise.resolve()).catch(() => {}).then(run);
   return graphJob;
+}
+
+// グラフの組を決める（items：prepareGraphs のもの）。返すのは item → 組の名前（スライドの id を頭に付けたもの）
+function graphGroups(items, pt) {
+  const out = new Map();
+  const auto = [];
+  for (const it of items) {
+    if (it.groupName === 'none') out.set(it, `${it.slide}\u0000none\u0000${it.path}`);
+    else if (it.groupName) out.set(it, `${it.slide}\u0000g\u0000${it.groupName}`);
+    else auto.push(it);
+  }
+  // 自動：端が同じものをつなぐ（Union-Find）
+  const par = auto.map((_, i) => i);
+  const find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
+  const edges = (it) => [it.c.x, it.c.x + it.c.w, it.c.y, it.c.y + it.c.h];
+  const EPS = 0.02; // キャンバスの単位（cm など）
+  for (let i = 0; i < auto.length; i++) {
+    for (let j = i + 1; j < auto.length; j++) {
+      if (auto[i].slide !== auto[j].slide) continue;
+      const a = edges(auto[i]), b = edges(auto[j]);
+      if (a.some((v, k) => Math.abs(v - b[k]) < EPS)) par[find(i)] = find(j);
+    }
+  }
+  auto.forEach((it, i) => out.set(it, `${it.slide}\u0000auto\u0000${find(i)}`));
+  return out;
 }
 
 // YAML → 展開 → 配置計算 → 表示
@@ -4550,6 +4584,24 @@ function withImage(v, fn) {
   return fn(v);
 }
 
+// グラフ（graph-app の YAML）の「そろえる組」。同じ組のグラフどうしで、文字・線の大きさ（倍率）と軸の位置をそろえる
+function graphGroupRow(box, node) {
+  const cur = node.graph_group != null ? String(node.graph_group) : '';
+  const names = [...new Set((curSlide()?.boxes || []).map((b) => b.node?.graph_group).filter((g) => g != null && String(g) !== 'none').map(String))].sort();
+  const fresh = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').find((c) => !names.includes(c)) || `G${names.length + 1}`;
+  const opts = [['', '自動（ボックスの端の位置で判断）'], ['none', 'なし（このグラフだけで決める）'], ...names.map((g) => [g, `組 ${g}`]), ['__new', `新しい組（組 ${fresh}）`]];
+  const sel = selectEl(opts, cur, (v) => edit(box, 'graph_group', v === '' ? undefined : v === '__new' ? fresh : v));
+  // いま同じ組になっているほかのグラフ
+  const g = S.graphGroupOf?.get(box.path);
+  const label = (b) => {
+    const t = typeof b.node?.text === 'string' ? b.node.text.replace(/<[^>]*>/g, '').trim().slice(0, 12) : '';
+    return t || String(b.node?.image || b.path).split('/').pop();
+  };
+  const peers = g ? (curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map(label) : [];
+  const note = cur === 'none' ? 'ほかのグラフとはそろえません' : peers.length ? `同じ組：${peers.join('、')}（文字・線の大きさと、端が同じものの軸の位置をそろえる）` : '同じ組のほかのグラフはありません';
+  return row('そろえる組', sel, note);
+}
+
 function imageFields(box, node, inh) {
   const fs = fieldset(null);
   const opts = imageOpts(node.image);
@@ -4575,6 +4627,7 @@ function imageFields(box, node, inh) {
     row('縦の位置', selectEl(V_OPTS, node.valign ?? inh.valign ?? alignDefault(box.kind, node, 'valign'), (v) => edit(box, 'valign', v))),
     row('トリミング', cropRow, '残す範囲の左端・上端・右端・下端を、元画像の幅・高さに対する割合（0〜1）で書く'),
   );
+  if (isGraphSrc(node.image)) fs.append(graphGroupRow(box, node));
   const acts = h('div', 'actions');
   acts.append(btn('画像を見ながらトリミング…', () => cropDialog(box, node, el)));
   // 画像の上下に隙間があるときだけ、詰めるボタンを出す
