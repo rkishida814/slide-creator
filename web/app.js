@@ -703,7 +703,7 @@ function setupFrame() {
     // 右下のつまみ：拡大・縮小
     if (e.target.classList?.contains('rsz')) {
       e.preventDefault();
-      const r0 = selectionRect();
+      const r0 = selectionViewRect();
       const kind = resizeKind();
       if (!r0 || !kind) return;
       const d0 = { resize: { kind, r0, plans: null }, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
@@ -718,7 +718,7 @@ function setupFrame() {
           const dirs = ['cols', 'rows'].filter((k) => !(d0.resize.plans[k]?.fmax > 1));
           flattenForSel(S.sel, dirs).then((ns) => {
             if (ns) {
-              d0.resize.r0 = selectionRect() || d0.resize.r0;
+              d0.resize.r0 = selectionViewRect() || d0.resize.r0;
               mk();
             }
             d0.resize.pending = false;
@@ -1656,10 +1656,11 @@ function groupRectOfSel() {
   });
   if (!all.length) return null;
   const pad = pxToUnit(4);
-  const x0 = Math.min(...all.map((b) => b.rect.x)) - pad;
-  const y0 = Math.min(...all.map((b) => b.rect.y)) - pad;
-  const x1 = Math.max(...all.map((b) => b.rect.x + b.rect.w)) + pad;
-  const y1 = Math.max(...all.map((b) => b.rect.y + b.rect.h)) + pad;
+  const vr = all.map(visRect);
+  const x0 = Math.min(...vr.map((r) => r.x)) - pad;
+  const y0 = Math.min(...vr.map((r) => r.y)) - pad;
+  const x1 = Math.max(...vr.map((r) => r.x + r.w)) + pad;
+  const y1 = Math.max(...vr.map((r) => r.y + r.h)) + pad;
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 // 最初のボックスの左端（axis 'x'）か上端（'y'）に、ほかのボックスの同じ端を合わせる。1 回の操作として記録する
@@ -1822,6 +1823,23 @@ function selectionRect() {
   const bs = (S.sel || []).map(findBox).filter(Boolean);
   return bs.length ? unionRect(bs.map((b) => b.rect)) : null;
 }
+// 回したボックスの見た目の範囲（回した四角を囲む、傾いていない四角）
+function visRect(b) {
+  const r = b.rect;
+  if (!b.rotate) return r;
+  const a = (b.rotate * Math.PI) / 180;
+  const c = Math.abs(Math.cos(a));
+  const sn = Math.abs(Math.sin(a));
+  const w = r.w * c + r.h * sn;
+  const h = r.w * sn + r.h * c;
+  return { x: r.x + r.w / 2 - w / 2, y: r.y + r.h / 2 - h / 2, w, h };
+}
+// 選んだ印の範囲。1 つなら回す前の四角（印ごと回す）、複数なら回した見た目の範囲を囲む
+function selectionViewRect() {
+  const bs = (S.sel || []).map(findBox).filter(Boolean);
+  if (bs.length === 1) return bs[0].rect;
+  return bs.length ? unionRect(bs.map(visRect)) : null;
+}
 
 // 拡大・位置合わせ。拡大は、いま見えている左上の点を動かさずに右下へ広げる。拡大したらスクロールで全体を見られる
 function applyView() {
@@ -1870,7 +1888,7 @@ function applyView() {
   win.scrollTo(sx, sy);
   S.scroll = { x: win.scrollX, y: win.scrollY };
   S.view = { s, offX, offY, r: { x: 0, y: 0 } };
-  const selRect = S.dragSel?.rect || selectionRect();
+  const selRect = S.dragSel?.rect || selectionViewRect();
 
   const selEl = sec.querySelector('.sel');
   placeIn(selEl, selRect, (S.sel || []).length === 1 && S.selected && !S.dragSel ? findBox(S.selected)?.rotate || 0 : 0);
@@ -8726,7 +8744,7 @@ $('#line-kind').onchange = () => {
 $('#btn-split-line').onclick = () => setTool('line');
 // 虫眼鏡：選んだボックスを左上に寄せ、いまの縦横比のまま、縦か横がプレビューいっぱいになるまで拡大する（つまみもそこまで動く）
 $('#btn-zoom-fit').onclick = () => {
-  const r = S.dragSel?.rect || selectionRect();
+  const r = S.dragSel?.rect || selectionViewRect();
   const slide = curSlide();
   if (!r || !slide || !S.ppu) return;
   const frame = $('#frame');
