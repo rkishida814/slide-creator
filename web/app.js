@@ -523,7 +523,6 @@ function renderPreview() {
     outlineBoxes: S.layer === 'bg' ? curSlide().boxes : S.layer === 'block' ? blockRoots() : undefined,
     srcURL: (src) => S.imageURLs.get(src) || '',
   }).replace('</style>', `${FRAME_CSS}${keepViewCSS(frame)}</style>`).replace('</body>', `${keepScrollJS()}</body>`);
-  frame.onload = setupFrame;
   // プレビューに直接書いていたら、カーソルの位置を覚えておき、描き直したあとに戻す
   if (S.inline) {
     const ed = S.inline.ed;
@@ -539,7 +538,27 @@ function renderPreview() {
     window.focus();
   }
   showShield(frame);
-  frame.srcdoc = html;
+  // 新しいプレビューは、見えない 2 枚目の枠で作り、画像まで読み込み終わってから今の枠と差し替える。
+  // （同じ枠で作り直すと、読み込み途中の一瞬、画像や選んだ枠の線が消えた状態が映り、操作のたびにちらつく）
+  S.nextFrame?.remove();
+  const next = document.createElement('iframe');
+  next.title = frame.title;
+  next.className = 'frame-next';
+  S.nextFrame = next;
+  next.onload = async () => {
+    const d = next.contentDocument;
+    const imgs = d ? [...d.images] : [];
+    await Promise.race([Promise.all(imgs.map((i) => i.decode().catch(() => {}))), new Promise((r) => setTimeout(r, 1500))]);
+    if (S.nextFrame !== next) return; // その間に、もっと新しい描き直しが始まった
+    S.nextFrame = null;
+    const old = $('#frame');
+    if (old && old !== next) old.remove();
+    next.className = '';
+    next.id = 'frame';
+    setupFrame();
+  };
+  next.srcdoc = html;
+  frame.after(next);
 }
 
 // 描き直したプレビューを、最初に映る瞬間から、描き直す前と同じ拡大・位置・スクロールで出す。

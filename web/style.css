@@ -80,6 +80,8 @@ button.tool.on { background: var(--text); color: #fff; border-color: var(--text)
 .zoom { display: flex; gap: 4px; }
 .frame-wrap { position: relative; flex: 1; min-height: 0; }
 #frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #dfe3e8; }
+/* 描き直したプレビューを、画像まで読み込み終わるまで隠して作る枠（できたら #frame と差し替える） */
+.frame-next { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #dfe3e8; visibility: hidden; pointer-events: none; }
 .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); background: #dfe3e8; }
 .empty[hidden] { display: none; }
 
