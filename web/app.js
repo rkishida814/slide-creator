@@ -730,7 +730,10 @@ function setupFrame() {
       // 曲線：クリックするたびに点を足す。ダブルクリックで確定
       if (S.tool === 'arrow' && S.lineKind === 'curve') return curveClick(canvasPoint(e), e.shiftKey, e.detail >= 2);
       drag = { draw: S.tool, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
-      if (S.tool === 'line') drag.box = lineTarget(e);
+      if (S.tool === 'line') {
+        drag.box = lineTarget(e);
+        drag.p0 = snapToEdges(drag.p0);
+      }
       return;
     }
     // 選んだ線の上の丸いつまみ：ドラッグで回す
@@ -833,7 +836,7 @@ function setupFrame() {
       // 線で分割：マウスの下のボックスに、分ける位置の赤いガイド（横と縦）を出す
       if (S.tool === 'line') {
         const b = lineTarget(e);
-        const p = canvasPoint(e);
+        const p = snapToEdges(canvasPoint(e));
         showGhost(b ? { guides: [{ ...lineGuide(b, p, 'rows'), dash: true }, { ...lineGuide(b, p, 'cols'), dash: true }] } : null);
         return hover(null);
       }
@@ -2062,8 +2065,18 @@ function showGhost(g) {
 // ---- 線で分割：ボックスの上で横か縦にドラッグすると、ドラッグを始めた位置で 2 つに分ける
 function lineTarget(e) {
   if (S.layer !== 'main') return null;
-  const b = leafAt(e);
-  return b && b.src && !b.free ? b : null;
+  const ok = (b) => (b && b.src && !b.free ? b : null);
+  const b = ok(leafAt(e));
+  if (b) return b;
+  // 境界線の上（ボックスとボックスの間）：すぐ隣（上下左右に数 px）のボックスを使う。既にある線を延ばして分けられるように
+  const p = canvasPoint(e);
+  const d = pxToUnit(6);
+  for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) {
+    const q = { x: p.x + dx, y: p.y + dy };
+    const c = (curSlide()?.boxes || []).find((x) => isLeaf(x) && x.src && !x.free && x.rect.x < q.x && q.x < x.rect.x + x.rect.w && x.rect.y < q.y && q.y < x.rect.y + x.rect.h);
+    if (c) return c;
+  }
+  return null;
 }
 // ドラッグの向き（横に引いたら上下に分ける線）。動きが小さいうちは null
 function lineDir(p0, p) {
@@ -2071,6 +2084,23 @@ function lineDir(p0, p) {
   const dy = Math.abs(p.y - p0.y);
   if (Math.max(dx, dy) < pxToUnit(6)) return null;
   return dx >= dy ? 'rows' : 'cols';
+}
+// 既にある境界線（ボックスの端）の近く（6px 以内）なら、その線の位置ちょうどに寄せる。
+// 境界線の上から引いたつもりが、少しずれて隣のボックスの中から引いたことになり、端の近くに細い枠ができるのを防ぐ
+function snapToEdges(p) {
+  const tol = pxToUnit(6);
+  const near = (v, list) => {
+    let best = null;
+    for (const w of list) if (Math.abs(w - v) <= tol && (best == null || Math.abs(w - v) < Math.abs(best - v))) best = w;
+    return best ?? v;
+  };
+  const bs = (curSlide()?.boxes || []).filter((b) => isLeaf(b) && !b.free);
+  const W = S.layout.width;
+  const H = S.layout.height;
+  return {
+    x: near(p.x, [0, W, ...bs.flatMap((b) => [b.rect.x, b.rect.x + b.rect.w])]),
+    y: near(p.y, [0, H, ...bs.flatMap((b) => [b.rect.y, b.rect.y + b.rect.h])]),
+  };
 }
 function lineGuide(b, p, dir) {
   const r = b.rect;
@@ -2447,8 +2477,18 @@ function lineBoxes(b0, p0, p, dir) {
 // 線が通るボックスを、同じ位置でそれぞれ 2 つに分ける
 async function splitAtLines(boxes, p0, dir) {
   setSel([]);
-  for (const b of boxes) await splitAtLine(b, p0, dir);
-  if (boxes.length > 1) status(`${boxes.length} 個のボックスを、同じ位置で分けました`);
+  // 1 つ分けると枠の組み方が変わり、ほかのボックスの番号や大きさがずれる。
+  // そこで、分ける前に、線の上の各ボックスの真ん中の位置を覚えておき、分けるたびに、その位置のボックスを探し直す
+  const spots = boxes.map((b) => (dir === 'rows' ? { x: b.rect.x + b.rect.w / 2, y: p0.y } : { x: p0.x, y: b.rect.y + b.rect.h / 2 }));
+  let n = 0;
+  for (const q of spots) {
+    const b = (curSlide()?.boxes || []).find((x) => x.src && !x.free && ['text', 'image', 'empty'].includes(x.kind)
+      && x.rect.x < q.x && q.x < x.rect.x + x.rect.w && x.rect.y < q.y && q.y < x.rect.y + x.rect.h);
+    if (!b) continue;
+    await splitAtLine(b, p0, dir);
+    n++;
+  }
+  if (n > 1) status(`${n} 個のボックスを、同じ位置で分けました`);
 }
 function splitAtLine(b, p0, dir) {
   const r = b.rect;
