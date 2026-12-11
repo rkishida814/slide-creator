@@ -6181,6 +6181,27 @@ function textCtl(opts, onCommit) {
         return `<div class="pa${cls}"${sp != null ? ` data-space="${sp}" style="margin-top:${sp}pt"` : ''}>${p.html || '<br>'}</div>`;
       };
       D.execCommand('insertHTML', false, paras.map(div).join(''));
+      // 段落を全部選んで置き換えたときなどに、段落の中に段落が入れ子になることがある。入れ子の段落を外に出して平らにする
+      // （入れ子のままだと、書き込むときに段落の区切り（改行）が消える）
+      for (let outer = ed.querySelector(':scope > div > div'); outer; outer = ed.querySelector(':scope > div > div')) {
+        const host = outer.parentNode;
+        const frag = D.createDocumentFragment();
+        let loose = null;
+        for (const c of [...host.childNodes]) {
+          if (c.nodeType === 1 && (c.nodeName === 'DIV' || c.nodeName === 'P')) {
+            loose = null;
+            frag.append(c);
+          } else {
+            // 段落の外に残った文字は、元の段落の書式を写した段落に入れる
+            if (!loose) {
+              loose = host.cloneNode(false);
+              frag.append(loose);
+            }
+            loose.append(c);
+          }
+        }
+        host.replaceWith(frag);
+      }
     }
     fixJaSpans(ed);
   };
