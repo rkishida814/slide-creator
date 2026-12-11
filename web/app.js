@@ -1300,6 +1300,9 @@ function freeFitSize(box, doc, grow = true) {
   m.removeAttribute('contenteditable');
   Object.assign(m.style, { position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none', maxWidth: 'none', minHeight: '0', height: 'auto', width: 'max-content' });
   el.append(m);
+  // 回したテキストボックスは、回す前の幅で測る（getBoundingClientRect は回転を含むので、測るあいだだけ回転を外す）
+  const tf0 = el.style.transform;
+  el.style.transform = 'none';
   let maxInner = Math.max(0.01, S.layout.width - box.rect.x - pad.l - pad.r);
   if (!grow) maxInner = Math.min(maxInner, Math.max(0.01, box.rect.w - pad.l - pad.r));
   const innerW = Math.min(m.getBoundingClientRect().width / px + 1 / px, maxInner); // 1 px の余裕（丸めで折り返さないように）
@@ -1307,6 +1310,7 @@ function freeFitSize(box, doc, grow = true) {
   m.style.width = `${innerW * S.ppu}px`;
   const innerH = m.getBoundingClientRect().height / px;
   m.remove();
+  el.style.transform = tf0;
   const w = Math.ceil((innerW + pad.l + pad.r) * 100) / 100;
   const h = Math.ceil((innerH + pad.t + pad.b) * 100) / 100;
   if (Math.abs(w - box.rect.w) < 0.01 && Math.abs(h - box.rect.h) < 0.01) return null;
@@ -3084,6 +3088,20 @@ function arrowFields(box) {
   }
   fs.append(h('p', 'note', 'プレビューで線をドラッグすると動かせます。選んだ線の白い丸（端や曲線の点）をドラッグすると、その点だけを動かします。上の青い丸をドラッグすると回します。Shift を押しながらだと、横か縦にまっすぐ動かします（回すときは 15° ずつ）。'));
   return fs;
+}
+// 書式のパネルの、回す角度の欄（小さな回転のアイコンと数字）
+function rotField(box) {
+  const g = h('span', 'rich-group rich-rot');
+  const ic = h('span', 'pad-title');
+  ic.title = '回転（時計回りの角度）';
+  ic.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>';
+  const inp = numEl(String(box.rotate || 0), '角度', (v) => {
+    const d = ((((Math.round(+v || 0) + 180) % 360) + 360) % 360) - 180;
+    return edit(box, 'rotate', d || undefined);
+  }, '1');
+  inp.className = 'rich-pad';
+  g.append(ic, inp, h('span', 'pad-unit', '°'));
+  return g;
 }
 // 自由な位置のテキストボックスの位置と大きさ
 function freeRectFields(box) {
@@ -6779,6 +6797,12 @@ function syncSupport() {
   }
   if (!one || !one.src || !isLeaf(one)) return closeSupport();
   if (!S.support || S.support.path !== one.path || S.support.stale) buildSupport(one);
+  // 回す角度の欄：つまみで回したあとなども、今の角度に合わせる（書いている途中の欄はそのまま）
+  const ri = S.support?.el.querySelector('.rich-rot input');
+  if (ri && document.activeElement !== ri) {
+    ri.value = String(one.rotate || 0);
+    ri.dataset.v0 = ri.value;
+  }
   positionSupport();
 }
 // 同じボックスのパネルを作り直すときは、前の位置（ドラッグで動かしたかどうかも）を引き継ぐ
@@ -7367,6 +7391,7 @@ function buildSupport(box) {
   line1.append(...kids.slice(0, k2));
   line2.append(...kids.slice(k2), alignH, alignV, h('span', 'rich-sep'), hlDrop, glowDrop, imgWrap);
   line3.append(grpPad);
+  if (isFreeText(cur())) line3.append(rotField(cur()));
   ctl.bar.append(line1, line2, line3);
   document.addEventListener('mousedown', function outside(e) {
     if (!el.isConnected) return document.removeEventListener('mousedown', outside);
