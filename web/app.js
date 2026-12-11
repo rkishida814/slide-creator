@@ -4903,8 +4903,11 @@ async function importImageFile(file) {
 // 文字の高さに縮めて下の余白を別の空きのボックスにしてあったテキストのボックスなら、下の空きのボックスを戻して、
 // 元の大きさに画像を置く（縮めたままだと、画像が文字 1 行の高さに収まって小さくなる）。⌘Z 1 回で両方戻る
 async function setBoxImage(box, pairs) {
+  // 戻すのは、文字だけのボックス（画像なし）を「テキストの下に生じた余白を別のボックスにする」で上下 2 つに分けたものだけ。
+  // ボックスを縮めて下に空きを作ったもの（長さの決まったボックスと、下の空き）は、そのままにする（勝手に 1 つにしない）
+  const wasTextOnly = box.kind === 'text' && (box.node || {}).image == null && (box.node || {}).split_below !== false;
   await editMany(box, pairs);
-  if (!pairs.some(([k, v]) => k === 'image' && v != null)) return;
+  if (!wasTextOnly || !pairs.some(([k, v]) => k === 'image' && v != null)) return;
   const b = findBox(box.path);
   const parent = b?.parent ? findBox(b.parent) : null;
   if (!b || !parent || !parent.src || parent.kind !== 'split' || parent.node.split !== 'rows') return;
@@ -4912,6 +4915,7 @@ async function setBoxImage(box, pairs) {
   const i = sibs.findIndex((x) => x.path === b.path);
   const ratio0 = Array.isArray(parent.node.ratio) && parent.node.ratio.length === sibs.length ? parent.node.ratio : null;
   if (!ratio0 || typeof ratio0[i] !== 'string' || !sibs[i + 1] || sibs[i + 1].kind !== 'empty') return;
+  if (sibs.length !== 2 || i !== 0) return;
   const before = S.sel || [];
   S.mergeHist = true;
   const p = removeFromParent(parent, [i + 1]);
