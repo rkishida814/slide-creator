@@ -221,11 +221,9 @@ function prepareGraphs(resolved) {
     // 倍率（graph-app の 1px をスライドの何 pt にするか）：グラフの幅が、YAML の図の幅（fig-width）の px になるようにする。
     // こうすると、graph-app の数値（文字の大きさ・線の太さ・マーカーの大きさ）は、graph-app で 1 枚の画像にしたときと同じ意味になる。
     // 高さはボックスの形に合わせる。組の中では文字・線の大きさをそろえるため、倍率を 1 つにする（組の中の倍率の真ん中の値）
-    const FIG_DEFAULT = { scatter: 380, bar: 410, box: 410, stacked: 400 };
     const ks = new Map();
     for (const it of items) {
-      const v = it.doc?.style?.vals || {};
-      const fw = Number(v['fig-width']) || FIG_DEFAULT[it.doc?.chart] || 400;
+      const fw = graphFigWidth(it.doc);
       if (!ks.has(it.group)) ks.set(it.group, []);
       ks.get(it.group).push(pt(it.c.w) / fw);
     }
@@ -4594,6 +4592,12 @@ function withImage(v, fn) {
   return fn(v);
 }
 
+// YAML の図の幅（graph-app の px）。書いていなければ graph-app の既定
+function graphFigWidth(doc) {
+  const FIG_DEFAULT = { scatter: 380, bar: 410, box: 410, stacked: 400 };
+  return Number(doc?.style?.vals?.['fig-width']) || FIG_DEFAULT[doc?.chart] || 400;
+}
+
 // グラフを graph-app の画面で直す。完了したら YAML のファイルを書き換え、このボックスは自動でそろえないようにする
 async function openGraphEdit(box) {
   const src = String(box.node?.image || '');
@@ -4604,11 +4608,14 @@ async function openGraphEdit(box) {
   } catch (e) {
     return status(`${src} を読めません：${e.message}`, true);
   }
-  // 編集画面の図の大きさは、いまスライドに描いている大きさ（graph-app の px）にする
+  // 編集画面の図の幅は YAML の図の幅（fig-width）のまま。graph-app は図の幅によらず同じ大きさで画面に出すので、
+  // 幅を変えると文字の大きさ・線の太さの数値の見え方が変わってしまう。高さだけボックスの形に合わせる
   const want = S.graphs.get(graphKey(src, box.path))?.want;
+  const fw = graphFigWidth(doc);
+  const fh = want?.w > 0 ? Math.round((fw * want.h) / want.w) : undefined;
   let r;
   try {
-    r = await editGraph(doc, { width: want?.w, height: want?.h, title: src });
+    r = await editGraph(doc, { width: fw, height: fh, title: src });
   } catch (e) {
     return status(`グラフを編集できません：${e.message}`, true);
   }
