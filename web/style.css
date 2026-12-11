@@ -372,6 +372,8 @@ aside.collapsed > .aside-toggle { align-self: center; margin: 8px 0 0; }
 .support .support-num { width: 4.5em; height: 28px; box-sizing: border-box; flex: none; }
 .pad-gap { margin-left: 10px; }
 .support-more .chk { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.support-more .chk-tail { font-size: 13px; }
+.support-more .support-side { font-size: 13px; padding: 0 2px; }
 .rich-break { flex-basis: 100%; height: 0; }
 .rich-bar .rich-drop.near { position: relative; }
 .rich-bar .rich-drop.near .rich-menu { right: auto; min-width: 0; }

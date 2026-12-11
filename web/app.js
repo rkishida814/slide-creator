@@ -1294,6 +1294,9 @@ function fitTextBelow(path, doc, dry = false) {
     return true;
   }
   if (node.split_below === false || (!dry && !String(node.text ?? '').trim())) return;
+  // 上・右・左に生じた余白を別のボックスにする（split_side）。書いている途中の見せ方（dry）は下のときだけ
+  const side = SPLIT_SIDES.includes(node.split_side) ? node.split_side : null;
+  if (side) return dry ? undefined : fitTextSide(box, side, doc);
   const v = box.style?.valign || 'top';
   if (v !== 'top') return; // 中央・下に揃えた文字は、下に余白を作らない
   const el = [...doc.querySelectorAll('.txt')].find((x) => x.dataset.path === path);
@@ -1302,46 +1305,79 @@ function fitTextBelow(path, doc, dry = false) {
   const textH = el.firstElementChild.getBoundingClientRect().height / (S.ppu * S.view.s);
   const pad = parseBox(node.padding ?? defaultPadding('text'), u);
   const need = Math.ceil((textH + pad.t + pad.b) * 100) / 100;
-  if (node.split_below === 'give' || node.split_below === 'row') return fitTextShrink(box, need, node.split_below, dry);
   return fitBoxHeight(box, need, toUnit('0.5cm', u), dry);
 }
 
-// 余白の扱いが「下のボックスに渡す」（give）・「段ごと詰める」（row）のテキストのボックスを、文字の高さ need に合わせる。
-// 入りきらないときは、どちらも下を押し下げて伸ばす。余るときは、空きのボックスを作らずに縮め、
-// give は空いた分をすぐ下のボックスが受け取る（下のボックスが上に伸びる）。row は段（左右の並び）ごと縮め、下の段を上に詰める
-// （段のいちばん下でないとき・段の中のほかのボックスが縮められないときは give と同じ）
-function fitTextShrink(box, need, mode, dry) {
-  if (need > box.rect.h + 0.01) return growDown(box, need - box.rect.h, dry) || undefined;
-  if (box.rect.h - need < 0.02) return;
-  const c = sizeCtrl(box, 'rows');
-  if (!c) return;
-  if (dry) return { h: need };
+// テキストの上・右・左に生じた余白を別のボックスにする。上は高さ、右・左は幅を文字に合わせ、余った側を空きのボックスにする。
+// すでにそうしてあれば（分割の中で、このボックスの長さが長さで決まっていて、余白の側の隣が空きのボックス）、長さだけ合わせ直す
+const SPLIT_SIDES = ['top', 'right', 'left'];
+function fitTextSide(box, side, doc) {
+  const u = S.layout.unit;
+  const rows = side === 'top';
+  const dir = rows ? 'rows' : 'cols';
+  const L = (b) => (rows ? b.rect.h : b.rect.w);
+  const need = rows ? textNeed(box, doc) : textNeedW(box, doc);
+  if (!need) return;
+  const path = box.path;
+  const parent = box.parent ? findBox(box.parent) : null;
+  const sibs = parent ? curSlide().boxes.filter((b) => b.parent === parent.path) : [];
+  const i = sibs.findIndex((b) => b.path === path);
+  const j = side === 'right' ? i + 1 : i - 1;
+  const ratio0 = parent && Array.isArray(parent.node?.ratio) && parent.node.ratio.length === sibs.length ? parent.node.ratio : null;
+  const ours = parent && parent.kind === 'split' && parent.node.split === dir && parent.src && ratio0
+    && typeof ratio0[i] === 'string' && sibs[j] && sibs[j].kind === 'empty';
+  if (ours) {
+    // 隣の空きのボックスが無くならない範囲で、長さを合わせる
+    const cap = Math.floor((L(box) + L(sibs[j])) * 0.95 * 100) / 100;
+    const len = Math.min(need, cap);
+    if (Math.abs(toUnit(ratio0[i], u) - len) < 0.01) return;
+    const ratio = [...ratio0];
+    ratio[i] = `${len}${u}`;
+    S.mergeHist = true;
+    return edit(parent, 'ratio', ratio);
+  }
+  // 余りが 0.5 cm に満たないときは分けない
+  if (L(box) - need < toUnit('0.5cm', u)) return;
   S.mergeHist = true;
-  if (mode === 'row') {
-    const r = fitRowBelow(box, c, need);
-    if (r) return r;
+  const { file, path: ypath, mode } = box.src;
+  const ydoc = S.files[file].doc;
+  let pn = writtenNode(box);
+  if (typeof pn === 'string') pn = { text: pn };
+  const content = Object.fromEntries(Object.entries(pn).filter(([k]) => !FRAME_KEYS.includes(k)));
+  const len = `${need}${u}`;
+  const children = side === 'right' ? [content, {}] : [{}, content];
+  const ratio = side === 'right' ? [len, 1] : [1, len];
+  if (mode === 'direct') {
+    const keep = Object.fromEntries(Object.entries(pn).filter(([k]) => FRAME_KEYS.includes(k)));
+    replaceNode(ydoc, ypath, { ...keep, split: dir, ratio, children });
+  } else {
+    for (const k of CONTENT_KEYS) setProp(ydoc, ypath, k, null);
+    for (const k of Object.keys(content)) if (!CONTENT_KEYS.includes(k)) setProp(ydoc, ypath, k, null);
+    setProp(ydoc, ypath, 'split', dir);
+    setProp(ydoc, ypath, 'ratio', ratio);
+    setProp(ydoc, ypath, 'children', children);
   }
-  // すぐ下のボックスがあれば、そのボックスを空いた分だけ上に伸ばす（下のボックスの下の縁は動かない）
-  const d = box.rect.h - need;
-  const { p, kids, i } = c;
-  if (i + 1 < kids.length) {
-    const u = S.layout.unit;
-    const ratio = Array.isArray(p.node.ratio) && p.node.ratio.length === kids.length ? plain(p.node.ratio) : Array(kids.length).fill(1);
-    let k = null;
-    kids.forEach((b, j) => {
-      if (k == null && typeof ratio[j] === 'number' && ratio[j] > 0) k = L_rows(b) / ratio[j];
-    });
-    const change = (j, dd) => {
-      if (typeof ratio[j] === 'string' || !k) ratio[j] = `${round2(L_rows(kids[j]) + dd)}${u}`;
-      else ratio[j] = round4(ratio[j] + dd / k);
-    };
-    change(i, -d);
-    change(i + 1, d);
-    return edit(p, 'ratio', ratio);
-  }
-  const r = resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - d);
-  if (!r) S.mergeHist = false;
-  return r || undefined;
+  // 選択と書く欄は、文字の入ったボックスに移す
+  const np = `${path}.${side === 'right' ? 0 : 1}`;
+  if (S.inline?.path === path) S.inline.path = np;
+  setSel((S.sel || []).map((x) => (x === path ? np : x)));
+  return fileChanged(file);
+}
+// テキストのボックスに要る幅（文字を折り返さずに並べた幅と、左右の余白）。ボックスの幅を超えるときはボックスの幅
+function textNeedW(box, doc = $('#frame').contentDocument) {
+  if (!box || box.kind !== 'text' || !doc || !S.view || !S.ppu) return null;
+  const el = [...doc.querySelectorAll('.txt')].find((x) => x.dataset.path === box.path);
+  const src = el?.firstElementChild;
+  if (!src) return null;
+  const px = S.ppu * S.view.s;
+  const pad = parseBox((box.node || {}).padding ?? defaultPadding('text'), S.layout.unit);
+  const m = src.cloneNode(true);
+  m.removeAttribute('contenteditable');
+  Object.assign(m.style, { position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none', maxWidth: 'none', minHeight: '0', height: 'auto', width: 'max-content' });
+  el.append(m);
+  const w = m.getBoundingClientRect().width / px + 1 / px;
+  m.remove();
+  return Math.min(box.rect.w, Math.ceil((w + pad.l + pad.r) * 100) / 100);
 }
 
 // 自由な位置のテキストボックスを文字に合わせた大きさ { w, h }（余白を含む）。いまの大きさと同じなら null。
@@ -1475,17 +1511,13 @@ function fitRowBelow(box, c, need) {
       const n = imageNeed(b);
       return n == null ? { room: 0 } : { room: b.rect.h - n };
     }
-    if (b.kind === 'text' && b.src) {
-      const n = textNeed(b);
-      return n == null ? { room: 0 } : { room: b.rect.h - n };
-    }
     return { room: 0 };
   };
   let d = box.rect.h - need;
   const extra = [];
   for (const k of curSlide().boxes.filter((b) => b.parent === row.path)) {
     if (k.kind === 'empty') continue;
-    if (k.kind === 'image' || k.kind === 'text') {
+    if (k.kind === 'image') {
       d = Math.min(d, roomOf(k).room);
       continue;
     }
@@ -1722,42 +1754,20 @@ function fitBoxHeight(box, need, minRest, dry = false) {
   return fileChanged(file);
 }
 
-// テキストの下に生じた余白の扱い（split_below）。書いていなければ「別のボックスにする」
-const BELOW_OPTS = [['box', '別のボックスにする'], ['give', '下のボックスに渡す'], ['row', '段ごと詰める'], ['keep', 'そのままにする']];
-const belowMode = (node) => {
-  const v = (node || {}).split_below;
-  return v === false ? 'keep' : v === 'give' || v === 'row' ? v : 'box';
-};
-// テキストのボックス（複数でも）の余白の扱いを変える。別のボックスにしてあったものは、いったん 1 つに戻してから変える
-async function setBelowMany(paths, mode) {
-  if (mode === 'box') return setSplitBelowMany(paths, true);
-  if (mode === 'keep') return setSplitBelowMany(paths, false);
-  const next = [];
-  let merge = false; // 1 つに戻した書き換えがあれば、それと合わせて 1 回として記録する（⌘Z 1 回で戻る）
-  for (const p of paths) {
-    const b = findBox(p);
-    if (!b || !b.src) continue;
-    const par = b.parent;
-    if (belowMode(b.node) === 'box') {
-      if (merge) S.mergeHist = true;
-      await unfitTextBelow(b);
-      merge = true;
-    }
-    // 1 つに戻すと、ボックスは外側（分けていた分割）の位置に移る
-    const nb = findBox(p)?.kind === 'text' ? findBox(p) : par && findBox(par)?.kind === 'text' ? findBox(par) : null;
-    if (nb && nb.src) next.push(nb);
-  }
-  const files = new Set();
-  for (const b of next) {
-    setProp(S.files[b.src.file].doc, b.src.path, 'split_below', mode);
-    files.add(b.src.file);
-  }
-  S.pendingFit = next.map((b) => b.path);
-  for (const f of files) {
-    S.mergeHist = merge;
-    await fileChanged(f);
-    merge = true;
-  }
+// 余白を別のボックスにする側を変える。いまの側で分けてあれば、いったん 1 つに戻してから、新しい側で分け直す（⌘Z 1 回で戻る）
+async function setSplitSide(box, side) {
+  if (box.node?.split_below === false) return editOne(box, 'split_side', side);
+  const path = box.path;
+  const par = box.parent;
+  await unfitTextBelow(box);
+  const nb = findBox(path)?.kind === 'text' ? findBox(path) : par && findBox(par)?.kind === 'text' ? findBox(par) : null;
+  if (!nb || !nb.src) return;
+  const doc = S.files[nb.src.file].doc;
+  setProp(doc, nb.src.path, 'split_below', undefined);
+  setProp(doc, nb.src.path, 'split_side', side);
+  S.pendingFit = [nb.path];
+  S.mergeHist = true;
+  return fileChanged(nb.src.file);
 }
 
 // 複数のテキストのボックスに「テキストの下に生じた余白を別のボックスにする」を設定する
@@ -1789,10 +1799,14 @@ function unfitTextBelow(box) {
   const { file, path } = box.src;
   setProp(S.files[file].doc, path, 'split_below', false);
   const ratio0 = parent && Array.isArray(parent.node?.ratio) ? parent.node.ratio : null;
-  if (parent && parent.kind === 'split' && parent.node.split === 'rows' && ratio0 && typeof ratio0[i] === 'string' && sibs[i + 1] && sibs[i + 1].kind === 'empty') {
+  // 余白の側（split_side）の隣の空きのボックスを消す。下（書いていない）と右は後ろ、上と左は前
+  const side = (box.node || {}).split_side;
+  const dir = side === 'right' || side === 'left' ? 'cols' : 'rows';
+  const j = side === 'top' || side === 'left' ? i - 1 : i + 1;
+  if (parent && parent.kind === 'split' && parent.node.split === dir && ratio0 && typeof ratio0[i] === 'string' && sibs[j] && sibs[j].kind === 'empty') {
     const keep = parent.path;
     const before = S.sel || [];
-    const p = removeFromParent(parent, [i + 1]);
+    const p = removeFromParent(parent, [j]);
     // 1 つに戻ったときは外側の位置に、そうでなければ同じ場所を選んだままにする（ほかに選んでいるボックスはそのまま）
     setSel(before.map((x) => (x === box.path ? (sibs.length === 2 ? keep : box.path) : x)));
     return p;
@@ -4502,9 +4516,8 @@ function renderMulti(el) {
   const texts = boxes.filter((b) => b.kind === 'text' && b.src);
   if (texts.length) {
     const fsT = fieldset('テキスト（選んだボックスの 1 つずつ）');
-    const modes = [...new Set(texts.map((b) => belowMode(b.node)))];
-    const selB = selectEl(modes.length === 1 ? BELOW_OPTS : [['', '（ボックスごとに違う）'], ...BELOW_OPTS], modes.length === 1 ? modes[0] : '', (v) => v && setBelowMany(texts.map((b) => b.path), v));
-    fsT.append(row('テキストの下に生じた余白を', selB));
+    const on = texts.every((b) => (b.node || {}).split_below !== false);
+    fsT.append(row('', checkEl('テキストの下に生じた余白を別のボックスにする', on, (x) => setSplitBelowMany(texts.map((b) => b.path), x))));
     el.append(fsT);
   }
   // 画像のボックスを選んでいて、上下に隙間のあるものがあれば、まとめて詰めるボタンを出す
@@ -7679,10 +7692,24 @@ function buildSupport(box) {
   };
   more.append(
     spacing,
-    lineOf(h('span', 'pad-title', 'テキストの下に生じた余白を'), selectEl(BELOW_OPTS, belowMode(n0), (v) => {
-      const b = cur();
-      if (b) return setBelowMany([b.path], v);
-    })),
+    (() => {
+      // 「テキストの［下・上・右・左］に生じた余白を別のボックスにする」。チェックで入り切り、プルダウンで余白の側を選ぶ
+      const chk = checkEl('テキストの', n0.split_below !== false, (x) => {
+        const b = cur();
+        if (!b) return;
+        if (x) {
+          S.pendingFit = [b.path];
+          return editOne(b, 'split_below', undefined);
+        }
+        return unfitTextBelow(b);
+      });
+      const sideSel = selectEl([['bottom', '下'], ['top', '上'], ['right', '右'], ['left', '左']], SPLIT_SIDES.includes(n0.split_side) ? n0.split_side : 'bottom', (v) => {
+        const b = cur();
+        if (b) return setSplitSide(b, v === 'bottom' ? undefined : v);
+      });
+      sideSel.className = 'support-side';
+      return lineOf(chk, sideSel, h('span', 'chk-tail', 'に生じた余白を別のボックスにする'));
+    })(),
   );
   // ふだんは鉛筆のアイコンだけを小さく出し、マウスを乗せると開く。マウスが離れても開いたままにし、左上の × で畳む
   // （開いているか畳んでいるかは、別のボックスを選んでも引き継ぐ）
