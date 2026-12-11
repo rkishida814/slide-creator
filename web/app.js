@@ -186,12 +186,33 @@ function prepareGraphs(resolved) {
     const lay = layoutDoc(resolved, LAYOUT_ENV);
     const fixedScale = Number(resolved.graph_scale) > 0 ? Number(resolved.graph_scale) : null;
     const pt = (v) => convert(v, lay.unit, 'pt');
+    const before = JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url]));
     const items = [];
     const errs = [];
     for (const sl of lay.slides) {
       for (const e of sl.elements) {
         // 前に描けなかったグラフ（missing）も、中身が変わっていれば頼み直す
         if ((e.type !== 'image' && e.type !== 'missing') || !isGraphSrc(e.src)) continue;
+        const gnode = sl.boxes.find((b) => b.path === e.path)?.node || {};
+        // 固定したグラフ（graph_fixed：保存した PNG）は、graph-app に描かせず、その PNG を使う
+        if (gnode.graph_fixed) {
+          const fx = String(gnode.graph_fixed);
+          const key = e.key || graphKey(e.src, e.path);
+          await loadImage(fx);
+          const sz = S.imageSizes.get(fx);
+          if (sz) {
+            const prev = S.graphs.get(key);
+            const blob = prev?.fixed === fx && prev.url === S.imageURLs.get(fx) ? prev.blob : await S.source.readBlob(fx);
+            for (const k of [key, e.src]) {
+              S.graphs.set(k, { blob, url: S.imageURLs.get(fx), w: sz.w, h: sz.h, want: null, fixed: fx });
+              S.imageURLs.set(k, S.imageURLs.get(fx));
+              S.imageSizes.set(k, sz);
+              S.imageErrors.delete(k);
+            }
+            continue;
+          }
+          errs.push(`${fx}（固定したグラフの画像を読めません。graph-app で描きます）`);
+        }
         let text;
         try {
           text = await S.source.readText(e.src);
@@ -206,7 +227,6 @@ function prepareGraphs(resolved) {
           errs.push(`${e.src}（YAML として読めません）`);
           continue;
         }
-        const gnode = sl.boxes.find((b) => b.path === e.path)?.node || {};
         const groupName = gnode.graph_group != null ? String(gnode.graph_group) : null;
         items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName });
       }
@@ -238,8 +258,7 @@ function prepareGraphs(resolved) {
     S.graphGroupOf = new Map(items.map((it) => [it.path, it.group]));
     // 前と同じ中身・大きさで描けなかったときは、繰り返し頼まない（graph-app に届かないときなど）
     const sig = items.map((i) => `${i.key}\u0000${i.text}\u0000${Math.round(i.w)}x${Math.round(i.h)}`).join('\n');
-    if (sig === S.graphFailSig) return false;
-    const before = JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url]));
+    if (sig === S.graphFailSig) return JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
     // 描いているあいだ、そのボックスに動く点線の枠を付ける（反映を待っているのか、設定が効いていないのかを見分けられるように）
     const pathOf = new Map(items.map((it) => [it.key, it.path]));
     const { res, errors } = await renderGraphs(items, {
@@ -4622,6 +4641,32 @@ function withImage(v, fn) {
   return fn(v);
 }
 
+// グラフを固定する（いま描けている画像を PNG に保存し、graph-app に描かせずにそれを使う）／固定を外す
+async function setGraphFixed(box, on) {
+  const src = String(box.node?.image || '');
+  if (!on) {
+    await edit(box, 'graph_fixed', undefined);
+    return status('固定を外しました。graph-app で描き直します（保存した PNG のファイルは消していません）');
+  }
+  if (!S.source?.writable) return status('固定は、フォルダを開いているときだけできます（PNG のファイルを保存するため）', true);
+  const r = S.graphs.get(graphKey(src, box.path));
+  if (!r?.blob || r.fixed) return status('まだグラフを描けていないので固定できません。点線の枠が消えてから、もう一度押してください', true);
+  // 名前：LP_XRD.yaml → LP_XRD.fixed.png。同じ YAML をほかのボックスで固定していれば、番号を付ける
+  const used = new Set((S.layout?.slides || []).flatMap((sl) => sl.boxes).filter((b) => b.path !== box.path && b.node?.graph_fixed).map((b) => String(b.node.graph_fixed)));
+  const base = src.replace(/\.ya?ml$/i, '');
+  let name = `${base}.fixed.png`;
+  for (let i = 2; used.has(name); i++) name = `${base}.fixed-${i}.png`;
+  try {
+    await S.source.writeFile(name, r.blob);
+  } catch (e) {
+    return status(`${name} に保存できません：${e.message}`, true);
+  }
+  S.imageSizes.delete(name);
+  S.imageURLs.delete(name);
+  await edit(box, 'graph_fixed', name);
+  status(`グラフを固定しました（${name.split('/').pop()} に保存）。graph-app に描かせないので、すぐ表示されます。ボックスの大きさを変えても描き直さず、同じ組の軸の位置合わせもしません`);
+}
+
 // YAML の図の幅（graph-app の px）。書いていなければ graph-app の既定
 function graphFigWidth(doc) {
   const FIG_DEFAULT = { scatter: 380, bar: 410, box: 410, stacked: 400 };
@@ -4653,7 +4698,7 @@ async function openGraphEdit(box) {
   const peerSrcs = g ? [...new Set((curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map((b) => String(b.node?.image || '')).filter((x) => x && x !== src))] : [];
   let r;
   try {
-    r = await editGraph(doc, { width: fw, height: fh, title: src, shareLabel: peerSrcs.length ? `同じ組のほかのグラフ（${peerSrcs.map((x) => x.split('/').pop()).join('、')}）にも、文字・線の設定を写す` : '' });
+    r = await editGraph(doc, { width: fw, height: fh, title: src, fixed: box.node?.graph_fixed != null, shareLabel: peerSrcs.length ? `同じ組のほかのグラフ（${peerSrcs.map((x) => x.split('/').pop()).join('、')}）にも、文字・線の設定を写す` : '' });
   } catch (e) {
     return status(`グラフを編集できません：${e.message}`, true);
   }
@@ -4682,9 +4727,17 @@ async function openGraphEdit(box) {
   }
   const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && String(b.node?.image || '') === src).length;
   S.mergeHist = false;
-  // 以前の版が書いた graph_auto は使わないので消す
-  if (box.node?.graph_auto !== undefined) await edit(box, 'graph_auto', undefined);
+  // 直した内容を反映するため、固定を外す。以前の版が書いた graph_auto は使わないので消す
+  const unset = [['graph_fixed', undefined], ['graph_auto', undefined]].filter(([k]) => box.node?.[k] !== undefined);
+  if (unset.length) await editMany(box, unset);
   else await rebuild();
+  // 「完了したら固定する」：描き直し終わるのを待って、その画像で固定する
+  if (r.fix) {
+    await graphJob?.catch(() => {});
+    const b2 = findBox(box.path);
+    if (b2) await setGraphFixed(b2, true);
+    return;
+  }
   status(`${src} を保存しました${copied.length ? `。${copied.join('、')} にも文字・線の設定を写しました` : ''}${failed.length ? `。写せなかったもの：${failed.join('、')}` : ''}${others ? `。同じ YAML を使っているほかの ${others} 個のボックスも変わります` : ''}。YAML の書き換えは ⌘Z では戻りません`, failed.length > 0);
 }
 
@@ -4729,6 +4782,9 @@ function graphGroupRow(box, node) {
   const peers = g ? (curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map(label) : [];
   const note = cur === 'none' ? 'ほかのグラフとはそろえません' : peers.length ? `同じ組のグラフ：${peers.join('、')}` : '同じ組のほかのグラフはありません';
   const wrap = h('div');
+  const fixed = node.graph_fixed != null;
+  wrap.append(checkEl('固定する（PNG に保存して使い、graph-app で描き直さない）', fixed, (x) => setGraphFixed(box, x)));
+  if (fixed) wrap.append(h('div', 'note', `${String(node.graph_fixed).split('/').pop()} を使っています。大きさを変えても描き直さず、軸の位置合わせもしません`));
   wrap.append(row('そろえる組', sel, note));
   const acts = h('div', 'actions');
   acts.append(btn('graph-app で編集…', () => openGraphEdit(box)));
