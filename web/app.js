@@ -218,16 +218,21 @@ function prepareGraphs(resolved) {
     //   ほかの名前 … 同じ名前のグラフどうしで 1 つの組
     const groupOf = graphGroups(items, pt);
     for (const it of items) it.group = groupOf.get(it);
-    // 倍率（graph-app の 1px をスライドの何 pt にするか）は組ごとに 1 つ：各グラフを YAML の図の大きさ（fig-width・fig-height）のまま
-    // ボックスに収める倍率の、組の中でいちばん小さいもの。描く大きさは、その倍率でボックスいっぱいの大きさ
-    const FIG_DEFAULT = { scatter: [380, 536], bar: [410, 578], box: [410, 578], stacked: [400, 564] };
-    const scales = new Map();
+    // 倍率（graph-app の 1px をスライドの何 pt にするか）：グラフの幅が、YAML の図の幅（fig-width）の px になるようにする。
+    // こうすると、graph-app の数値（文字の大きさ・線の太さ・マーカーの大きさ）は、graph-app で 1 枚の画像にしたときと同じ意味になる。
+    // 高さはボックスの形に合わせる。組の中では文字・線の大きさをそろえるため、倍率を 1 つにする（組の中の倍率の真ん中の値）
+    const FIG_DEFAULT = { scatter: 380, bar: 410, box: 410, stacked: 400 };
+    const ks = new Map();
     for (const it of items) {
       const v = it.doc?.style?.vals || {};
-      const d = FIG_DEFAULT[it.doc?.chart] || [400, 560];
-      const fw = Number(v['fig-width']) || d[0], fh = Number(v['fig-height']) || d[1];
-      const k = Math.min(pt(it.c.w) / fw, pt(it.c.h) / fh);
-      scales.set(it.group, Math.min(scales.get(it.group) ?? Infinity, k));
+      const fw = Number(v['fig-width']) || FIG_DEFAULT[it.doc?.chart] || 400;
+      if (!ks.has(it.group)) ks.set(it.group, []);
+      ks.get(it.group).push(pt(it.c.w) / fw);
+    }
+    const scales = new Map();
+    for (const [g, arr] of ks) {
+      const a = [...arr].sort((x, y) => x - y);
+      scales.set(g, a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2);
     }
     for (const it of items) {
       const sc = fixedScale || scales.get(it.group);
@@ -278,7 +283,8 @@ function graphGroups(items, pt) {
     else if (it.groupName) out.set(it, `${it.slide}\u0000g\u0000${it.groupName}`);
     else auto.push(it);
   }
-  // 自動：端が同じものをつなぐ（Union-Find）
+  // 自動：同じ列（左端と右端がどちらも同じ）か、同じ段（上端と下端がどちらも同じ）のものをつなぐ（Union-Find）。
+  // 片方の端だけが同じもの（幅の違うグラフの上端がそろっているなど）はつながない
   const par = auto.map((_, i) => i);
   const find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
   const edges = (it) => [it.c.x, it.c.x + it.c.w, it.c.y, it.c.y + it.c.h];
@@ -287,7 +293,8 @@ function graphGroups(items, pt) {
     for (let j = i + 1; j < auto.length; j++) {
       if (auto[i].slide !== auto[j].slide) continue;
       const a = edges(auto[i]), b = edges(auto[j]);
-      if (a.some((v, k) => Math.abs(v - b[k]) < EPS)) par[find(i)] = find(j);
+      const same = (k) => Math.abs(a[k] - b[k]) < EPS;
+      if ((same(0) && same(1)) || (same(2) && same(3))) par[find(i)] = find(j);
     }
   }
   auto.forEach((it, i) => out.set(it, `${it.slide}\u0000auto\u0000${find(i)}`));
@@ -4622,7 +4629,7 @@ function graphGroupRow(box, node) {
   const cur = node.graph_group != null ? String(node.graph_group) : '';
   const names = [...new Set((curSlide()?.boxes || []).map((b) => b.node?.graph_group).filter((g) => g != null && String(g) !== 'none').map(String))].sort();
   const fresh = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').find((c) => !names.includes(c)) || `G${names.length + 1}`;
-  const opts = [['', '自動（ボックスの端の位置で判断）'], ['none', 'なし（このグラフだけで決める）'], ...names.map((g) => [g, `組 ${g}`]), ['__new', `新しい組（組 ${fresh}）`]];
+  const opts = [['', '自動（同じ列・同じ段のグラフ）'], ['none', 'なし（このグラフだけで決める）'], ...names.map((g) => [g, `組 ${g}`]), ['__new', `新しい組（組 ${fresh}）`]];
   const sel = selectEl(opts, cur, (v) => edit(box, 'graph_group', v === '' ? undefined : v === '__new' ? fresh : v));
   // いま同じ組になっているほかのグラフ
   const g = S.graphGroupOf?.get(box.path);
