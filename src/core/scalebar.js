@@ -98,9 +98,9 @@ export function sbNatXY(sb, crop) {
   const [l, t, r, b] = sbCrop(crop);
   return { x: l + x * (r - l), y: t + y * (b - t) };
 }
-// 画像全体の中の割合を、トリミングした範囲の中の割合に直す（4 桁に丸める）
+// 画像全体の中の割合を、トリミングした範囲の中の割合に直す（5 桁に丸める。画面の 1 画素ずつ動かしたときにずれないように）
 export function sbRelXY(x, y, crop) {
   const [l, t, r, b] = sbCrop(crop);
-  const r4 = (v) => Math.round(v * 10000) / 10000;
-  return { x: r4((x - l) / (r - l)), y: r4((y - t) / (b - t)), frame: 'crop' };
+  const r5 = (v) => Math.round(v * 100000) / 100000;
+  return { x: r5((x - l) / (r - l)), y: r5((y - t) / (b - t)), frame: 'crop' };
 }

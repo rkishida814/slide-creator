@@ -9925,10 +9925,11 @@ function onKey(e) {
   const one1 = S.layer === 'main' && (S.sel || []).length === 1 && S.selected ? findBox(S.selected) : null;
   // 矢印キー：自由な位置の要素を少しずつ動かす（Shift を押しながらだと大きく。⌥ を押しながらだと、グループの子だけを動かす）
   const dirK = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-  // スケールバーを選んでいるとき：矢印キーで少しずつ動かす（Shift で大きく）。画像からはみ出さない範囲。押し続けた分は ⌘Z 1 回で戻る
+  // スケールバーを選んでいるとき：矢印キーで、画面の 1 画素ずつ動かす（Shift で 10 画素）。画像からはみ出さない範囲。押し続けた分は ⌘Z 1 回で戻る。
+  // 画素より細かく動かすと、文字は画素にそろえて描かれるので 2 回に 1 回しか動かず、線と交互に動いて見える。画素ちょうどなら両方が毎回同じだけ動く
   if (S.layer === 'main' && !mod && dirK && sbSelList().length) {
     e.preventDefault();
-    const step = toUnit(e.shiftKey ? '0.1cm' : '0.01cm', S.layout.unit);
+    const step = (e.shiftKey ? 10 : 1) / ((S.view?.s || 1) * S.ppu * (window.devicePixelRatio || 1));
     return sbNudge(dirK[0] * step, dirK[1] * step);
   }
   if (one1 && !mod && dirK && one1.free && one1.src) {
