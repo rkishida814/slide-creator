@@ -10,9 +10,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
   const img = $('#crop-img');
   const rectEl = $('#crop-rect');
   const lock = $('#crop-lock');
-  const values = $('#crop-values');
   $('#crop-graph').hidden = !graphSwitch;
-  $('#crop-src').textContent = `${src}（${natural.w} × ${natural.h} px）`;
+  $('#crop-src').textContent = src;
   lock.checked = !!lockDefault;
   // 収め方（切らずに全体を収める など）。この画面の中でも選べる
   const fitSel = $('#crop-fit');
@@ -62,9 +61,6 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
       backgroundSize: `${W}px ${H}px`,
       backgroundPosition: `${-l * W}px ${-t * H}px`,
     });
-    const pw = Math.round((r - l) * natural.w);
-    const ph = Math.round((b - t) * natural.h);
-    values.textContent = `[${r3(l)}, ${r3(t)}, ${r3(r)}, ${r3(b)}]　${pw} × ${ph} px`;
   };
 
   // 縦横比を合わせる（中心を保ち、はみ出したら縮める）
@@ -129,10 +125,11 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
   const allChk = $('#sb-all');
   const cropAllChk = $('#crop-all');
   cropAllChk.checked = false;
-  $('#crop-all-row').hidden = !otherImages;
+  cropAllChk.parentElement.hidden = !otherImages;
   // ほかの画像のトリミング（[左, 上, 右, 下] の割合）を選んで、この画像に当てる。収め方も、その画像と同じにする
   const fromSel = $('#crop-from');
-  $('#crop-from-row').hidden = !cropFrom.length;
+  fromSel.parentElement.hidden = !cropFrom.length;
+  $('#crop-from-row').hidden = !cropFrom.length && !otherImages;
   const applyCropFrom = (c) => {
     [l, t, r, b] = c.crop.map(Number);
     if (c.fit && (fitOpts || []).some(([v]) => v === c.fit)) fitSel.value = c.fit;
@@ -141,7 +138,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
     draw();
   };
   // 項目にマウスを乗せているあいだは、その設定を画面に出す（離れたら元に戻す）。押すと決める
-  hoverMenu(fromSel, cropFrom.map((c) => c.label + '　[' + c.crop.map(r3).join(', ') + ']'), (i) => applyCropFrom(cropFrom[i]));
+  hoverMenu(fromSel, cropFrom.map((c) => c.label), (i) => applyCropFrom(cropFrom[i]));
   // 適用したあと、画像の上下の余白を詰める（前回の選択を覚えておく）。切らずに全体を収めるときだけ効く
   const gapChk = $('#crop-gap');
   gapChk.checked = gapOpt && localStorage.getItem('crop-gap') === '1';
@@ -185,16 +182,22 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
   // スケールバーのボタンは入／切。入のときだけ下の設定の欄を開く（スケールバーがあれば入で開く）
   const setSbOn = (on) => {
     sbTools.hidden = !on;
+    $('#sb-calib-wrap').hidden = !on; // 較正の表示は、スケールバーのボタンの右に出す
     sbBtn.classList.toggle('on', on);
   };
   setSbOn(sbOK && !!sb);
   allChk.checked = false;
   // 設定の欄（線・文字の見た目）
+  // 光彩サイズの欄は、光彩にチェックが入っているときだけ出す
+  function syncGlow() {
+    glowSize.parentElement.hidden = !glowChk.checked;
+  }
   const setFields = (o) => {
     const st = sbStyle(o || {});
     colorSel.value = o?.color === 'white' ? 'white' : 'black';
     glowChk.checked = !!st.glow;
     glowSize.value = String(st.glow?.size ?? SB_DEFAULT.glow);
+    syncGlow();
     sizeIn.value = String(st.size);
     widthIn.value = String(st.width);
     gapIn.value = String(st.gap);
@@ -216,12 +219,22 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
     bold: boldChk.checked,
     dx: textDx,
   });
+  // 較正：「較正：80.6 pixels = 200 nm」と、小さい灰色の説明
   const showCalib = () => {
-    calibInfo.textContent = calib
-      ? `較正：${Math.round(calib.px * 10) / 10} 画素 = ${fmtLen(calib.len, calib.unit)}${copiedCalib ? '（ほかのバーから写した較正。倍率が違う画像なら「較正をやり直す」）' : '（バーを横にドラッグすると、切りのよい長さに合わせる）'}`
-      : '画像にもとからあるスケールバーの上を、端から端まで横にドラッグし、その長さを「長さ」に入れてください（これで較正します）';
+    const hint = document.createElement('span');
+    hint.className = 'sb-hint';
+    calibInfo.replaceChildren();
+    if (calib) {
+      hint.textContent = copiedCalib ? '（ほかのバーから写した較正。倍率が違う画像なら「較正をやり直す」）' : '（バーを横にドラッグすると、切りのよい長さに合わせる）';
+      calibInfo.append(`較正：${Math.round(calib.px * 10) / 10} pixels = ${fmtLen(calib.len, calib.unit)}`, hint);
+    } else {
+      hint.textContent = '画像にもとからあるスケールバーの上を端から端まで横にドラッグし、その長さを下の欄に入れると較正します';
+      calibInfo.append(hint);
+    }
     recalBtn.hidden = !calib;
   };
+  // 開いたときに書く（ダイアログは使い回すので、書かないと前に開いた画像の較正が残る）
+  showCalib();
   // 画面の 1 pt が、このダイアログの画像の上で何 px か
   const pxPerPt = () => (img.clientWidth / natural.w) / (ptPerNatural || 0.05);
   const shadow = (g, k) => [0.12, 0.12, 0.2, 0.2, 0.3, 0.3, 0.45, 0.65, 1].map((b) => `0 0 ${(g.size * b * k).toFixed(2)}px ${g.color}`).join(',');
@@ -340,9 +353,14 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
   };
   unitSel.onchange = () => lenIn.onchange();
   for (const el of [colorSel, glowChk, glowSize, sizeIn, widthIn, gapIn, boldChk]) el.oninput = el.onchange = () => drawSB();
+  glowChk.onchange = glowChk.oninput = () => {
+    syncGlow();
+    drawSB();
+  };
   colorSel.onchange = () => {
     // 光彩の既定：黒は有り、白は無し
     glowChk.checked = colorSel.value === 'black';
+    syncGlow();
     drawSB();
   };
   // ほかのバーの設定を使う：見た目に加えて、位置（画像の中の割合）と長さも写す。

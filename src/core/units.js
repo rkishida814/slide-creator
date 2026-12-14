@@ -28,10 +28,12 @@ export function defaultPadding(kind) {
 }
 // 画像の余白（ボックスの縁から画像までの余白）。padding（文字の余白）とは別に、image_padding に書く。書かなければ上下左右に 0.5 cm
 export const IMAGE_PADDING = TEXT_PADDING;
-// 「ボックスいっぱいに広げ、はみ出た部分を切る」（fit: cover）では、既定の余白を付けない（書いた image_padding は使う）。
+// 写真（グラフの YAML でない画像）と、「ボックスいっぱいに広げ、はみ出た部分を切る」（fit: cover）では、既定の余白を付けない
+// （ボックスいっぱいに拡大する。書いた image_padding は使う）。グラフは、これまでどおり 0.5 cm。
 // fit は、親から受け継いだ値を知っていれば渡す（渡さなければ、そのボックスの fit を見る）
 export function imagePadding(node, fit) {
-  return (node && node.image_padding) ?? ((fit ?? node?.fit) === 'cover' ? 0 : IMAGE_PADDING);
+  const photo = node?.image != null && !/\.ya?ml$/i.test(String(node.image));
+  return (node && node.image_padding) ?? ((fit ?? node?.fit) === 'cover' || photo ? 0 : IMAGE_PADDING);
 }
 
 // 背景の値が「背景を分けた木」かどうか。

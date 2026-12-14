@@ -5786,7 +5786,6 @@ function imageFields(box, node, inh) {
   // 画像の上下に隙間があるときだけ、詰めるボタンを出す
   if (el && imageHasGap(box)) acts.append(btn('画像の上下の余白を詰める', () => fitImageBelow(box)));
   fs.append(acts);
-  if (el) fs.append(h('div', 'note', `元画像 ${el.natural.w} × ${el.natural.h} px、表示する大きさ ${fmt(el.rect.w)} × ${fmt(el.rect.h)} ${S.layout.unit}、解像度 ${el.dpi} dpi`));
   return fs;
 }
 
@@ -8781,6 +8780,7 @@ function buildSbSupport(paths, key) {
   // 光彩の既定：黒は有り、白は無し（トリミング画面と同じ）
   const color = selectEl([['black', '黒'], ['white', '白']], sb.color === 'white' ? 'white' : 'black', (v) => {
     glow.checked = v === 'black';
+    glowSizeBox.hidden = !glow.checked;
     sbSetAll([['color', v], ['glow', glow.checked ? Math.max(0.5, +glowSize.value || SB_DEFAULT.glow) : 0]]);
   });
   const size = num(st.size, (v) => +v > 0 && sbSetAll([['size', +v]]));
@@ -8788,11 +8788,16 @@ function buildSbSupport(paths, key) {
   const width = num(st.width, (v) => +v > 0 && sbSetAll([['width', +v]]));
   const gap = num(st.gap, (v) => Number.isFinite(+v) && sbSetAll([['gap', +v]]));
   const lab = (t, cls = '') => h('span', `pad-title ${cls}`, t);
+  // 光彩サイズは、光彩にチェックが入っているときだけ出す
+  const glowSizeBox = h('span', 'sb-glow-size');
+  glowSizeBox.append(lab('光彩サイズ', 'pad-gap'), glowSize, h('span', 'pad-unit', 'pt'));
+  glowSizeBox.hidden = !glow.checked;
+  glow.addEventListener('change', () => (glowSizeBox.hidden = !glow.checked));
   body.append(
-    line(lab('長さ'), len, unit, lab('色', 'pad-gap'), color),
-    line(lab('光彩'), glow, lab('大きさ', 'pad-gap'), glowSize, h('span', 'pad-unit', 'pt')),
+    line(len, unit, color),
+    line(lab('光彩'), glow, glowSizeBox),
     line(lab('文字'), size, h('span', 'pad-unit', 'pt'), lab('太字', 'pad-gap'), bold),
-    line(lab('線の太さ'), width, h('span', 'pad-unit', 'pt'), lab('数値とバーの間', 'pad-gap'), gap, h('span', 'pad-unit', 'pt')),
+    line(lab('バーの太さ'), width, h('span', 'pad-unit', 'pt'), lab('数値とバーの間', 'pad-gap'), gap, h('span', 'pad-unit', 'pt')),
   );
   mountSupport(el, head, body, key, prevPos, () => sbUnionRect());
 }

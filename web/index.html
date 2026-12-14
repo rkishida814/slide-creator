@@ -67,12 +67,9 @@
       <div class="crop-row">
         <label><select id="crop-fit" title="収め方"></select></label>
         <label class="chk"><input type="checkbox" id="crop-lock"> ボックスと同じ縦横比</label>
-        <span id="crop-values"></span>
       </div>
       <div class="crop-row" id="crop-from-row">
         <label>他画像と同じトリミング設定 <select id="crop-from"></select></label>
-      </div>
-      <div class="crop-row" id="crop-all-row">
         <label class="chk"><input type="checkbox" id="crop-all"> スライド内の他画像にも同一トリミングを実行</label>
       </div>
       <div class="crop-row" id="crop-gap-row">
@@ -81,21 +78,18 @@
       </div>
       <div class="crop-row">
         <button type="button" id="sb-btn" title="押すと入／切。入にして画像の上をドラッグすると、横のスケールバーを置く。切にするとスケールバーを外す">スケールバー</button>
+        <span id="sb-calib-wrap" hidden><span id="sb-calib-info"></span> <button type="button" id="sb-recal" class="sb-link">較正をやり直す</button></span>
       </div>
     </div>
     <div class="sb-tools" id="sb-tools" hidden>
       <div class="sb-row">
-        <span id="sb-calib-info"></span>
-        <button type="button" id="sb-recal" class="sb-link">較正をやり直す</button>
-      </div>
-      <div class="sb-row">
-        <label>長さ <input id="sb-len" type="number" min="0" step="any"><select id="sb-unit"><option>pm</option><option>nm</option><option selected>µm</option><option>mm</option><option>cm</option><option>m</option></select></label>
-        <label>色 <select id="sb-color"><option value="black">黒</option><option value="white">白</option></select></label>
+        <label><input id="sb-len" type="number" min="0" step="any"><select id="sb-unit"><option>pm</option><option>nm</option><option selected>µm</option><option>mm</option><option>cm</option><option>m</option></select></label>
+        <label><select id="sb-color"><option value="black">黒</option><option value="white">白</option></select></label>
         <label class="chk"><input type="checkbox" id="sb-glow"> 光彩</label>
-        <label>光彩の大きさ <input id="sb-glow-size" type="number" min="0.5" step="0.5"> pt</label>
+        <label>光彩サイズ <input id="sb-glow-size" type="number" min="0.5" step="0.5"> pt</label>
         <label>文字 <input id="sb-size" type="number" min="4" step="1"> pt</label>
         <label class="chk"><input type="checkbox" id="sb-bold"> 太字</label>
-        <label>線の太さ <input id="sb-width" type="number" min="0.5" step="0.5"> pt</label>
+        <label>バーの太さ <input id="sb-width" type="number" min="0.5" step="0.5"> pt</label>
         <label title="数値の右上のつまみを上下にドラッグしても変えられる">数値–バー間距離 <input id="sb-gap" type="number" min="0" step="0.5"> pt</label>
       </div>
       <div class="sb-row">

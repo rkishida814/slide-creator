@@ -481,3 +481,8 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .load-prog[hidden] { display: none; }
 .load-prog .lp-bar { height: 6px; margin-top: 8px; background: #e5e7eb; border-radius: 3px; overflow: hidden; }
 .load-prog .lp-fill { height: 100%; width: 0; background: #2563eb; transition: width .15s; }
+
+/* トリミング画面：隠した欄は出さない。較正の説明は小さい灰色 */
+#crop-dialog label[hidden], #sb-calib-wrap[hidden], .sb-glow-size[hidden] { display: none !important; }
+#sb-calib-wrap { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sb-hint { margin-left: 4px; font-size: 12px; color: #6b7280; }
