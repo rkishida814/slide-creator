@@ -8091,6 +8091,29 @@ function shiftPath(path, pPath, ins) {
   return pre + rest.join('.');
 }
 // 揃えたあとの形（基準 a、動かす b）。{ rect, run } を返す。できなければ null、変わらなければ { rect, none: true }
+// 十字のボタンは「その向きに動かす」。右なら、右へ動いて揃うように、右端どうし（右へ動かないときは左端どうし）を合わせる。
+// どちらの端で合わせてもその向きに動かないボックス（基準の反対側にあるもの）は動かさない
+const ALIGN_DIR = { right: [1, 'x', ['right', 'left']], left: [-1, 'x', ['left', 'right']], bottom: [1, 'y', ['bottom', 'top']], top: [-1, 'y', ['top', 'bottom']] };
+// 基準の範囲 A に、範囲 R の端（edge）を合わせるときに動く量
+function alignDelta(A, R, edge) {
+  if (edge === 'left') return A.x - R.x;
+  if (edge === 'right') return A.x + A.w - (R.x + R.w);
+  if (edge === 'top') return A.y - R.y;
+  return A.y + A.h - (R.y + R.h);
+}
+// 押した向き（kind）に動いて揃う端。揃っていれば null（動かさない）、その向きに動かなければ false
+function dirEdge(A, R, kind, eps = 0.005) {
+  const [sg, , edges] = ALIGN_DIR[kind];
+  if (edges.every((e) => Math.abs(alignDelta(A, R, e)) < eps) || Math.abs(alignDelta(A, R, edges[0])) < eps) return null;
+  for (const e of edges) if (sg * alignDelta(A, R, e) > eps) return e;
+  return false;
+}
+function dirAlignPlan(a, b, kind) {
+  if (!ALIGN_DIR[kind]) return alignPlan(a, b, kind);
+  const e = dirEdge(a.rect, b.rect, kind);
+  if (!e) return { rect: b.rect, none: true };
+  return alignPlan(a, b, e);
+}
 function alignPlan(a, b, kind) {
   const r = b.rect;
   const rows = kind === 'top' || kind === 'bottom' || kind === 'h';
@@ -8239,7 +8262,7 @@ function alignState() {
   if (bs.length < 2 || S.layer !== 'main') return out;
   const [a, ...rest] = bs;
   for (const kind of ALIGN_KINDS) {
-    const items = rest.map((b) => ({ b, plan: alignPlan(a, b, kind) }));
+    const items = rest.map((b) => ({ b, plan: dirAlignPlan(a, b, kind) }));
     const ok = items.every((x) => x.plan) && items.some((x) => !x.plan.none);
     out[kind] = { ok, items };
   }
@@ -8257,7 +8280,7 @@ async function runAlign(kind) {
     const a = findBox(aPath);
     const b = findBox(rest[n]);
     if (!a || !b) continue;
-    const plan = alignPlan(a, b, kind);
+    const plan = dirAlignPlan(a, b, kind);
     if (!plan || plan.none) continue;
     if (!first) S.mergeHist = true;
     first = false;
@@ -8767,11 +8790,13 @@ function sbAlignState() {
       const R = x.R;
       let dx = 0;
       let dy = 0;
-      if (kind === 'left') dx = A.x - R.x;
-      else if (kind === 'right') dx = A.x + A.w - (R.x + R.w);
-      else if (kind === 'top') dy = A.y - R.y;
-      else if (kind === 'bottom') dy = A.y + A.h - (R.y + R.h);
-      else if (sumX <= sumY) dx = cx(A) - cx(R);
+      if (ALIGN_DIR[kind]) {
+        // 押した向きに動いて揃う端で合わせる（その向きに動かないものは動かさない）
+        const e = dirEdge(A, R, kind, eps);
+        const d = e ? alignDelta(A, R, e) : 0;
+        if (ALIGN_DIR[kind][1] === 'x') dx = d;
+        else dy = d;
+      } else if (sumX <= sumY) dx = cx(A) - cx(R);
       else dy = cy(A) - cy(R);
       const N = { x: R.x + dx, y: R.y + dy, w: R.w, h: R.h };
       const I = x.I;
