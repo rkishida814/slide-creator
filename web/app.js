@@ -24,7 +24,7 @@ import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { openCrop } from './crop.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
 import { VERSION } from './version.js';
-import { sbStyle, SB_DEFAULT, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
+import { sbStyle, SB_DEFAULT, sbNatXY, sbRelXY, metersPerPx, barPx } from '../src/core/scalebar.js';
 import { tiffToPng } from './tiff.js';
 
 const $ = (s) => document.querySelector(s);
@@ -5882,6 +5882,12 @@ async function cropDialog(box, node, el) {
     align: node.align ?? box.inherited?.align ?? alignDefault('image', node, 'align'),
     valign: node.valign ?? box.inherited?.valign ?? alignDefault('image', node, 'valign'),
     lockDefault: (node.fit ?? box.inherited?.fit) === 'cover',
+    // 画像を収める枠の大きさ（pt）。他画像のスケールに合わせるときと、スケールバーの文字の大きさに使う
+    cellPt: { w: (cell.w / PER_INCH[S.layout.unit]) * 72, h: (cell.h / PER_INCH[S.layout.unit]) * 72 },
+    coverPt: (() => {
+      const p = parseBox(imagePadding(node, 'cover'), S.layout.unit);
+      return { w: ((box.rect.w - p.l - p.r) / PER_INCH[S.layout.unit]) * 72, h: ((box.rect.h - p.t - p.b) / PER_INCH[S.layout.unit]) * 72 };
+    })(),
     fit: node.fit ?? box.inherited?.fit ?? 'contain',
     fitOpts: FIT_OPTS,
     scalebar: node.scalebar ?? null,
@@ -6015,11 +6021,26 @@ function scalebarCtx(box) {
   });
   const differ = [0, 1, 2].filter((k) => new Set(looks.map((l) => l[k])).size > 1);
   const sbPresets = [...groups.values()].map(({ sb, images }, i) => {
-    const len = sb.len > 0 && sb.unit ? `${sb.len} ${sb.unit}` : '長さなし';
+    // 長さと、それが元画像の何 pixels か（較正）
+    const bp = barPx(sb);
+    const len = (sb.len > 0 && sb.unit ? `${sb.len} ${sb.unit}` : '長さなし') + (bp ? ` = ${Math.round(bp * 10) / 10} pixels` : '');
     const names = images.map((x) => short.get(x) || x).join('、');
     return { label: [len, ...differ.map((k) => looks[i][k])].join('・') + `（${names}）`, sb, image: images[0] };
   });
-  return { ptPerNatural, sbPresets };
+  // 較正した、ほかの画像のスケール（スライドの上で 1 m が何 pt か）。同じスケールの画像は 1 つにまとめる
+  const scales = [];
+  for (const o of (slide?.boxes || []).filter((o) => o.path !== box.path && o.node?.scalebar?.calib)) {
+    const mpp = metersPerPx(plain(o.node.scalebar.calib));
+    const oe = slide.elements.find((x) => x.type === 'image' && x.path === o.path);
+    if (!mpp || !oe) continue;
+    const ptPerMeter = ((oe.rect.w / PER_INCH[u]) * 72) / ((oe.crop[2] - oe.crop[0]) * oe.natural.w) / mpp;
+    const name = short.get(String(o.node.image)) || String(o.node.image);
+    const same = scales.find((x) => Math.abs(x.ptPerMeter / ptPerMeter - 1) < 0.002);
+    if (same) same.names.push(name);
+    else scales.push({ ptPerMeter, names: [name] });
+  }
+  const scaleRefs = scales.map((x) => ({ ptPerMeter: x.ptPerMeter, label: x.names.join('、') }));
+  return { ptPerNatural, sbPresets, scaleRefs };
 }
 // 画像の名前から、区別に要らない部分を除いた短い名前。{ 名前: 短い名前 }
 // 名前を _ で区切り、半分を超える名前に出てくる区切りを除く（拡張子も除く）

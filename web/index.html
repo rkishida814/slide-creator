@@ -93,8 +93,12 @@
         <label title="数値の右上のつまみを上下にドラッグしても変えられる">数値–バー間距離 <input id="sb-gap" type="number" min="0" step="0.5"> pt</label>
       </div>
       <div class="sb-row">
-        <label>このスライドのほかのバーの設定を使う <select id="sb-preset"></select></label>
+        <label>他画像と同じバー設定 <select id="sb-preset"></select></label>
         <label class="chk"><input type="checkbox" id="sb-all"> スライド内の他画像にも同一スケールバー設定を適用</label>
+      </div>
+      <div class="sb-row" id="sb-scale-row" hidden>
+        <label title="選んだ画像と、スライドの上で同じ長さが同じ大きさに見えるように、この画像のトリミングの範囲を広げる／狭める（範囲の中心はそのまま）">他画像のスケールに合わせて拡大縮小 <select id="sb-scale-from"></select></label>
+        <span id="sb-scale-msg" class="sb-hint"></span>
       </div>
     </div>
     <div class="crop-buttons">

@@ -5,7 +5,7 @@ import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx, SB_DEFAULT, sbN
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, align = 'center', valign = 'middle', lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets, otherImages = 0, cropFrom = [], gapOpt = false, graphSwitch = false }) {
+export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets, scaleRefs = [], otherImages = 0, cropFrom = [], gapOpt = false, graphSwitch = false }) {
   const dlg = $('#crop-dialog');
   const img = $('#crop-img');
   const rectEl = $('#crop-rect');
@@ -26,6 +26,22 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
     draw();
   };
   let [l, t, r, b] = crop;
+  // 他画像のスケールに合わせて拡大縮小（較正した画像だけ）
+  const scaleRow = $('#sb-scale-row');
+  const scaleMsg = $('#sb-scale-msg');
+  scaleMsg.textContent = '';
+  // いまの範囲と収め方で、スライドの上の 1 pt が元画像の何画素か（の逆数：元画像の 1 画素が何 pt か）
+  const ptPerNatNow = () => {
+    if (!cellPt) return ptPerNatural;
+    const sw = (r - l) * natural.w;
+    const sh = (b - t) * natural.h;
+    if (fitSel.value === 'cover') {
+      const c = coverPt || cellPt;
+      return Math.max(c.w / sw, c.h / sh);
+    }
+    if (fitSel.value === 'stretch') return cellPt.w / sw;
+    return Math.min(cellPt.w / sw, cellPt.h / sh);
+  };
 
   // 枠の縦横比（px の比）を、割合の空間での比に直す：(幅の割合 × W) / (高さの割合 × H) = cellAspect
   // 「ボックスいっぱいに広げる」では、既定の余白を付けない枠の縦横比を使う
@@ -157,6 +173,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
     delete sb.frame;
   }
   let sbCrop0 = [l, t, r, b];
+  // 開いたときのこの画像のバー（「他画像と同じバー設定」の一覧の先頭に、今の設定として出す）
+  const sbOpen = sb ? JSON.parse(JSON.stringify(sb)) : null;
   onCropMoved = () => {
     const [l0, t0, r0, b0] = sbCrop0;
     if (l0 === l && t0 === t && r0 === r && b0 === b) return;
@@ -207,7 +225,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
   setFields(sb);
   setLenStr(sb?.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '');
   // 同じスライドのほかのスケールバーの設定
-  presetSel.parentElement.hidden = !(sbPresets || []).length;
+  presetSel.parentElement.hidden = !(sbPresets || []).length && !(sb?.len > 0);
   allChk.parentElement.hidden = !(sbPresets || []).length;
   const num = (el, d) => (Number.isFinite(+el.value) && el.value !== '' ? +el.value : d);
   const look = () => ({
@@ -232,11 +250,12 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
       calibInfo.append(hint);
     }
     recalBtn.hidden = !calib;
+    scaleRow.hidden = !calib || !scaleRefs.length;
   };
   // 開いたときに書く（ダイアログは使い回すので、書かないと前に開いた画像の較正が残る）
   showCalib();
   // 画面の 1 pt が、このダイアログの画像の上で何 px か
-  const pxPerPt = () => (img.clientWidth / natural.w) / (ptPerNatural || 0.05);
+  const pxPerPt = () => (img.clientWidth / natural.w) / (ptPerNatNow() || ptPerNatural || 0.05);
   const shadow = (g, k) => [0.12, 0.12, 0.2, 0.2, 0.3, 0.3, 0.45, 0.65, 1].map((b) => `0 0 ${(g.size * b * k).toFixed(2)}px ${g.color}`).join(',');
   const drawSB = (preview) => {
     const W = img.clientWidth;
@@ -388,7 +407,47 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
     showCalib();
     drawSB();
   };
-  hoverMenu(presetSel, (sbPresets || []).map((p) => p.label), (i) => applyPreset(sbPresets[i]));
+  // 一覧の先頭は、この画像の今の設定（較正も）。選ぶと、開いたときの設定に戻す
+  const calibOpen = calib ? { ...calib } : null;
+  const ownPx = sbOpen ? barPx({ ...sbOpen, calib: calibOpen }) : null;
+  const ownLabel = sbOpen && sbOpen.len > 0 && sbOpen.unit
+    ? `${fmtLen(sbOpen.len, sbOpen.unit)}${ownPx ? ` = ${Math.round(ownPx * 10) / 10} pixels` : ''}（現在：この画像）`
+    : null;
+  const applyOwn = () => {
+    calDrag = null;
+    setFields(sbOpen);
+    setSbOn(true);
+    sb = { ...JSON.parse(JSON.stringify(sbOpen)), x: sb?.x ?? sbOpen.x, y: sb?.y ?? sbOpen.y };
+    setLenStr(fmtLen(sbOpen.len, sbOpen.unit));
+    calib = calibOpen ? { ...calibOpen } : null;
+    copiedCalib = false;
+    showCalib();
+    drawSB();
+  };
+  const presetItems = [...(ownLabel ? [{ label: ownLabel, own: true }] : []), ...(sbPresets || [])];
+  hoverMenu(presetSel, presetItems.map((p) => p.label), (i) => (presetItems[i].own ? applyOwn() : applyPreset(presetItems[i])));
+  // 選んだ画像と同じスケール（スライドの上で 1 m が何 pt か）になるように、範囲の中心を保って範囲を広げる／狭める。
+  // 画像からはみ出す分は、範囲を内側へずらす。画像全体でも足りないときは変えない
+  const applyScale = (ref) => {
+    const mpp = metersPerPx(calib);
+    const now = ptPerNatNow();
+    if (!mpp || !now || !(ref.ptPerMeter > 0)) return;
+    const f = now / (ref.ptPerMeter * mpp);
+    const w = (r - l) * f;
+    const h = (b - t) * f;
+    if (w > 1.0001 || h > 1.0001) {
+      scaleMsg.textContent = 'その画像に合わせるには、画像全体を使っても足りません（そこまで縮小できない）';
+      return;
+    }
+    scaleMsg.textContent = '';
+    const clamp = (v, hi) => Math.min(Math.max(v, 0), hi);
+    const nl = clamp((l + r) / 2 - w / 2, 1 - w);
+    const nt = clamp((t + b) / 2 - h / 2, 1 - h);
+    [l, t, r, b] = [nl, nt, Math.min(1, nl + w), Math.min(1, nt + h)];
+    draw();
+    drawSB();
+  };
+  hoverMenu($('#sb-scale-from'), scaleRefs.map((x) => x.label), (i) => applyScale(scaleRefs[i]));
   // トリミングの範囲を画像全体に戻す（画面は閉じない）
   $('#crop-clear').onclick = () => {
     [l, t, r, b] = [0, 0, 1, 1];
