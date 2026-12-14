@@ -1246,6 +1246,26 @@ function setupFrame() {
       break;
     }
   }
+  // 上下の分割で、長さで決めた部分の合計が分割の高さを超えているもの（外側の段が縮みすぎたなど）は、
+  // 分割そのものを足りない分だけ高くする（外側の段を伸ばし、下の空きのボックスを縮める）。1 つずつ処理する
+  if (!fitting && S.layer === 'main') {
+    S.autoFitTried ||= new Set();
+    for (const is of curSlide()?.issues || []) {
+      if (!(is.over > 0.001) || is.dir !== 'rows') continue;
+      const b = findBox(is.path);
+      if (!b || !b.src) continue;
+      const key = `over:${is.path}:${is.over.toFixed(3)}`;
+      if (S.autoFitTried.has(key)) continue;
+      S.autoFitTried.add(key);
+      S.mergeHist = !!(S.hist && S.hist.length > 1);
+      const r = growDown(b, Math.ceil(is.over * 100) / 100);
+      if (r) {
+        fitting = true;
+        break;
+      }
+      S.mergeHist = false;
+    }
+  }
   // 自由な位置のテキストボックスで、文字より大きいままのもの（開いたときなど）を、文字に合わせて縮める。
   // 横には伸ばさない（幅を決めて折り返している段落を 1 行に伸ばさないため）。1 つずつ処理する
   // ⌘Z で戻したところ（やり直しが残っている）では縮めない（縮めると新しい記録になり、やり直しが消えるため）

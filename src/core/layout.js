@@ -192,7 +192,8 @@ function layoutSplit(node, rect, style, path, ctx, depth) {
     const sumFixed = fixed.reduce((a, f) => a + (f ?? 0), 0);
     const room = Math.max(0, total - gap * (n - 1));
     scale = sumFixed > 0 ? room / sumFixed : 0;
-    ctx.issues.push({ level: 'warn', path, msg: '固定長と gap の合計が領域を超えるため、固定長を同じ割合で縮めて収めた' });
+    // over・dir：足りない長さと向き（編集画面が、外側を伸ばして直すのに使う）
+    ctx.issues.push({ level: 'warn', path, over: -free, dir, msg: '固定長と gap の合計が領域を超えるため、固定長を同じ割合で縮めて収めた' });
   }
   let pos = dir === 'rows' ? rect.y : rect.x;
   children.forEach((child, i) => {
