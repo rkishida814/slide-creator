@@ -132,6 +132,10 @@ html, body { margin: 0; padding: 0; background: #fff; }
 .pa.li.lih::before { content: none; }
 /* 下線：二重線と、画像の線（画像を文字の下に、縦横比を保たずに伸ばして敷く） */
 u.ud { text-decoration-style: double; }
+/* 上付き・下付きは PowerPoint と同じにする：文字は 2/3 の大きさ、上付きは文字の大きさの 30% 上、下付きは 25% 下（行の高さは変えない） */
+.txt sup, .txt sub { font-size: 66.7%; vertical-align: baseline; position: relative; line-height: 0; }
+.txt sup { top: -0.45em; }
+.txt sub { top: 0.375em; }
 u.ui { text-decoration: none; background-repeat: no-repeat; background-position: 0 100%; -webkit-box-decoration-break: clone; box-decoration-break: clone; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .missing { background: repeating-linear-gradient(45deg, #fdd, #fdd 10px, #fff 10px, #fff 20px); }
 .ol { border: 1px dashed rgba(128, 128, 128, .8); pointer-events: none; }
