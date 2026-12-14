@@ -6023,7 +6023,7 @@ function scalebarCtx(box) {
   const sbPresets = [...groups.values()].map(({ sb, images }, i) => {
     // 長さと、それが元画像の何 pixels か（較正）
     const bp = barPx(sb);
-    const len = (sb.len > 0 && sb.unit ? `${sb.len} ${sb.unit}` : '長さなし') + (bp ? ` = ${Math.round(bp * 10) / 10} pixels` : '');
+    const len = (sb.len > 0 && sb.unit ? `${sb.len} ${sb.unit}` : '長さなし') + (bp ? ` = ${Math.round(bp)} pixels` : '');
     const names = images.map((x) => short.get(x) || x).join('、');
     return { label: [len, ...differ.map((k) => looks[i][k])].join('・') + `（${names}）`, sb, image: images[0] };
   });

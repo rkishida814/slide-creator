@@ -1,1 +1,1 @@
-export const VERSION = 'v264（2026-12-14）';
+export const VERSION = 'v265（2026-12-14）';

@@ -39,10 +39,15 @@ export function fmtLen(len, unit) {
 }
 
 // 元画像の 1 画素が何メートルか（較正が無ければ null）
+// 較正の画素数は元画像の画素なので整数（前に小数で書いたもの（80.6 など）も、整数に丸めて使う）
+export function calibPx(calib) {
+  return calib && calib.px > 0 ? Math.max(1, Math.round(calib.px)) : null;
+}
 export function metersPerPx(calib) {
-  if (!calib || !(calib.px > 0) || !(calib.len > 0)) return null;
+  const px = calibPx(calib);
+  if (!px || !(calib.len > 0)) return null;
   const f = unitFactor(calib.unit);
-  return f == null ? null : (calib.len * f) / calib.px;
+  return f == null ? null : (calib.len * f) / px;
 }
 
 // バーの長さ（元画像の画素）

@@ -4,9 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>slide-creator</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" id="main-css">
 <script src="vendor/pptxgen.bundle.js"></script>
-<script type="module" src="app.js"></script>
+<script>
+// ブラウザは、このサイトの .js と .css を最大 10 分キャッシュから使う（ファイルごとに別々に）。そのため、新しい版を出した直後に
+// 一部のファイルだけ古いまま動くことがある。最新の版の番号をキャッシュを使わずに読み、自分のファイルをすべて ?v=版 付きで読む。
+// （読み込むモジュールを足したら、この一覧にも足す）
+(function () {
+  var v = '';
+  try {
+    var x = new XMLHttpRequest();
+    x.open('GET', 'version.js?t=' + Date.now(), false);
+    x.send();
+    v = (x.responseText.match(/VERSION = '([^']*)'/) || [])[1] || '';
+  } catch (e) {}
+  var q = '?v=' + encodeURIComponent(v || String(Date.now()));
+  document.getElementById('main-css').href = 'style.css' + q;
+  var files = ['app.js', 'crop.js', 'edit.js', 'graph.js', 'source.js', 'tiff.js', 'version.js', '../src/core/html.js', '../src/core/import.js', '../src/core/layout.js', '../src/core/linegeom.js', '../src/core/pptx.js', '../src/core/resolve.js', '../src/core/richtext.js', '../src/core/scalebar.js', '../src/core/units.js'];
+  var imports = {};
+  files.forEach(function (f) { var u = new URL(f, location.href).href; imports[u] = u + q; });
+  var map = document.createElement('script');
+  map.type = 'importmap';
+  map.textContent = JSON.stringify({ imports: imports });
+  document.head.appendChild(map);
+  var app = document.createElement('script');
+  app.type = 'module';
+  app.src = 'app.js' + q;
+  document.head.appendChild(app);
+})();
+</script>
 </head>
 <body>
 <header>

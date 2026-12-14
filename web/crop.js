@@ -1,6 +1,6 @@
 // トリミング画面。元画像の上で範囲を動かし、[左, 上, 右, 下]（0〜1）を返す。
 // 戻り値：{ crop: 配列 | 'clear'（全体）, fit: 収め方, ... }（適用）/ { remove: true }（画像を削除）/ null（戻る）
-import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx, SB_DEFAULT, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
+import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx, calibPx, SB_DEFAULT, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
 
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -185,7 +185,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     sb.y = r4(t + ((sb.y - t0) / (b0 - t0)) * (b - t));
     drawSB();
   };
-  let calib = sb?.calib && metersPerPx(sb.calib) ? { ...sb.calib } : null;
+  let calib = sb?.calib && metersPerPx(sb.calib) ? { ...sb.calib, px: calibPx(sb.calib) } : null;
   let sbDrag = null;
   let copiedCalib = false;
   // 較正に使える、いま引いた線の長さ（画素）。まだ自分で較正していない画像（ほかのバーから写した較正も含む）で線を引くと入る。
@@ -244,7 +244,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     calibInfo.replaceChildren();
     if (calib) {
       hint.textContent = copiedCalib ? '（ほかのバーから写した較正。倍率が違う画像なら「較正をやり直す」）' : '（バーを横にドラッグすると、切りのよい長さに合わせる）';
-      calibInfo.append(`較正：${Math.round(calib.px * 10) / 10} pixels = ${fmtLen(calib.len, calib.unit)}`, hint);
+      calibInfo.append(`較正：${calibPx(calib)} pixels = ${fmtLen(calib.len, calib.unit)}`, hint);
     } else {
       hint.textContent = '画像にもとからあるスケールバーの上を端から端まで横にドラッグし、その長さを下の欄に入れると較正します';
       calibInfo.append(hint);
@@ -400,7 +400,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
       setLenStr(fmtLen(src.len, src.unit));
     }
     if ((!calib || copiedCalib) && src.calib && metersPerPx(src.calib)) {
-      calib = { ...src.calib };
+      calib = { ...src.calib, px: calibPx(src.calib) };
       copiedCalib = true;
     }
     if (calib) delete sb.px;
@@ -411,7 +411,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   const calibOpen = calib ? { ...calib } : null;
   const ownPx = sbOpen ? barPx({ ...sbOpen, calib: calibOpen }) : null;
   const ownLabel = sbOpen && sbOpen.len > 0 && sbOpen.unit
-    ? `${fmtLen(sbOpen.len, sbOpen.unit)}${ownPx ? ` = ${Math.round(ownPx * 10) / 10} pixels` : ''}（現在：この画像）`
+    ? `${fmtLen(sbOpen.len, sbOpen.unit)}${ownPx ? ` = ${Math.round(ownPx)} pixels` : ''}（現在：この画像）`
     : null;
   const applyOwn = () => {
     calDrag = null;
