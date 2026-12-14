@@ -106,7 +106,7 @@ button.tool.on { background: var(--text); color: #fff; border-color: var(--text)
 .sb-tools { color: var(--text, #222); }
 .sb-tools[hidden] { display: none; }
 .sb-tools input[type=number] { width: 3.4em; }
-.sb-tools .sb-row { gap: 10px; }
+.sb-tools .sb-row { gap: 6px 10px; }
 #sb-len { width: 4em; }
 #sb-unit { margin-left: 2px; }
 .sb-tools .sep { flex: 1; }
@@ -354,7 +354,8 @@ aside.collapsed > .aside-toggle { align-self: center; margin: 8px 0 0; }
 
 /* トリミング画面の設定欄：1 行ずつ並べ、項目の途中では折り返さない。区切りの .sep は空きを取るだけ（灰色の線にしない） */
 .crop-tools { flex-direction: column; align-items: stretch; gap: 6px; color: var(--text, #222); }
-.crop-row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+/* 折り返したときの行の間も、行どうしの間（6px）と同じにする */
+.crop-row { display: flex; gap: 6px 16px; align-items: center; flex-wrap: wrap; }
 .crop-row[hidden] { display: none; }
 #crop-dialog .crop-row .sep, #crop-dialog .sb-row .sep { flex: 1; min-width: 8px; width: auto; height: auto; background: none; border: 0; margin: 0; }
 #crop-dialog label, #crop-dialog label.chk, #crop-dialog button { white-space: nowrap; }
@@ -456,9 +457,9 @@ dialog.graph-edit .ge-fix { font-size: 13px; display: flex; align-items: center;
 .swatch-x { padding: 0 3px; border: none; background: none; color: #6b7280; cursor: pointer; font-size: 14px; line-height: 1; }
 
 /* プルダウンの代わりの一覧（項目にマウスを乗せると、その設定を画面に出す） */
-.hm { position: relative; display: inline-block; }
-.hm-btn { padding: 2px 8px; border: 1px solid var(--line); border-radius: 5px; background: #fff; cursor: pointer; }
-.hm-list { position: absolute; left: 0; top: 100%; z-index: 60; min-width: 100%; max-width: 70vw; max-height: 50vh; overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); padding: 4px 0; }
+.hm { position: relative; display: inline-block; vertical-align: middle; line-height: 0; }
+.hm-btn { font: inherit; line-height: normal; height: 22px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: #fff; cursor: pointer; }
+.hm-list { line-height: normal; position: absolute; left: 0; top: 100%; z-index: 60; min-width: 100%; max-width: 70vw; max-height: 50vh; overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); padding: 4px 0; }
 .hm-list[hidden] { display: none; }
 .hm-item { padding: 4px 10px; white-space: nowrap; cursor: pointer; }
 .hm-item:hover { background: #e0e7ff; }
