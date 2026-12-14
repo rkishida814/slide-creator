@@ -2,7 +2,7 @@
 // 描く要素（rect / image / text）の絶対座標をキャンバスの単位で返す。
 // ファイルやブラウザに依存しない（ブラウザ版でもそのまま使う）。
 import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, isBgTree } from './units.js';
-import { barPx, sbStyle, fmtLen } from './scalebar.js';
+import { barPx, sbStyle, fmtLen, sbNatXY } from './scalebar.js';
 import { ptsBounds } from './linegeom.js';
 
 // 親から子へ引き継ぐ設定
@@ -298,8 +298,10 @@ function layoutImage(node, rect, style, path, ctx) {
     const X = (u) => disp.x + ((u / nat.w - l) / (r - l)) * disp.w;
     const Y = (v) => disp.y + ((v / nat.h - t) / (b - t)) * disp.h;
     const st = sbStyle(sb);
-    const x0 = Number(sb.x ?? 0.05) * nat.w;
-    const y0 = Number(sb.y ?? 0.92) * nat.h;
+    // 位置は、書いたトリミングの範囲（crop。収め方で切る前）の中の割合
+    const sp = sbNatXY(sb, node.crop);
+    const x0 = sp.x * nat.w;
+    const y0 = sp.y * nat.h;
     const u = ctx.unit;
     const sizeU = convert(st.size, 'pt', u);
     const bx1 = X(x0);

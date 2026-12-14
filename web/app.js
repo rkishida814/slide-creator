@@ -24,7 +24,7 @@ import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { openCrop } from './crop.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
 import { VERSION } from './version.js';
-import { sbStyle, SB_DEFAULT } from '../src/core/scalebar.js';
+import { sbStyle, SB_DEFAULT, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
 import { tiffToPng } from './tiff.js';
 
 const $ = (s) => document.querySelector(s);
@@ -1248,6 +1248,24 @@ function setupFrame() {
     if (fitTextBelow(p, doc)) {
       fitting = true;
       break;
+    }
+  }
+  // スケールバーの位置を、画像全体の中の割合（古い書き方）で書いてあるものは、今の位置のまま、トリミングした範囲の中の割合に書き直す
+  // （トリミングを変えても、バーが見えている範囲の中の同じ所に残るように）。⌘Z で戻したところでは書き直さない
+  if (!fitting && S.layer === 'main' && !(S.hist && S.histI < S.hist.length - 1)) {
+    const files = new Set();
+    for (const b of curSlide()?.boxes || []) {
+      const sb = b.node?.scalebar;
+      if (!b.src || !sb || typeof sb !== 'object' || sb.frame === 'crop' || sb.x == null || sb.y == null) continue;
+      const o = sbRelXY(Number(sb.x), Number(sb.y), b.node.crop);
+      const doc = S.files[b.src.file].doc;
+      for (const k of ['x', 'y', 'frame']) setProp(doc, b.src.path, ['scalebar', k], o[k]);
+      files.add(b.src.file);
+    }
+    if (files.size) {
+      S.mergeHist = !!(S.hist && S.hist.length > 1);
+      fitting = true;
+      sbWriteFiles(files);
     }
   }
   // 上下の分割で、長さで決めた部分の合計が分割の高さを超えているもの（外側の段が縮みすぎたなど）は、
@@ -8543,8 +8561,10 @@ async function sbMoveWrite(moves) {
     const sb = b.node.scalebar;
     const [l, t, r, bt] = im.crop;
     const doc = S.files[b.src.file].doc;
-    setProp(doc, b.src.path, ['scalebar', 'x'], r4(Number(sb.x ?? 0.05) + (dx / im.rect.w) * (r - l)));
-    setProp(doc, b.src.path, ['scalebar', 'y'], r4(Number(sb.y ?? 0.92) + (dy / im.rect.h) * (bt - t)));
+    // 画像全体の中の割合で動かし、トリミングした範囲の中の割合に直して書く
+    const n = sbNatXY(sb, b.node.crop);
+    const o = sbRelXY(n.x + (dx / im.rect.w) * (r - l), n.y + (dy / im.rect.h) * (bt - t), b.node.crop);
+    for (const k of ['x', 'y', 'frame']) setProp(doc, b.src.path, ['scalebar', k], o[k]);
     files.add(b.src.file);
   }
   await sbWriteFiles(files);

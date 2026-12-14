@@ -1,6 +1,6 @@
 // トリミング画面。元画像の上で範囲を動かし、[左, 上, 右, 下]（0〜1）を返す。
 // 戻り値：{ crop: 配列 | 'clear'（全体）, fit: 収め方, ... }（適用）/ { remove: true }（画像を削除）/ null（戻る）
-import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx, SB_DEFAULT } from '../src/core/scalebar.js';
+import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx, SB_DEFAULT, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
 
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -46,8 +46,11 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
     coverOpt.textContent = side ? `ボックスいっぱいに広げ、はみ出た${side}の部分を切る` : 'ボックスいっぱいに広げる';
   };
 
+  // トリミングの範囲を変えたら、スケールバーを範囲の中の同じ割合の所に動かす（保存する位置は範囲の中の割合なので）
+  let onCropMoved = null;
   const draw = () => {
     coverLabel();
+    onCropMoved?.();
     const W = img.clientWidth;
     const H = img.clientHeight;
     Object.assign(rectEl.style, {
@@ -151,6 +154,22 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
   const showGap = () => { gapRow.hidden = !gapOpt || fitSel.value !== 'contain'; };
   showGap();
   let sb = scalebar && typeof scalebar === 'object' ? JSON.parse(JSON.stringify(scalebar)) : null;
+  // この画面の中では、位置を画像全体の中の割合で扱う（閉じるときに、トリミングした範囲の中の割合に直す）
+  if (sb && sb.x != null && sb.y != null) {
+    Object.assign(sb, sbNatXY(sb, crop));
+    delete sb.frame;
+  }
+  let sbCrop0 = [l, t, r, b];
+  onCropMoved = () => {
+    const [l0, t0, r0, b0] = sbCrop0;
+    if (l0 === l && t0 === t && r0 === r && b0 === b) return;
+    sbCrop0 = [l, t, r, b];
+    if (!sb || sb.x == null || sb.y == null) return;
+    const r4 = (v) => Math.round(v * 10000) / 10000;
+    sb.x = r4(l + ((sb.x - l0) / (r0 - l0)) * (r - l));
+    sb.y = r4(t + ((sb.y - t0) / (b0 - t0)) * (b - t));
+    drawSB();
+  };
   let calib = sb?.calib && metersPerPx(sb.calib) ? { ...sb.calib } : null;
   let sbDrag = null;
   let copiedCalib = false;
@@ -336,7 +355,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
     setFields(src);
     setSbOn(true);
     sb = { ...(sb || {}) };
-    if (src.x != null && src.y != null) Object.assign(sb, { x: src.x, y: src.y });
+    // ほかのバーの位置：トリミングした範囲の中の割合なら、この画像の今の範囲の中の同じ割合にする
+    if (src.x != null && src.y != null) Object.assign(sb, src.frame === 'crop' ? { x: l + src.x * (r - l), y: t + src.y * (b - t) } : { x: src.x, y: src.y });
     else if (sb.x == null) Object.assign(sb, { x: 0.05, y: 0.92 });
     if (src.len > 0 && src.unit) {
       Object.assign(sb, { len: src.len, unit: src.unit });
@@ -421,6 +441,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
     lenIn.onchange();
     if (!sb) return null;
     const o = { ...sb, ...look() };
+    // 位置は、トリミングした範囲の中の割合で書く
+    if (o.x != null && o.y != null) Object.assign(o, sbRelXY(o.x, o.y, [l, t, r, b]));
     if (calib) o.calib = calib;
     else delete o.calib;
     // 既定と同じ値は書かない
@@ -541,6 +563,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, ali
   const restore = (j) => {
     const o = JSON.parse(j);
     [l, t, r, b] = o.c;
+    sbCrop0 = [l, t, r, b]; // 戻したバーの位置は、戻した範囲のときのもの（動かし直さない）
     sb = o.sb;
     calib = o.calib;
     copiedCalib = o.copiedCalib;

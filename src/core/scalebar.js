@@ -1,8 +1,9 @@
 // 画像のスケールバー。画像のボックスに次のように書く（位置と長さは、元画像の画素で決める）
 //   scalebar:
 //     calib: { px: 412.5, len: 10, unit: µm }  # 較正：元画像で 412.5 画素が 10 µm
-//     x: 0.05        # バーの左端（元画像の幅に対する割合）
-//     y: 0.92        # バーの高さ（元画像の高さに対する割合）
+//     x: 0.05        # バーの左端（トリミングした範囲の幅に対する割合。左端 0、右端 1）
+//     y: 0.92        # バーの高さ（トリミングした範囲の高さに対する割合。上端 0、下端 1）
+//     frame: crop    # x・y がトリミングした範囲の中の割合であること（無ければ、トリミングする前の元画像の中の割合。古い書き方）
 //     len: 5         # 長さ（unit の単位）
 //     unit: µm
 //     px: 200        # 較正していないときの、バーの長さ（元画像の画素）
@@ -81,4 +82,25 @@ export function sbStyle(sb) {
     bold: !!sb.bold,
     dx: Number(sb.dx ?? 0),
   };
+}
+
+// スケールバーの位置（x, y）。frame: crop のときは、トリミングした範囲（crop）の中の割合（左上 0、右下 1）。
+// frame が無い古い書き方は、トリミングする前の画像全体の中の割合
+export function sbCrop(crop) {
+  const c = Array.isArray(crop) && crop.length === 4 ? crop.map(Number) : [0, 0, 1, 1];
+  return c[0] < c[2] && c[1] < c[3] ? c : [0, 0, 1, 1];
+}
+// 画像全体の中の割合に直す
+export function sbNatXY(sb, crop) {
+  const x = Number(sb?.x ?? 0.05);
+  const y = Number(sb?.y ?? 0.92);
+  if (sb?.frame !== 'crop') return { x, y };
+  const [l, t, r, b] = sbCrop(crop);
+  return { x: l + x * (r - l), y: t + y * (b - t) };
+}
+// 画像全体の中の割合を、トリミングした範囲の中の割合に直す（4 桁に丸める）
+export function sbRelXY(x, y, crop) {
+  const [l, t, r, b] = sbCrop(crop);
+  const r4 = (v) => Math.round(v * 10000) / 10000;
+  return { x: r4((x - l) / (r - l)), y: r4((y - t) / (b - t)), frame: 'crop' };
 }
