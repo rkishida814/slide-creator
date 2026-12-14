@@ -175,9 +175,10 @@ function scalebarHTML(e, L) {
   const top = e.y - e.wu / 2 - (e.gapU ?? e.sizeU * 0.15) - lh;
   // 線は 100 倍の高さで描いて縦に 1/100 に縮める。細い線をそのまま描くと、ブラウザが拡大する前に高さを 1 画素単位に丸めるため、
   // 縦の位置によって 1 画素と 2 画素に分かれ、拡大すると同じ太さの線が倍近く違って見える。光彩は外側の枠に付ける（縮めると光彩も潰れるため）
-  const line = `<div class="sbar" style="position:absolute;left:${L(x)};top:${L(e.y - e.wu / 2)};width:${L(w)};height:${L(e.wu)};pointer-events:none;${filt}"><div style="width:100%;height:${L(e.wu * 100)};background:${e.color};transform:scaleY(0.01);transform-origin:0 0"></div></div>`;
+  const sbAttr = `data-sb="${esc(e.path)}"`;
+  const line = `<div class="sbar" ${sbAttr} style="position:absolute;left:${L(x)};top:${L(e.y - e.wu / 2)};width:${L(w)};height:${L(e.wu)};pointer-events:none;${filt}"><div style="width:100%;height:${L(e.wu * 100)};background:${e.color};transform:scaleY(0.01);transform-origin:0 0"></div></div>`;
   const text = e.label
-    ? `<div class="sbar" style="position:absolute;left:${L(x + w / 2 + (e.dxU || 0))};top:${L(top)};transform:translateX(-50%);white-space:nowrap;font-family:Arial,Helvetica,sans-serif;font-size:${e.size}pt;font-weight:${e.bold ? 700 : 400};line-height:${L(lh)};color:${e.color};pointer-events:none;${g ? `text-shadow:${glowCSS(g)};` : ''}">${esc(e.label)}</div>`
+    ? `<div class="sbar" ${sbAttr} style="position:absolute;left:${L(x + w / 2 + (e.dxU || 0))};top:${L(top)};transform:translateX(-50%);white-space:nowrap;font-family:Arial,Helvetica,sans-serif;font-size:${e.size}pt;font-weight:${e.bold ? 700 : 400};line-height:${L(lh)};color:${e.color};pointer-events:none;${g ? `text-shadow:${glowCSS(g)};` : ''}">${esc(e.label)}</div>`
     : '';
   return line + text;
 }

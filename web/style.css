@@ -463,3 +463,8 @@ dialog.graph-edit .ge-fix { font-size: 13px; display: flex; align-items: center;
 .hm-list[hidden] { display: none; }
 .hm-item { padding: 4px 10px; white-space: nowrap; cursor: pointer; }
 .hm-item:hover { background: #e0e7ff; }
+
+/* 揃える道具の真ん中：ボックスでは点、スケールバーでは真ん中を合わせるボタン */
+.align-bar .ab-mid { display: inline-flex; align-items: center; justify-content: center; }
+.align-bar .ab-mid [hidden] { display: none; }
+.align-bar .ab-sizes[hidden] { display: none; }

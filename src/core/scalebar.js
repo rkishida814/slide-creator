@@ -9,7 +9,7 @@
 //     color: black   # black / white
 //     glow: 3        # 光彩の大きさ（pt）。0 で無し。省略すると、黒は 3、白は 0
 //     width: 2.5     # 線の太さ（pt）
-//     size: 20       # 文字の大きさ（pt）
+//     size: 10       # 文字の大きさ（pt）
 //     gap: 3         # 文字と線の間（pt）
 //     bold: true     # 文字を太字にする
 //     dx: 0          # 文字を線の中央から横にずらす量（pt、右が正）
@@ -17,7 +17,7 @@
 const FACTOR = { pm: 1e-12, nm: 1e-9, 'µm': 1e-6, um: 1e-6, 'μm': 1e-6, mm: 1e-3, cm: 1e-2, m: 1 };
 const LADDER = ['nm', 'µm', 'mm'];
 
-export const SB_DEFAULT = { width: 3, size: 20, glow: 3, gap: 3 };
+export const SB_DEFAULT = { width: 3, size: 10, glow: 3, gap: 3 };
 
 export function unitFactor(u) {
   return FACTOR[String(u || '').trim()] ?? null;
