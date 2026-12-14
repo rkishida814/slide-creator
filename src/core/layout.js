@@ -185,10 +185,18 @@ function layoutSplit(node, rect, style, path, ctx, depth) {
   let sumRatio = 0;
   const fixed = ratio.map((r) => (typeof r === 'number' ? null : toUnit(r, ctx.unit)));
   fixed.forEach((f, i) => (f == null ? (sumRatio += ratio[i]) : (free -= f)));
-  if (free < -1e-9) ctx.issues.push({ level: 'error', path, msg: '固定長と gap の合計が領域を超える' });
+  // 固定長の合計が領域を超えるときは、固定長を同じ割合で縮めて領域に収める（はみ出して隣の枠に重なることを起こさない）。
+  // 比率で決めた部分は 0 になる
+  let scale = 1;
+  if (free < -1e-9) {
+    const sumFixed = fixed.reduce((a, f) => a + (f ?? 0), 0);
+    const room = Math.max(0, total - gap * (n - 1));
+    scale = sumFixed > 0 ? room / sumFixed : 0;
+    ctx.issues.push({ level: 'warn', path, msg: '固定長と gap の合計が領域を超えるため、固定長を同じ割合で縮めて収めた' });
+  }
   let pos = dir === 'rows' ? rect.y : rect.x;
   children.forEach((child, i) => {
-    const len = fixed[i] != null ? fixed[i] : sumRatio > 0 ? (Math.max(free, 0) * ratio[i]) / sumRatio : 0;
+    const len = fixed[i] != null ? fixed[i] * scale : sumRatio > 0 ? (Math.max(free, 0) * ratio[i]) / sumRatio : 0;
     const r = dir === 'rows' ? { x: rect.x, y: pos, w: rect.w, h: len } : { x: pos, y: rect.y, w: len, h: rect.h };
     walk(child, r, style, `${path}.${i}`, ctx, depth + 1, path);
     pos += len + gap;
