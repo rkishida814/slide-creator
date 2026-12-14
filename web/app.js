@@ -2061,7 +2061,7 @@ function frameEl(cls) {
   return $('#frame').contentDocument?.querySelector(`section.slide .${cls}`);
 }
 
-// 選んでいないボックスにマウスを乗せたら、青く示す
+// 選んでいないボックスにマウスを乗せたら、緑で示す（選んだボックスの青と区別する）
 function hover(box) {
   const el = frameEl('hov');
   if (!el) return;
@@ -2069,8 +2069,8 @@ function hover(box) {
   placeIn(el, show ? box.rect : null, show ? box.rotate || 0 : 0);
   const s = S.view?.s || 1;
   // 乗せたときの印は、選んだときより弱くする（線を細く薄く、塗りはごく薄く）
-  el.style.outline = `${1 / s}px solid rgba(37, 99, 235, .4)`;
-  el.style.background = 'rgba(37, 99, 235, .04)';
+  el.style.outline = `${1.5 / s}px solid rgba(22, 163, 74, .7)`;
+  el.style.background = 'rgba(22, 163, 74, .05)';
 }
 
 function showDrop(box) {
@@ -8610,8 +8610,8 @@ function sbHover(p) {
   const s = S.view?.s || 1;
   const pad = 3 / (s * S.ppu);
   placeIn(el, r && { x: r.x - pad, y: r.y - pad, w: r.w + 2 * pad, h: r.h + 2 * pad });
-  el.style.outline = `${1 / s}px solid rgba(37, 99, 235, .5)`;
-  el.style.background = 'rgba(37, 99, 235, .05)';
+  el.style.outline = `${1.5 / s}px solid rgba(22, 163, 74, .75)`;
+  el.style.background = 'rgba(22, 163, 74, .06)';
 }
 // スケールバーを動かした分（キャンバスの単位）を、画像の中の位置（割合）に直して書く。⌘Z 1 回で戻るよう 1 回として記録する
 async function sbMoveWrite(moves) {
