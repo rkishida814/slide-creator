@@ -8549,6 +8549,34 @@ async function sbMoveWrite(moves) {
   }
   await sbWriteFiles(files);
 }
+// 矢印キーで動かす。書き込んで描き直している間に押した分はためておき、終わってからまとめて動かす。
+// 前の矢印キーから 1 秒以内なら、前の書き換えと合わせて 1 回として記録する（⌘Z 1 回で戻る）
+async function sbNudge(dx, dy) {
+  const n = (S.sbNudge ||= { dx: 0, dy: 0, busy: false, t: 0 });
+  n.dx += dx;
+  n.dy += dy;
+  if (n.busy) return;
+  n.busy = true;
+  try {
+    while (Math.abs(n.dx) > 1e-9 || Math.abs(n.dy) > 1e-9) {
+      const items = sbSelList().map((p) => ({ path: p, rg: sbRange(p) })).filter((x) => x.rg);
+      if (!items.length) break;
+      const ddx = Math.max(Math.max(...items.map((x) => x.rg.lx)), Math.min(Math.min(...items.map((x) => x.rg.hx)), n.dx));
+      const ddy = Math.max(Math.max(...items.map((x) => x.rg.ly)), Math.min(Math.min(...items.map((x) => x.rg.hy)), n.dy));
+      n.dx = 0;
+      n.dy = 0;
+      if (Math.abs(ddx) < 1e-9 && Math.abs(ddy) < 1e-9) {
+        status('画像の端です。これより先には動かせません');
+        break;
+      }
+      if (Date.now() - n.t < 1000) S.mergeHist = true;
+      await sbMoveWrite(items.map((x) => ({ path: x.path, dx: ddx, dy: ddy })));
+      n.t = Date.now();
+    }
+  } finally {
+    n.busy = false;
+  }
+}
 async function sbWriteFiles(files) {
   let first = true;
   for (const f of files) {
@@ -9839,6 +9867,12 @@ function onKey(e) {
   const one1 = S.layer === 'main' && (S.sel || []).length === 1 && S.selected ? findBox(S.selected) : null;
   // 矢印キー：自由な位置の要素を少しずつ動かす（Shift を押しながらだと大きく。⌥ を押しながらだと、グループの子だけを動かす）
   const dirK = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  // スケールバーを選んでいるとき：矢印キーで少しずつ動かす（Shift で大きく）。画像からはみ出さない範囲。押し続けた分は ⌘Z 1 回で戻る
+  if (S.layer === 'main' && !mod && dirK && sbSelList().length) {
+    e.preventDefault();
+    const step = toUnit(e.shiftKey ? '0.1cm' : '0.01cm', S.layout.unit);
+    return sbNudge(dirK[0] * step, dirK[1] * step);
+  }
   if (one1 && !mod && dirK && one1.free && one1.src) {
     e.preventDefault();
     const step = toUnit(e.shiftKey ? '1cm' : '0.02cm', S.layout.unit);
@@ -9870,6 +9904,10 @@ function onKey(e) {
   }
   if (e.key === 'Escape') {
     if (S.tool) return setTool(null);
+    if ((S.sbSel || []).length) {
+      S.sbSel = [];
+      return applyView();
+    }
     if (S.layer === 'bg' && !(S.sel || []).length) return exitBgEdit();
     select(null);
   }
