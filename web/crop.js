@@ -138,6 +138,9 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   let calib = sb?.calib && metersPerPx(sb.calib) ? { ...sb.calib } : null;
   let sbDrag = null;
   let copiedCalib = false;
+  // 較正に使える、いま引いた線の長さ（画素）。まだ自分で較正していない画像（ほかのバーから写した較正も含む）で線を引くと入る。
+  // 引いたあとに長さの欄を書き換えたら、その線をその長さとして較正し直す（バーの長さを変えるのではなく）
+  let calDrag = null;
   let textDrag = null;
   let barDrag = null;
   let textDx = 0; // 文字の横のずれ（pt）。文字をドラッグして変える
@@ -259,6 +262,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   };
   recalBtn.onclick = () => {
     // 次にドラッグした線で、較正し直す
+    calDrag = null;
     calib = null;
     copiedCalib = false;
     showCalib();
@@ -267,7 +271,11 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   lenIn.onchange = () => {
     const v = parseLen(lenStr());
     if (!sb || !v) return drawSB();
-    if (!calib && sb.px > 0) {
+    if (calDrag) {
+      calib = { px: calDrag, len: v.len, unit: v.unit };
+      copiedCalib = false;
+      delete sb.px;
+    } else if (!calib && sb.px > 0) {
       calib = { px: sb.px, len: v.len, unit: v.unit };
       delete sb.px;
     }
@@ -288,6 +296,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   // ほかのバーの設定を使う：見た目・位置・長さを写す。この画像を自分で較正していなければ、そのバーの較正も写す
   // （前にほかのバーから写した較正は、選び直したバーの較正に置き換える）
   const applyPreset = (p) => {
+    calDrag = null;
     const src = p.sb;
     setFields(src);
     setSbOn(true);
@@ -348,6 +357,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     if (px < 3) return drawSB();
     const r4 = (v) => Math.round(v * 10000) / 10000;
     sb = { ...(sb || {}), x: r4(left / natural.w), y: r4(d.y / natural.h) };
+    calDrag = !calib || copiedCalib ? Math.round(px * 10) / 10 : null;
     if (calib) {
       // 較正済み：引いた長さを、切りのよい長さにし、バーもその長さにする
       Object.assign(sb, niceLen(px, calib));
@@ -359,6 +369,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
       const v = parseLen(lenStr());
       if (v) {
         calib = { px: sb.px, len: v.len, unit: v.unit };
+        copiedCalib = false;
         Object.assign(sb, v);
         delete sb.px;
       } else lenIn.focus();
