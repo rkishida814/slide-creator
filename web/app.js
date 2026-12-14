@@ -1416,7 +1416,7 @@ function closeGap(box, side, need) {
   const rows = side === 'top' || side === 'bottom';
   const dir = rows ? 'rows' : 'cols';
   const L = (b) => (rows ? b.rect.h : b.rect.w);
-  const d = L(box) - need;
+  let d = L(box) - need;
   if (d < 0.01) return;
   // 下で、列のいちばん下など：段ごと縮めて下の段を上に詰める（段の中のほかのボックスを切らない範囲で）
   if (side === 'bottom') {
@@ -1440,6 +1440,15 @@ function closeGap(box, side, need) {
       const i = kids.findIndex((x) => x.path === b.path);
       const j = side === 'bottom' || side === 'right' ? i + 1 : i - 1;
       if (i >= 0 && kids[j]) {
+        // 外側のボックスを縮めるときは、その中のほかのボックスを切らない分だけにする（同じ段に並ぶほかの列など）。
+        // 上と左右は、外側のボックスを縮めない（中のボックスを切らずに縮められるかを確かめられないため）
+        const extra = [];
+        if (b !== box) {
+          if (side !== 'bottom') return;
+          const room = Math.floor(roomBelow(b, extra) * 100) / 100;
+          if (room < 0.01) return;
+          d = Math.min(d, room);
+        }
         const u = S.layout.unit;
         const ratio = Array.isArray(parent.node.ratio) && parent.node.ratio.length === kids.length ? plain(parent.node.ratio) : Array(kids.length).fill(1);
         let k = null;
@@ -1453,6 +1462,7 @@ function closeGap(box, side, need) {
         change(i, -d);
         change(j, d);
         S.mergeHist = true;
+        for (const [sp, rt] of extra) setProp(S.files[sp.src.file].doc, sp.src.path, 'ratio', rt);
         return edit(parent, 'ratio', ratio);
       }
     }
@@ -1607,36 +1617,33 @@ function fitRowBelow(box, c, need) {
   if (!row || !row.src) return undefined;
   const cr = sizeCtrl(row, 'rows');
   if (!cr) return undefined;
-  const u = S.layout.unit;
-  const MIN = toUnit('0.05cm', u);
-  const len = (b) => `${round2(b.rect.h)}${u}`;
-  const roomOf = (b) => {
-    if (b.kind === 'empty') return { room: b.rect.h - MIN };
-    if (b.kind === 'image' && b.src) {
-      const n = imageNeed(b);
-      return n == null ? { room: 0 } : { room: b.rect.h - n };
-    }
-    return { room: 0 };
-  };
-  let d = box.rect.h - need;
+  // 高さが変わるのは cr.child（段そのもの、または段を含む外側のボックス）。その中のどのボックスも切らない分だけ縮める
   const extra = [];
-  for (const k of curSlide().boxes.filter((b) => b.parent === row.path)) {
-    if (k.kind === 'empty') continue;
-    if (k.kind === 'image') {
-      d = Math.min(d, roomOf(k).room);
-      continue;
-    }
-    if (k.kind !== 'split' || k.node?.split !== 'rows' || !k.src) return null;
-    const ks = curSlide().boxes.filter((b) => b.parent === k.path);
-    const last = ks[ks.length - 1];
-    if (!last || ks.length !== (k.node.children || []).length) return null;
-    d = Math.min(d, roomOf(last).room);
-    // 列の上のボックスの高さは保ち、いちばん下のボックスが残りを受け持つ
-    extra.push([k, ks.map((b, j) => (j === ks.length - 1 ? 1 : len(b)))]);
-  }
+  let d = Math.min(box.rect.h - need, roomBelow(cr.child, extra));
   d = Math.floor(d * 100) / 100;
   if (d < 0.01) return null;
-  return resizeAlong(cr, 'rows', row.rect.h - d, extra);
+  return resizeAlong(cr, 'rows', cr.child.rect.h - d, extra);
+}
+
+// ボックス b の高さを下から縮めるとき、中のどのボックスも切らずに縮められる量。
+// 空きは 0.05 cm まで、画像は画像（と余白）の高さまで縮められる。上下の分割は、いちばん下の部分が縮む
+// （その分割の比を、上の部分は長さ・いちばん下は残り、に書き直すものを extra に足す）。左右の分割は、並ぶどれもが縮められる量。
+// 文字・格子などは縮められない（0）
+function roomBelow(b, extra) {
+  const u = S.layout.unit;
+  if (b.kind === 'empty') return b.rect.h - toUnit('0.05cm', u);
+  if (b.kind === 'image' && b.src) {
+    const n = imageNeed(b);
+    return n == null ? 0 : b.rect.h - n;
+  }
+  if (b.kind !== 'split' || !b.src) return 0;
+  const ks = curSlide().boxes.filter((x) => x.parent === b.path);
+  if (!ks.length || ks.length !== (b.node.children || []).length) return 0;
+  if (b.node.split === 'cols') return Math.min(...ks.map((k) => roomBelow(k, extra)));
+  if (b.node.split !== 'rows') return 0;
+  const r = roomBelow(ks[ks.length - 1], extra);
+  if (r > 0) extra.push([b, ks.map((k, j) => (j === ks.length - 1 ? 1 : `${round2(k.rect.h)}${u}`))]);
+  return r;
 }
 
 // ボックスを d だけ下に伸ばす。上下の分割の中で、このボックスより下にある空きのボックスを近い順に縮めて、
@@ -9152,6 +9159,11 @@ function showVersion() {
   if (!el) return;
   el.textContent = VERSION;
   el.title = 'いま動いているバージョン';
+  // 開いたときだけでなく、2 分ごとと、タブに戻ったときにも確かめる（開いたままのページが、公開された新しい版に気づくように）
+  if (!showVersion.timer) {
+    showVersion.timer = setInterval(() => !el.classList.contains('old') && showVersion(), 120000);
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && !el.classList.contains('old') && showVersion());
+  }
   fetch(new URL('version.js', import.meta.url), { cache: 'no-store' })
     .then((r) => (r.ok ? r.text() : ''))
     .then((t) => {
