@@ -12,6 +12,12 @@ const DEFAULT_ORIGIN = 'https://graph-app-zzta.onrender.com';
 const CHART_PAGE = { scatter: 'scatter-plot', bar: 'bar-chart', box: 'box-plot', stacked: 'stacked-plot' };
 const READY_TIMEOUT = 120000; // graph-app のサーバー（Render）は、しばらく使われないと止まり、次に開くと動き出すまで 1 分ほどかかる
 const CALL_TIMEOUT = 60000;
+// グラフの画像の解像度（スライド上の大きさで何 dpi になる画素数で描かせるか）。PNG の書き出し（app.js の PNG_DPI）と同じ。
+// graph-app に倍率（pixelRatio）を渡して描かせる。渡さないと graph-app は画面の画素密度で描くので、
+// 作業した人の画面（Retina か、拡大表示か）で、固定した画像や書き出しの画質が変わってしまう。
+export const GRAPH_DPI = 300;
+// graph-app の 1px がスライドで ptPerPx pt のとき、GRAPH_DPI になる倍率
+const ratioOf = (it) => (it.ptPerPx > 0 ? Math.max(1, (it.ptPerPx / 72) * GRAPH_DPI) : undefined);
 
 export const GRAPH_RE = /\.ya?ml$/i;
 // グラフの YAML として扱うファイル（layout.yaml・テンプレート・取り込み用のレイアウトは除く）
@@ -163,16 +169,16 @@ async function renderAll(all, busy, tell) {
   // 3. その余白で描く（描き直しが要るものを、描いている印に加える）
   const marginsOf = (it) => ({ l: L.get(it), r: R.get(it), t: T.get(it), b: B.get(it) });
   const n0 = busy.size;
-  for (const it of items) if (!imgCache.has(`${keyOf(it)}\u0000${JSON.stringify(marginsOf(it))}`)) busy.add(it.key ?? it.src);
+  for (const it of items) if (!imgCache.has(`${keyOf(it)}\u0000${JSON.stringify(marginsOf(it))}\u0000${ratioOf(it) ?? ''}`)) busy.add(it.key ?? it.src);
   for (const it of all) if (it.error) busy.delete(it.key ?? it.src);
   if (busy.size !== n0) tell();
   const res = new Map();
   await Promise.all(items.map(async (it) => {
     const margins = marginsOf(it);
-    const k = `${keyOf(it)}\u0000${JSON.stringify(margins)}`;
+    const k = `${keyOf(it)}\u0000${JSON.stringify(margins)}\u0000${ratioOf(it) ?? ''}`;
     try {
     if (!imgCache.has(k)) {
-      const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), margins, format: 'png' });
+      const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), margins, format: 'png', pixelRatio: ratioOf(it) });
       const blob = dataURLToBlob(r.image);
       const img = await new Promise((ok, ng) => {
         const im = new Image();
