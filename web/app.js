@@ -6035,11 +6035,17 @@ function scalebarCtx(box) {
     if (!mpp || !oe) continue;
     const ptPerMeter = ((oe.rect.w / PER_INCH[u]) * 72) / ((oe.crop[2] - oe.crop[0]) * oe.natural.w) / mpp;
     const name = short.get(String(o.node.image)) || String(o.node.image);
+    // その画像のバー：「1 µm = 402 pixels」（他画像と同じバー設定の一覧と同じ書き方）
+    const osb = plain(o.node.scalebar);
+    const obp = barPx(osb);
+    const bar = (osb.len > 0 && osb.unit ? `${osb.len} ${osb.unit}` : '長さなし') + (obp ? ` = ${Math.round(obp)} pixels` : '');
     const same = scales.find((x) => Math.abs(x.ptPerMeter / ptPerMeter - 1) < 0.002);
-    if (same) same.names.push(name);
-    else scales.push({ ptPerMeter, names: [name] });
+    if (same) {
+      same.names.push(name);
+      if (!same.bars.includes(bar)) same.bars.push(bar);
+    } else scales.push({ ptPerMeter, names: [name], bars: [bar] });
   }
-  const scaleRefs = scales.map((x) => ({ ptPerMeter: x.ptPerMeter, label: x.names.join('、') }));
+  const scaleRefs = scales.map((x) => ({ ptPerMeter: x.ptPerMeter, label: `${x.bars.join('／')}（${x.names.join('、')}）` }));
   return { ptPerNatural, sbPresets, scaleRefs };
 }
 // 画像の名前から、区別に要らない部分を除いた短い名前。{ 名前: 短い名前 }
