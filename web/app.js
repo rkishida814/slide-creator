@@ -137,7 +137,7 @@ async function openSource(source) {
     $('#project-name').textContent = source.name + (source.memory ? '（未保存）' : source.writable ? '' : '（見本）');
     document.title = `${source.name} — slide-creator`;
     $('#empty').hidden = true;
-    for (const id of ['#btn-pptx', '#btn-pdf']) $(id).disabled = false;
+    $('#btn-export').disabled = false;
     await rebuild();
     status('');
   } catch (e) {
@@ -9733,7 +9733,7 @@ async function exportPPTX() {
   if (!S.layout) return;
   // 進み具合：文字の測定 0〜5%、画像の読み込み 5〜70%、ファイルの組み立て・圧縮 70〜100%
   const L = 'PPTX を書き出し中';
-  const busy = $('#btn-pptx');
+  const busy = $('#btn-export');
   busy.disabled = true;
   try {
     status('PPTX を作成中…');
@@ -9764,6 +9764,128 @@ async function exportPPTX() {
     showLoad(null);
     busy.disabled = !S.layout;
   }
+}
+
+// PNG：スライドごとに 1 枚の画像（fig1.png, fig2.png …）。まわりの余白（スライドの背景だけの部分）は切り落とす。
+// 解像度は 300 dpi（長い辺が 10000 画素を超えるときは、それに収まるまで下げる）。
+// 作り方：スライドの HTML を SVG（foreignObject）に入れて canvas に描く。画像とウェブフォントは、SVG の中に data URL で埋め込む
+// （SVG の画像は外のファイルを読めないため）。フォントは、スライドで使う文字を含む分だけ埋め込む
+const PNG_DPI = 300;
+const PNG_MAX = 10000;
+async function exportPNG() {
+  if (!S.layout) return;
+  const L = 'PNG を書き出し中';
+  const busy = $('#btn-export');
+  busy.disabled = true;
+  try {
+    const html = renderHTML(S.layout, { srcURL: (src) => S.imageURLs.get(src) || '' });
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const sections = [...doc.querySelectorAll('section.slide')];
+    // 画像を data URL に（同じ画像は 1 回だけ読む）
+    const imgs = [...doc.querySelectorAll('img')];
+    const cache = new Map();
+    let n = 0;
+    for (const im of imgs) {
+      const u = im.getAttribute('src') || '';
+      if (u && !u.startsWith('data:')) {
+        if (!cache.has(u)) cache.set(u, await fetch(u).then((r) => r.blob()).then(blobToDataURL).catch(() => ''));
+        im.setAttribute('src', cache.get(u));
+      }
+      showLoad((0.4 * ++n) / Math.max(1, imgs.length), `画像 ${n}/${imgs.length}`, L);
+    }
+    showLoad(0.4, 'フォントを埋め込み中', L);
+    const fontCSS = await inlineWebFonts(doc);
+    const css = [...doc.querySelectorAll('style')].map((s) => s.textContent).join('\n');
+    const unit = S.layout.unit;
+    const cssPx = (v) => (v / PER_INCH[unit]) * 96; // CSS の px（1 インチ = 96px）
+    const Wc = cssPx(S.layout.width);
+    const Hc = cssPx(S.layout.height);
+    let k = PNG_DPI / 96;
+    k = Math.min(k, PNG_MAX / Math.max(Wc, Hc));
+    const W = Math.round(Wc * k);
+    const H = Math.round(Hc * k);
+    const files = [];
+    for (let i = 0; i < sections.length; i++) {
+      showLoad(0.45 + (0.5 * i) / sections.length, `スライド ${i + 1}/${sections.length} を描画中`, L);
+      const body = new XMLSerializer().serializeToString(sections[i]);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject x="0" y="0" width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${Wc}px;height:${Hc}px;transform:scale(${k});transform-origin:0 0"><style>${fontCSS}\n${css}\nhtml,body{margin:0}</style>${body}</div></foreignObject></svg>`;
+      const img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      await img.decode();
+      await new Promise((r) => setTimeout(r, 50)); // 埋め込んだフォントで描き終えるのを待つ
+      const cv = document.createElement('canvas');
+      cv.width = W;
+      cv.height = H;
+      const g = cv.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, W, H);
+      g.drawImage(img, 0, 0, W, H);
+      const out = trimCanvas(cv);
+      files.push([`fig${i + 1}.png`, await new Promise((r) => out.toBlob(r, 'image/png'))]);
+    }
+    showLoad(0.97, '保存中', L);
+    if (S.source.writable && !S.source.memory) {
+      for (const [name, blob] of files) await S.source.writeFile(`out/${name}`, blob);
+      status(`out/ に ${files.map((f) => f[0]).join(', ')} を書き出しました`);
+    } else {
+      for (const [name, blob] of files) download(blob, name);
+      status(`${files.map((f) => f[0]).join(', ')} をダウンロードしました`);
+    }
+  } catch (e) {
+    status(`PNG を作れません: ${e.message}`, true);
+  } finally {
+    showLoad(null);
+    busy.disabled = !S.layout;
+  }
+}
+
+// まわりの余白（背景の白だけの行と列）を切り落とした canvas を返す。何も描いていなければそのまま
+function trimCanvas(cv) {
+  const { width: W, height: H } = cv;
+  const d = cv.getContext('2d').getImageData(0, 0, W, H).data;
+  const blank = (i) => d[i] > 250 && d[i + 1] > 250 && d[i + 2] > 250;
+  let top = 0, bottom = H - 1, left = 0, right = W - 1;
+  const rowBlank = (y) => { for (let x = 0; x < W; x++) if (!blank((y * W + x) * 4)) return false; return true; };
+  const colBlank = (x) => { for (let y = top; y <= bottom; y++) if (!blank((y * W + x) * 4)) return false; return true; };
+  while (top < H && rowBlank(top)) top++;
+  if (top >= H) return cv;
+  while (bottom > top && rowBlank(bottom)) bottom--;
+  while (left < W && colBlank(left)) left++;
+  while (right > left && colBlank(right)) right--;
+  const out = document.createElement('canvas');
+  out.width = right - left + 1;
+  out.height = bottom - top + 1;
+  out.getContext('2d').drawImage(cv, left, top, out.width, out.height, 0, 0, out.width, out.height);
+  return out;
+}
+
+// スライドの HTML が読み込むウェブフォント（Google Fonts）を、使う文字を含む分だけ data URL の @font-face にする
+async function inlineWebFonts(doc) {
+  const text = doc.body.textContent || '';
+  const codes = new Set([...text].map((c) => c.codePointAt(0)));
+  const inRange = (ranges) => ranges.some(([a, b]) => [...codes].some((c) => c >= a && c <= b));
+  const parts = [];
+  for (const l of doc.querySelectorAll('link[rel=stylesheet]')) {
+    const href = l.getAttribute('href');
+    if (!href || !/^https:\/\/fonts\.googleapis\.com\//.test(href)) continue;
+    const cssText = await fetch(href).then((r) => r.text()).catch(() => '');
+    for (const face of cssText.match(/@font-face\s*{[^}]*}/g) || []) {
+      const ur = face.match(/unicode-range:\s*([^;]+);/);
+      const ranges = ur
+        ? ur[1].split(',').map((t) => {
+            const [a, b] = t.trim().replace(/^U\+/i, '').split('-');
+            if (a.includes('?')) return [parseInt(a.replace(/\?/g, '0'), 16), parseInt(a.replace(/\?/g, 'F'), 16)];
+            return [parseInt(a, 16), parseInt(b || a, 16)];
+          })
+        : [[0, 0x10ffff]];
+      if (!inRange(ranges)) continue;
+      const url = face.match(/url\(([^)]+)\)/)?.[1]?.replace(/["']/g, '');
+      if (!url) continue;
+      const data = await fetch(url).then((r) => r.blob()).then(blobToDataURL).catch(() => null);
+      if (data) parts.push(face.replace(url, data));
+    }
+  }
+  return parts.join('\n');
 }
 
 // 画像の線（<u img=…>）の位置と、文字の下地の大きさを、隠した画面に全部のスライドを描いて測る
@@ -10106,8 +10228,10 @@ $('#btn-aside').onclick = () => {
   applyView();
 };
 $('#btn-save').onclick = save;
-$('#btn-pptx').onclick = exportPPTX;
-$('#btn-pdf').onclick = exportPDF;
+// 書き出す形式は、前回選んだものを覚えておく
+$('#export-kind').value = localStorage.getItem('export-kind') || 'pptx';
+$('#export-kind').onchange = () => localStorage.setItem('export-kind', $('#export-kind').value);
+$('#btn-export').onclick = () => ({ pptx: exportPPTX, pdf: exportPDF, png: exportPNG })[$('#export-kind').value]?.();
 $('#btn-split').onclick = openSplitGrid;
 $('#btn-merge').onclick = () => mergeSelection();
 // 「複製して追加」ボタン：自由な位置のテキストボックスを 1 つ選んでいるときは、グループ追加（子なら、グループ離脱）にする
