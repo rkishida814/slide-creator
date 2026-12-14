@@ -143,6 +143,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   let calDrag = null;
   let textDrag = null;
   let barDrag = null;
+  // スケールバー（線か数値）を一度押したら、数値の右上に小さなつまみを出す。数値だけを動かすのは、このつまみをドラッグしたときだけ
+  let sbPicked = false;
   let textDx = 0; // 文字の横のずれ（pt）。文字をドラッグして変える
   sbBtn.hidden = !sbOK;
   // スケールバーのボタンは入／切。入のときだけ下の設定の欄を開く（スケールバーがあれば入で開く）
@@ -221,11 +223,16 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     const hh = Math.max(14, lw + 10);
     Object.assign(hit.style, { position: 'absolute', left: `${x}px`, top: `${y - hh / 2}px`, width: `${w}px`, height: `${hh}px`, cursor: 'move', pointerEvents: 'auto' });
     hit.title = 'ドラッグして、線と文字を一緒に動かす';
-    hit.onpointerdown = (e) => {
+    const grabBar = (e) => {
       e.preventDefault();
       e.stopPropagation();
       barDrag = { p0: natPt(e), x0: sb.x, y0: sb.y, wN: px / natural.w };
+      if (!sbPicked) {
+        sbPicked = true;
+        drawSB();
+      }
     };
+    hit.onpointerdown = grabBar;
     layer.append(hit);
     const label = sb.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '';
     if (label) {
@@ -233,18 +240,30 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
       const t = document.createElement('div');
       t.className = 'sb-label';
       t.textContent = label;
-      t.title = 'ドラッグして、文字だけを動かす';
+      t.title = 'ドラッグして、線と文字を一緒に動かす';
       Object.assign(t.style, {
         position: 'absolute', left: `${x + w / 2 + st.dx * k}px`, pointerEvents: 'auto', cursor: 'move', userSelect: 'none', top: `${y - lw / 2 - st.gap * k - lh}px`, transform: 'translateX(-50%)', whiteSpace: 'nowrap',
         fontFamily: 'Arial, Helvetica, sans-serif', fontSize: `${st.size * k}px`, fontWeight: st.bold ? '700' : '400', lineHeight: `${lh}px`, color: st.color,
         textShadow: st.glow ? shadow(st.glow, k) : 'none',
       });
-      t.onpointerdown = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        textDrag = { x: e.clientX, y: e.clientY, gap: look().gap, dx: textDx };
-      };
+      t.onpointerdown = grabBar;
       layer.append(t);
+      if (sbPicked) {
+        // 数値だけを動かすつまみ（数値の右上の角）
+        const g = document.createElement('div');
+        g.className = 'sb-grip';
+        g.title = 'ドラッグして、数値だけを動かす';
+        g.innerHTML = '<svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 1v8M1 5h8"/><path d="M3.5 2.5L5 1l1.5 1.5M3.5 7.5L5 9l1.5-1.5M2.5 3.5L1 5l1.5 1.5M7.5 3.5L9 5l-1.5 1.5"/></svg>';
+        const tl = t.offsetLeft - t.offsetWidth / 2;
+        // 行の高さの上の空きを除いた、文字の上端の右に置く
+        Object.assign(g.style, { left: `${tl + t.offsetWidth}px`, top: `${t.offsetTop + (lh - st.size * k) / 2 - 6}px` });
+        g.onpointerdown = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          textDrag = { x: e.clientX, y: e.clientY, gap: look().gap, dx: textDx };
+        };
+        layer.append(g);
+      }
     }
   };
   const natPt = (e) => {
@@ -325,6 +344,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   layer.onpointerdown = (e) => {
     e.preventDefault();
     e.stopPropagation();
+    sbPicked = false;
     const p = natPt(e);
     sbDrag = { x0: p.x, y: p.y, x1: p.x };
   };
