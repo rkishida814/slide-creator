@@ -205,11 +205,17 @@ function textRuns(text, f, paraSpace, glow, size = 24, lineHeight = 1.2) {
  * @param JSZip  Node では jszip、ブラウザでは window.JSZip
  * @param type   'nodebuffer' / 'blob' / 'arraybuffer'
  */
-export async function finishPPTX(pres, JSZip, type) {
+// onProgress(割合 0〜1, 説明)：進み具合を知らせる（書かなくてよい）
+export async function finishPPTX(pres, JSZip, type, onProgress) {
+  const tell = (f, d) => onProgress?.(f, d);
+  tell(0, 'ファイルを組み立て中');
   const buf = await pres.write({ outputType: 'arraybuffer' });
   const zip = await JSZip.loadAsync(buf);
+  const slideFiles = Object.keys(zip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+  let done = 0;
   for (const name of Object.keys(zip.files)) {
     if (!/^ppt\/slides\/slide\d+\.xml$/.test(name)) continue;
+    tell(0.2 + (0.3 * done++) / Math.max(1, slideFiles.length), `スライド ${done}/${slideFiles.length} を仕上げ中`);
     let xml = await zip.file(name).async('string');
     // 文字のフォント：英語用（latin・cs）と日本語用（ea）に分ける。ea の文字コードの指定は日本語（Shift_JIS）にする
     xml = xml.replace(/<a:(latin|ea|cs) typeface="([^"|]*)\|([^"]*)"([^>]*?)\/>/g, (m, kind, latin, ja, rest) =>
@@ -229,5 +235,5 @@ export async function finishPPTX(pres, JSZip, type) {
     }
     zip.file(name, xml);
   }
-  return zip.generateAsync({ type, compression: 'DEFLATE' });
+  return zip.generateAsync({ type, compression: 'DEFLATE' }, (m) => tell(0.5 + 0.5 * (m.percent / 100), '圧縮中'));
 }

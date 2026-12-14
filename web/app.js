@@ -149,7 +149,8 @@ async function openSource(source) {
 }
 
 // フォルダを開いているあいだの進み具合（frac は 0〜1。null で消す）
-function showLoad(frac, detail) {
+// 進み具合の表示（フォルダを開く・書き出す）。label は「読み込み中」「PPTX を書き出し中」など
+function showLoad(frac, detail, label = '読み込み中') {
   let el = $('#load-prog');
   if (frac == null) {
     if (el) el.hidden = true;
@@ -164,7 +165,7 @@ function showLoad(frac, detail) {
   }
   el.hidden = false;
   const pct = Math.round(Math.max(0, Math.min(1, frac)) * 100);
-  el.querySelector('.lp-text').textContent = `読み込み中 ${pct}%${detail ? `（${detail}）` : ''}`;
+  el.querySelector('.lp-text').textContent = `${label} ${pct}%${detail ? `（${detail}）` : ''}`;
   el.querySelector('.lp-fill').style.width = `${pct}%`;
 }
 
@@ -9730,12 +9731,26 @@ const blobToDataURL = (blob) =>
 
 async function exportPPTX() {
   if (!S.layout) return;
+  // 進み具合：文字の測定 0〜5%、画像の読み込み 5〜70%、ファイルの組み立て・圧縮 70〜100%
+  const L = 'PPTX を書き出し中';
+  const busy = $('#btn-pptx');
+  busy.disabled = true;
   try {
     status('PPTX を作成中…');
+    showLoad(0, '文字を測定中', L);
     const { underlines, textBgs } = await measureForPPTX();
-    const pres = await buildPPTX(window.PptxGenJS, S.layout, async (src) => ({ data: await blobToDataURL(S.graphs.get(src)?.blob || (await (CONV_RE.test(src) ? heicBlob(src) : S.source.readBlob(src)))) }), { underlines, textBgs });
-    const blob = await finishPPTX(pres, window.JSZip, 'blob');
+    const nImg = S.layout.slides.reduce((n, s) => n + s.elements.filter((e) => e.type === 'image').length, 0);
+    let nDone = 0;
+    showLoad(0.05, nImg ? `画像 0/${nImg}` : '', L);
+    const pres = await buildPPTX(window.PptxGenJS, S.layout, async (src) => {
+      const data = await blobToDataURL(S.graphs.get(src)?.blob || (await (CONV_RE.test(src) ? heicBlob(src) : S.source.readBlob(src))));
+      nDone = Math.min(nImg, nDone + 1);
+      showLoad(0.05 + 0.65 * (nImg ? nDone / nImg : 1), `画像 ${nDone}/${nImg}`, L);
+      return { data };
+    }, { underlines, textBgs });
+    const blob = await finishPPTX(pres, window.JSZip, 'blob', (f, d) => showLoad(0.7 + 0.3 * f, d, L));
     const name = `${S.source.name}.pptx`;
+    showLoad(1, '保存中', L);
     if (S.source.writable && !S.source.memory) {
       await S.source.writeFile(`out/${name}`, blob);
       status(`out/${name} に書き出しました`);
@@ -9745,6 +9760,9 @@ async function exportPPTX() {
     }
   } catch (e) {
     status(`PPTX を作れません: ${e.message}`, true);
+  } finally {
+    showLoad(null);
+    busy.disabled = !S.layout;
   }
 }
 
@@ -9830,14 +9848,23 @@ async function exportPDF() {
   if (!S.layout) return;
   const { root, links, cleanup } = mountPrint();
   status('印刷画面で「PDFに保存」を選んでください');
+  // 進み具合：フォント 0〜30%、画像 30〜100%（読み込み終えたら印刷画面を出す）
+  const L = 'PDF を準備中';
   try {
+    showLoad(0, 'フォントを読み込み中', L);
     // フォントと画像を読み込み終えてから印刷する（待たないと、日本語が別のフォントで PDF に入る）
     await Promise.all(links.map((l) => new Promise((r) => { l.onload = l.onerror = r; })));
     await loadUsedFonts(document);
-    await Promise.all([...root.querySelectorAll('img')].map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }))));
+    const imgs = [...root.querySelectorAll('img')];
+    let done = imgs.filter((i) => i.complete).length;
+    const tell = () => showLoad(0.3 + 0.7 * (imgs.length ? done / imgs.length : 1), `画像 ${done}/${imgs.length}`, L);
+    tell();
+    await Promise.all(imgs.map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = () => { done++; tell(); r(); }; }))));
+    showLoad(null);
     window.addEventListener('afterprint', cleanup, { once: true });
     window.print();
   } catch (e) {
+    showLoad(null);
     cleanup();
     status(`PDF を作れません: ${e.message}`, true);
   }
