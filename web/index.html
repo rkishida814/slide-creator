@@ -65,15 +65,15 @@
     <div id="crop-area"><img id="crop-img" alt=""><div id="crop-rect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div><div id="sb-layer" hidden></div></div>
     <div class="crop-tools">
       <div class="crop-row">
-        <label>収め方 <select id="crop-fit"></select></label>
-        <label class="chk"><input type="checkbox" id="crop-lock"> ボックスと同じ縦横比にする</label>
+        <label><select id="crop-fit" title="収め方"></select></label>
+        <label class="chk"><input type="checkbox" id="crop-lock"> ボックスと同じ縦横比</label>
         <span id="crop-values"></span>
       </div>
       <div class="crop-row" id="crop-from-row">
-        <label>ほかの画像と同じトリミングにする <select id="crop-from"></select></label>
+        <label>他画像と同じトリミング設定 <select id="crop-from"></select></label>
       </div>
       <div class="crop-row" id="crop-all-row">
-        <label class="chk"><input type="checkbox" id="crop-all"> このスライドのほかの画像も同じトリミングの大きさにする（位置はそれぞれのまま）</label>
+        <label class="chk"><input type="checkbox" id="crop-all"> スライド内の他画像にも同一トリミングを実行</label>
       </div>
       <div class="crop-row" id="crop-gap-row">
         <label class="chk"><input type="checkbox" id="crop-gap"> 画像の上下の余白をトリミングに合わせて詰める</label>
@@ -100,7 +100,7 @@
       </div>
       <div class="sb-row">
         <label>このスライドのほかのバーの設定を使う <select id="sb-preset"></select></label>
-        <label class="chk"><input type="checkbox" id="sb-all"> このスライドのほかのスケールバーも同じ設定にする</label>
+        <label class="chk"><input type="checkbox" id="sb-all"> スライド内の他画像にも同一スケールバー設定を適用</label>
       </div>
     </div>
     <div class="crop-buttons">
