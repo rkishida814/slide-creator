@@ -5662,10 +5662,8 @@ function imageFields(box, node, inh) {
   );
   if (isGraphSrc(node.image)) fs.append(graphGroupRow(box, node));
   const acts = h('div', 'actions');
-  acts.append(btn('画像を見ながらトリミング…', () => cropDialog(box, node, el)));
   // 画像の上下に隙間があるときだけ、詰めるボタンを出す
   if (el && imageHasGap(box)) acts.append(btn('画像の上下の余白を詰める', () => fitImageBelow(box)));
-  if (node.crop) acts.append(btn('トリミングを外す', () => edit(box, 'crop', undefined)));
   fs.append(acts);
   if (el) fs.append(h('div', 'note', `元画像 ${el.natural.w} × ${el.natural.h} px、表示する大きさ ${fmt(el.rect.w)} × ${fmt(el.rect.h)} ${S.layout.unit}、解像度 ${el.dpi} dpi`));
   return fs;
@@ -8133,13 +8131,6 @@ function bgRows(cur, write, opts = {}) {
       const { crop: _c, ...rest } = base;
       return write(c ? { ...rest, crop: c } : rest);
     };
-    const cropRow = h2(...crop.map((c, i) => numEl(c, '', (v) => {
-      const next = [...crop];
-      next[i] = +v;
-      setCrop(next);
-    }, 0.01)));
-    cropRow.classList.add('crop4');
-    rows.push(row('トリミング', cropRow));
     const acts = h('div', 'actions');
     acts.append(btn('画像を見ながらトリミング…', async () => {
       const nat = S.imageSizes.get(String(base.image));
