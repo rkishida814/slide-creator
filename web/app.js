@@ -4524,7 +4524,7 @@ function renderPropsInner() {
   const u = S.layout.unit;
   // 中身の無いボックスは、初めから文字のボックスとして扱う
   const kind = box.kind === 'empty' ? 'text' : box.kind;
-  el.append(h('p', 'meta', `${box.kind === 'arrow' ? LINE_LABEL[box.line] : KIND_LABEL[kind]}　${fmt(box.rect.w)} × ${fmt(box.rect.h)} ${u}`));
+  if (box.kind === 'arrow') el.append(h('p', 'meta', `${LINE_LABEL[box.line]}　${fmt(box.rect.w)} × ${fmt(box.rect.h)} ${u}`));
   if (!box.src) return;
   const mode = box.src.mode;
   if (mode === 'shared') el.append(h('p', 'warn', 'このボックスは、複数のスライドで共通に使うボックスの組み合わせ（テンプレート）の一部です。変えると、このテンプレートを使う全てのスライドが変わります。'));
@@ -4533,37 +4533,18 @@ function renderPropsInner() {
     el.append(arrowFields(box));
     return;
   }
-  // 種類
-  const fsSize = box.free ? freeRectFields(box) : sizeFields(box);
-  if (fsSize) el.append(fsSize);
-  // 文字・画像は、プレビューのボックスに直接書き、サポートパネルで設定する（この欄には出さない）
-  if (isLeaf(box) && !box.free && S.importFor !== box.path) {
-    el.append(row('', btn('レイアウトを取り込む…', () => {
-      S.importFor = box.path;
-      renderProps();
-    })));
-  }
-
-  // 中身
-  if (S.importFor === box.path && isLeaf(box)) el.append(importFields(box));
-  if (box.kind === 'image') el.append(imageFields(box, node, inh));
-
-  // 枠
-  const fsBox = fieldset('余白・背景・枠線');
-  fsBox.append(
-    // 文字を書けるボックス（書式パネルを出すボックス）の余白は、書式パネルの余白の欄で変える
-    ...(S.layer === 'main' && box.src && isLeaf(box) ? [] : [paddingRow(box, node)]),
-    ...(isBgTree(node.background)
-      ? [row('背景', h('span', 'note', '分けて設定している（「背景を編集」で変える）'))]
-      : bgRows(node.background, (v) => edit(box, 'background', v), { rect: box.rect })),
-    ...(box.free ? [] : [row('', bgEditBtn(box))]),
-    row('枠線', h2(
-      numEl(node.border?.width ?? 0, '', (v) => edit(box, 'border', +v > 0 ? { width: +v, color: node.border?.color || '#333333' } : undefined)),
-      'pt',
-      colorEl(node.border?.color, (v) => node.border && edit(box, ['border', 'color'], v || '#333333')),
-    )),
-  );
-  el.append(fsBox);
+  // ボックスの大きさ（幅・高さ）だけを 1 行で出す。文字・画像・余白などは、プレビューのボックスと書式パネルで変える
+  el.append(box.free ? freeSizeLine(box) : sizeFields(box, true));
+}
+// テキストボックスの幅・高さを 1 行で
+function freeSizeLine(box) {
+  const fs = fieldset(null);
+  const r = box.rect;
+  fs.append(fullRow(pairLine(
+    ['幅', numEl(round2(r.w), '', (v) => +v > 0 && edit(box, 'w', +v)), S.layout.unit],
+    ['高さ', numEl(round2(r.h), '', (v) => +v > 0 && edit(box, 'h', +v)), S.layout.unit],
+  )));
+  return fs;
 }
 
 // 内側の余白。上・右・下・左の 4 つを 1 行で
@@ -5288,12 +5269,13 @@ function sizeCtrl(box, dir) {
 }
 
 // ボックスの大きさ。長さで指定すると、その長さに固定する（同じ並びのほかの部分は、残りを比率で分ける）
-function sizeFields(box) {
+// compact：長さで指定する幅・高さの 1 行だけを出す（見出しと、長さ・比率の切り替えを出さない）
+function sizeFields(box, compact = false) {
   const u = S.layout.unit;
-  const mode = S.sizeMode || 'len';
+  const mode = compact ? 'len' : S.sizeMode || 'len';
   const r3 = (v) => Math.round(v * 1000) / 1000;
-  const fs = fieldset('ボックスの大きさ');
-  fs.append(row('サイズの指定', selectEl([['len', '長さで指定'], ['ratio', '比率で指定']], mode, (v) => {
+  const fs = fieldset(compact ? null : 'ボックスの大きさ');
+  if (!compact) fs.append(row('サイズの指定', selectEl([['len', '長さで指定'], ['ratio', '比率で指定']], mode, (v) => {
     S.sizeMode = v;
     renderProps();
   })));
