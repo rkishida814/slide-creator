@@ -2267,6 +2267,7 @@ function applyView() {
   drawLineHandles();
   syncSupport();
   syncAlignBar();
+  S.selStable = [...(S.sel || [])];
   $('#btn-delete').disabled = !((S.sel || []).length > 1 ? selectionUnit() : one && canRemove(one));
 }
 
@@ -3524,18 +3525,36 @@ function pushHistory() {
   }
   S.mergeHist = false;
   S.hist = (S.hist || []).slice(0, (S.histI ?? -1) + 1);
+  // 書き換える前の段階に、そのときの選択を覚えておく（⌘Z で戻したとき、選択も戻すため）。
+  // 書き換えの途中で選択を変えていることがあるので、最後に描き終えたときの選択を使う
+  if (S.hist[S.histI]) setHistSel(S.hist[S.histI], S.selStable ?? S.sel);
   S.hist.push(snapshot());
   if (S.hist.length > 300) S.hist.shift();
   S.histI = S.hist.length - 1;
 }
 
+// 履歴の段階に、選択を覚えさせる（ファイルの中身と混ざらないよう、列挙されない値にする）
+function setHistSel(snap, sel) {
+  Object.defineProperty(snap, 'sel', { value: [...(sel || [])], writable: true, configurable: true, enumerable: false });
+}
 function restoreHistory(i) {
+  // いまの段階の選択を覚えてから移る（やり直したとき、選択も戻すため）
+  if (S.hist[S.histI]) setHistSel(S.hist[S.histI], S.sel);
   const snap = S.hist[i];
   if (S.support) S.support.stale = true;
   S.histI = i;
   for (const [k, text] of Object.entries(snap)) S.files[k] = { text, doc: parse(text), dirty: text !== S.saved?.[k] };
   S.keepPanel = null;
-  return rebuild();
+  if (snap.sel) setSel(snap.sel);
+  return rebuild().then((r) => {
+    // 戻した形に無いボックスは、選択から外す
+    if (snap.sel && (S.sel || []).some((p) => !findBox(p))) {
+      setSel(S.sel.filter((p) => findBox(p)));
+      applyView();
+      renderProps();
+    }
+    return r;
+  });
 }
 
 function undo() {
