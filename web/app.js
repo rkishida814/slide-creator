@@ -6057,10 +6057,9 @@ function heicToJpeg(blob) {
 // フォルダの HEIC を、メモリの中で JPEG に変える（一度変えたものは覚えておく）
 function heicBlob(path) {
   if (!S.heicJpegs.has(path)) {
-    const msg = `${path.split('/').pop()} を読み込んでいます…`;
-    status(msg);
+    // 変えている途中の表示は出さない（画像を開くたびにファイル名が次々に出て、何の表示か分からないため）
     const p = S.source.readBlob(path).then(HEIC_RE.test(path) ? heicToJpeg : tiffToPng);
-    p.then(() => $('#status').textContent === msg && status(''), () => S.heicJpegs.delete(path));
+    p.catch(() => S.heicJpegs.delete(path));
     S.heicJpegs.set(path, p);
   }
   return S.heicJpegs.get(path);
