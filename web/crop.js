@@ -459,7 +459,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     e.stopPropagation();
     sbPicked = false;
     const p = natPt(e);
-    sbDrag = { x0: p.x, y: p.y, x1: p.x };
+    // 線の両端は元画像の画素の境目にそろえる（較正の pixels 数が元画像の整数の画素になるように）
+    sbDrag = { x0: Math.round(p.x), y: p.y, x1: Math.round(p.x) };
   };
   const onSbMove = (e) => {
     if (textDrag) {
@@ -475,7 +476,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
       return drawSB();
     }
     if (!sbDrag) return;
-    sbDrag.x1 = natPt(e).x;
+    sbDrag.x1 = Math.round(natPt(e).x);
     drawSB({ x1: sbDrag.x0, x2: sbDrag.x1, y: sbDrag.y });
   };
   const onSbUp = () => {
@@ -490,7 +491,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     if (px < 3) return drawSB();
     const r4 = (v) => Math.round(v * 10000) / 10000;
     sb = { ...(sb || {}), x: r4(left / natural.w), y: r4(d.y / natural.h) };
-    calDrag = !calib || copiedCalib ? Math.round(px * 10) / 10 : null;
+    calDrag = !calib || copiedCalib ? px : null;
     if (calib) {
       // 較正済み：引いた長さを、切りのよい長さにし、バーもその長さにする
       Object.assign(sb, niceLen(px, calib));
@@ -498,7 +499,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
       setLenStr(fmtLen(sb.len, sb.unit));
     } else {
       // 未較正：引いた線（もとのバーをなぞった線）を、長さの欄の値として較正する
-      sb.px = Math.round(px * 10) / 10;
+      sb.px = px;
       const v = parseLen(lenStr());
       if (v) {
         calib = { px: sb.px, len: v.len, unit: v.unit };
