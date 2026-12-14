@@ -241,7 +241,7 @@ aside { min-width: 420px; }
 .pair-line { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 6px; flex-wrap: nowrap; }
 .pair { display: flex; align-items: center; gap: 4px; min-width: 0; flex: none; }
 /* 設定欄の幅：2 つの組の行が切れずに収まる幅を下限にする */
-aside { width: 480px; min-width: 460px; }
+aside { width: 340px; min-width: 280px; }
 /* 2 つの組の行は、.row .in（横に詰める指定）より強く、3 列の格子にする */
 .row .in.pair-line { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 8px; }
 .row .in.pair-line > .pair { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -439,3 +439,18 @@ dialog.graph-edit .ge-fix { font-size: 13px; display: flex; align-items: center;
 .align-bar .ab-btn:hover:not(:disabled) { background: #e0e7ff; border-color: #93c5fd; }
 .align-bar .ab-btn:disabled { color: #c4c8cf; cursor: default; }
 .align-bar .ab-dot { width: 6px; height: 6px; margin: auto; border-radius: 50%; background: #9ca3af; }
+
+/* 選択中のボックス：大きさ・背景色・枠線を、それぞれ 1 行に詰めて並べる */
+.box-line { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; white-space: nowrap; margin-top: 6px; }
+.box-line input[type=number] { width: 4.2em; padding: 3px 4px; border: 1px solid var(--line); border-radius: 5px; }
+.box-line select { padding: 3px 2px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+.box-line .box-gap { width: 10px; }
+.swatch { display: inline-flex; align-items: center; gap: 1px; flex: none; }
+.swatch input[type=color] { display: inline-block; flex: none; min-width: 26px; width: 26px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
+.swatch input[type=color]::-webkit-color-swatch-wrapper { padding: 2px; }
+.swatch input[type=color]::-webkit-color-swatch { border: 1px solid #d1d5db; border-radius: 2px; }
+/* 色が無い：白地に赤い斜線 */
+.swatch input[type=color].sw-none { -webkit-appearance: none; appearance: none; background: linear-gradient(to top right, #fff 45%, #dc2626 45%, #dc2626 55%, #fff 55%); }
+.swatch input[type=color].sw-none::-webkit-color-swatch { visibility: hidden; }
+.swatch input[type=color].sw-none::-moz-color-swatch { visibility: hidden; }
+.swatch-x { padding: 0 3px; border: none; background: none; color: #6b7280; cursor: pointer; font-size: 14px; line-height: 1; }

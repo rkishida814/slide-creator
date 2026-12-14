@@ -4535,16 +4535,48 @@ function renderPropsInner() {
   }
   // ボックスの大きさ（幅・高さ）だけを 1 行で出す。文字・画像・余白などは、プレビューのボックスと書式パネルで変える
   el.append(box.free ? freeSizeLine(box) : sizeFields(box, true));
+  // 背景色と枠線（太さ・色）を 1 行で。色は色の見本から選ぶ
+  const bg = node.background;
+  const bgColor = typeof bg === 'string' ? bg : bg && typeof bg === 'object' && !isBgTree(bg) && !bg.image ? bg.color : null;
+  const line = h('div', 'box-line');
+  line.append(h('span', null, '背景色'), swatchEl(bgColor, (v) => edit(box, 'background', v || undefined)));
+  line.append(h('span', 'box-gap'), h('span', null, '枠線'));
+  line.append(
+    numEl(node.border?.width ?? 0, '', (v) => edit(box, 'border', +v > 0 ? { width: +v, color: node.border?.color || '#333333' } : undefined)),
+    h('span', null, 'pt'),
+    swatchEl(node.border?.width ? node.border.color || '#333333' : null, (v) => edit(box, 'border', v ? { width: node.border?.width || 1, color: v } : undefined)),
+  );
+  el.append(line);
 }
 // テキストボックスの幅・高さを 1 行で
 function freeSizeLine(box) {
-  const fs = fieldset(null);
+  const line = h('div', 'box-line');
   const r = box.rect;
-  fs.append(fullRow(pairLine(
-    ['幅', numEl(round2(r.w), '', (v) => +v > 0 && edit(box, 'w', +v)), S.layout.unit],
-    ['高さ', numEl(round2(r.h), '', (v) => +v > 0 && edit(box, 'h', +v)), S.layout.unit],
-  )));
-  return fs;
+  line.append(
+    h('span', null, '幅'), numEl(round2(r.w), '', (v) => +v > 0 && edit(box, 'w', +v)),
+    h('span', null, '高さ'), numEl(round2(r.h), '', (v) => +v > 0 && edit(box, 'h', +v)),
+    h('span', null, S.layout.unit),
+  );
+  return line;
+}
+// 色の見本だけの色の欄（16 進数の文字の欄は出さない）。色が無いときは薄く出し、× で外せる
+function swatchEl(value, onCommit) {
+  const wrap = h('span', 'swatch');
+  const c = document.createElement('input');
+  c.type = 'color';
+  c.setAttribute('list', refreshColorList());
+  const norm = normColor(value);
+  c.value = norm || '#ffffff';
+  if (!norm) c.classList.add('sw-none');
+  c.onchange = () => onCommit(c.value);
+  wrap.append(c);
+  if (norm) {
+    const x = h('button', 'swatch-x', '×');
+    x.type = 'button';
+    x.onclick = () => onCommit(null);
+    wrap.append(x);
+  }
+  return wrap;
 }
 
 // 内側の余白。上・右・下・左の 4 つを 1 行で
@@ -5272,7 +5304,7 @@ function sizeCtrl(box, dir) {
 // compact：長さで指定する幅・高さの 1 行だけを出す（見出しと、長さ・比率の切り替えを出さない）
 function sizeFields(box, compact = false) {
   const u = S.layout.unit;
-  const mode = compact ? 'len' : S.sizeMode || 'len';
+  const mode = S.sizeMode || 'len';
   const r3 = (v) => Math.round(v * 1000) / 1000;
   const fs = fieldset(compact ? null : 'ボックスの大きさ');
   if (!compact) fs.append(row('サイズの指定', selectEl([['len', '長さで指定'], ['ratio', '比率で指定']], mode, (v) => {
@@ -5324,6 +5356,16 @@ function sizeFields(box, compact = false) {
     return numEl(val, '', (v) => +v > 0 && write(+v));
   };
   const unitTxt = mode === 'len' ? u : '';
+  if (compact) {
+    const line = h('div', 'box-line');
+    const ms = selectEl([['len', '長さ'], ['ratio', '比']], mode, (v) => {
+      S.sizeMode = v;
+      renderProps();
+    });
+    line.append(ms, h('span', null, '幅'), dimInput('cols'), h('span', null, '高さ'), dimInput('rows'));
+    if (unitTxt) line.append(h('span', null, unitTxt));
+    return line;
+  }
   fs.append(fullRow(pairLine(['幅', dimInput('cols'), unitTxt], ['高さ', dimInput('rows'), unitTxt])));
   if (shared) fs.append(h('p', 'warn', 'この大きさは、同じテンプレートを使う全てのスライドで共通です。'));
   return fs;
@@ -8082,8 +8124,55 @@ function sizePlan(b, dir, v, rect) {
   const extra = [];
   if (c.child !== b && delta < 0 && roomAlong(c.child, dir, extra) < -delta - 0.005) return null;
   const target = L(c.child) + delta;
-  if (!resizeAlong(c, dir, target, extra, true)) return null;
-  return { rect, run: () => resizeAlong(c, dir, target, extra) };
+  if (resizeAlong(c, dir, target, extra, true)) return { rect, run: () => resizeAlong(c, dir, target, extra) };
+  // 下・右に空きが足りないときは、上・左の空きのボックスを縮めて伸ばす
+  if (delta > 0 && growBefore(c, dir, delta, true)) return { rect, run: () => growBefore(c, dir, delta) };
+  return null;
+}
+// c.child を、並ぶ向き dir に delta だけ伸ばす。足りない分は、前（上・左）にある空きのボックスを近い順に縮めて取る
+// （その並びの前の空きで足りなければ、外側の並びで同じことをする）。できなければ null
+function growBefore(c, dir, delta, dry = false) {
+  const u = S.layout.unit;
+  const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
+  let x = c.child;
+  let q = c.p;
+  while (q) {
+    if (q.kind === 'split' && q.node?.split === dir && q.src) {
+      const sibs = curSlide().boxes.filter((b) => b.parent === q.path);
+      const i = sibs.findIndex((b) => b.path === x.path);
+      if (i < 0 || sibs.length !== (q.node.children || []).length) return null;
+      // 空きのボックスと、中が空きのボックスだけの分割を、空きとして使う
+      const isVoid = (b) => b.kind === 'empty' || (b.kind === 'split' && curSlide().boxes.filter((y) => isLeaf(y) && within(y, b)).every((y) => y.kind === 'empty'));
+      const empties = sibs.map((b, j) => [b, j]).filter(([b, j]) => j < i && isVoid(b));
+      if (empties.reduce((a, [b]) => a + L(b), 0) >= delta - 1e-6) {
+        if (dry) return true;
+        const ratio = Array.isArray(q.node.ratio) && q.node.ratio.length === sibs.length ? plain(q.node.ratio) : Array(sibs.length).fill(1);
+        let k = null;
+        sibs.forEach((b, j) => {
+          if (k == null && typeof ratio[j] === 'number' && ratio[j] > 0) k = L(b) / ratio[j];
+        });
+        const change = (j, d) => {
+          if (typeof ratio[j] === 'string' || !k) ratio[j] = `${round2(L(sibs[j]) + d)}${u}`;
+          else ratio[j] = round4(ratio[j] + d / k);
+        };
+        let need = delta;
+        for (let t = empties.length - 1; t >= 0 && need > 1e-6; t--) {
+          const [b, j] = empties[t];
+          const take = Math.min(L(b), need);
+          change(j, -take);
+          need -= take;
+        }
+        change(i, delta);
+        setProp(S.files[q.src.file].doc, q.src.path, 'ratio', ratio);
+        return fileChanged(q.src.file).then(() => true);
+      }
+    } else if (!(q.kind === 'split' && q.src)) {
+      return null;
+    }
+    x = q;
+    q = q.parent ? findBox(q.parent) : null;
+  }
+  return null;
 }
 // 選んだボックスで、揃え方ごとにできるかを調べる。{ kind: { ok, items: [{ b, rect }] } }
 function alignState() {
