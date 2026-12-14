@@ -664,7 +664,14 @@ function setupFrame() {
     downInEd = false;
     // 設定欄の入力欄にカーソルが残っていると、⌘Z がその欄の「元に戻す」になり、ボックスの操作が戻らない。プレビューを押したら外す
     const ae = document.activeElement;
-    if (ae && ae !== document.body && ae !== frame) ae.blur();
+    if (ae && ae !== document.body && ae !== frame) {
+      // 欄を離れたときの書き込みは、このクリックが終わってから（mouseup の後）にする
+      S.holdCommit = true;
+      S.heldCommits = S.heldCommits || [];
+      clearTimeout(S.holdTimer);
+      S.holdTimer = setTimeout(flushHeldCommits, 1500);
+      ae.blur();
+    }
     if (e.button !== 0) return;
     // 分割の境界（並びのいちばん下・右の縁も）の上で押したら、境界を動かす。
     // 書いているボックスの縁でも動かせるよう、文字の選択より先に調べる（矢印のカーソルが出ているのに動かない、を無くす）
@@ -1106,6 +1113,10 @@ function setupFrame() {
     renderProps();
   };
   doc.addEventListener('mouseup', onUp);
+  // クリック（mouseup の後の click）を処理し終えてから、待たせた書き込みを行う
+  doc.addEventListener('mouseup', () => {
+    if (S.holdCommit) setTimeout(flushHeldCommits, 0);
+  });
   doc.addEventListener('mouseleave', () => {
     hover(null);
     if (S.tool === 'line' && !drag) showGhost(null);
@@ -4357,6 +4368,10 @@ function fitLabels() {
 //   ボックスを直すとボックスの場所が変わることがあるので、古い欄は戻さず、新しい欄に移る）
 function renderProps() {
   const act = document.activeElement;
+  const nums = () => [...$('#node').querySelectorAll('input[type=number]')];
+  const numAct = act && act.tagName === 'INPUT' && act.type === 'number' && $('#node').contains(act)
+    ? { i: nums().indexOf(act), v: act.value, live: act._liveVal }
+    : null;
   const oldWrap = act?.closest?.('.rich-wrap');
   const inUse = oldWrap && $('#node').contains(oldWrap) ? oldWrap : null;
   let pos = null;
@@ -4377,6 +4392,15 @@ function renderProps() {
     }
   }
   renderPropsInner();
+  // 数の欄に打っている途中で描き直したら、作り直した同じ欄にカーソルと打った値を戻す
+  if (numAct && !act.isConnected && numAct.i >= 0) {
+    const n = nums()[numAct.i];
+    if (n) {
+      if (n.value !== numAct.v) n.value = numAct.v;
+      n._liveVal = numAct.live;
+      n.focus({ preventScroll: true });
+    }
+  }
   if (!inUse || inUse.isConnected) return;
   const nw = $('#node').querySelector('.rich-wrap');
   if (!nw) return;
@@ -5603,22 +5627,11 @@ function imageFields(box, node, inh) {
     pickBtn((path) => setBoxImage(box, [['image', path]])),
   );
   const el = S.layout && curSlide().elements.find((e) => e.path === box.path && e.type === 'image');
-  const crop = node.crop || [0, 0, 1, 1];
-  const cropIns = crop.map((c, i) =>
-    numEl(c, '', (v) => {
-      const next = [...crop];
-      next[i] = +v;
-      edit(box, 'crop', next);
-    }, 0.01),
-  );
-  const cropRow = h2(...cropIns);
-  cropRow.classList.add('crop4');
   fs.append(
     row('画像', srcIn),
     row('収め方', selectEl(FIT_OPTS, node.fit ?? inh.fit ?? 'contain', (v) => edit(box, 'fit', v))),
     row('横の位置', selectEl(H_OPTS, node.align ?? inh.align ?? alignDefault(box.kind, node, 'align'), (v) => edit(box, 'align', v))),
     row('縦の位置', selectEl(V_OPTS, node.valign ?? inh.valign ?? alignDefault(box.kind, node, 'valign'), (v) => edit(box, 'valign', v))),
-    row('トリミング', cropRow, '残す範囲の左端・上端・右端・下端を、元画像の幅・高さに対する割合（0〜1）で書く'),
   );
   if (isGraphSrc(node.image)) fs.append(graphGroupRow(box, node));
   const acts = h('div', 'actions');
@@ -8478,14 +8491,40 @@ function textEl(value, placeholder, onCommit) {
   i.onchange = () => onCommit(i.value.trim());
   return i;
 }
+// 数の欄。打っている途中でも、手を止めたら（0.35 秒）書き込む。矢印（▲▼）でもすぐ書き込む。
+// 書き込んだ値と同じなら、欄を離れたときに書き直さない。
+// プレビューを押して欄を離れたときは、押したクリック（ボックスを選ぶ）が終わってから書き込む
+// （先に書き込むとプレビューの描き直しが始まり、そのクリックが届かず、もう一度押す必要があった）
 function numEl(value, placeholder, onCommit, step = 'any') {
   const i = document.createElement('input');
   i.type = 'number';
   i.step = step;
   i.value = value;
   i.placeholder = placeholder;
-  i.onchange = () => onCommit(i.value);
+  i._liveVal = i.value;
+  const commit = () => {
+    clearTimeout(i._t);
+    const v = i.value;
+    if (v === '' || !Number.isFinite(+v) || v === i._liveVal) return;
+    i._liveVal = v;
+    if (S.holdCommit) S.heldCommits.push(() => onCommit(v));
+    else onCommit(v);
+  };
+  i.oninput = () => {
+    clearTimeout(i._t);
+    i._t = setTimeout(commit, 350);
+  };
+  i.onchange = commit;
+  i._commit = commit;
   return i;
+}
+// プレビューを押しているあいだに来た書き込みを、クリックが終わってから行う
+function flushHeldCommits() {
+  clearTimeout(S.holdTimer);
+  S.holdCommit = false;
+  const q = S.heldCommits || [];
+  S.heldCommits = [];
+  for (const f of q) f();
 }
 function selectEl(opts, value, onChange) {
   const s = document.createElement('select');
