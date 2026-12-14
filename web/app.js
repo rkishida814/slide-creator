@@ -24,6 +24,7 @@ import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { openCrop } from './crop.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
 import { VERSION } from './version.js';
+import { sbStyle } from '../src/core/scalebar.js';
 import { tiffToPng } from './tiff.js';
 
 const $ = (s) => document.querySelector(s);
@@ -5807,6 +5808,7 @@ async function cropDialog(box, node, el) {
   const nat = S.imageSizes.get(String(node.image));
   if (!nat) return status(`画像を読めません：${S.imageErrors.get(String(node.image)) || '理由は分かりません'}`, true);
   const cell = el?.cell || box.rect;
+  const sbc = scalebarCtx(box);
   const result = await openCrop({
     src: String(node.image),
     url: S.imageURLs.get(String(node.image)),
@@ -5817,7 +5819,7 @@ async function cropDialog(box, node, el) {
     fit: node.fit ?? box.inherited?.fit ?? 'contain',
     fitOpts: FIT_OPTS,
     scalebar: node.scalebar ?? null,
-    ...scalebarCtx(box),
+    ...sbc,
     otherImages: otherImageBoxes(box).length,
     cropFrom: cropFromList(box),
     gapOpt: true,
@@ -5909,8 +5911,10 @@ function cropFromList(box) {
     const key = JSON.stringify([c, fit]);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ label: String(o.node.image).split('/').pop(), crop: c, fit });
+    out.push({ label: String(o.node.image), crop: c, fit });
   }
+  const short = shortNames((curSlide()?.boxes || []).filter((o) => o.node?.image != null).map((o) => String(o.node.image)));
+  for (const x of out) x.label = short.get(x.label) || x.label;
   return out;
 }
 
@@ -5925,10 +5929,46 @@ function scalebarCtx(box) {
   const e = slide?.elements.find((x) => x.type === 'image' && x.path === box.path);
   const u = S.layout.unit;
   const ptPerNatural = e ? ((e.rect.w / PER_INCH[u]) * 72) / ((e.crop[2] - e.crop[0]) * e.natural.w) : null;
-  const sbPresets = (slide?.boxes || [])
-    .filter((o) => o.path !== box.path && o.node?.scalebar && typeof o.node.scalebar === 'object')
-    .map((o) => ({ label: `${String(o.node.image || o.path).split('/').pop()} のバー`, sb: plain(o.node.scalebar) }));
+  // 同じ設定のバーは 1 つにまとめる。名前は、設定（長さ・色・太さ・文字）と、画像の名前の違う部分
+  const groups = new Map();
+  for (const o of (slide?.boxes || []).filter((o) => o.path !== box.path && o.node?.scalebar && typeof o.node.scalebar === 'object')) {
+    const sb = plain(o.node.scalebar);
+    // 位置（画像の中の割合）だけが違うバーは同じものとみなす（位置は最初のバーのものを使う）
+    // （書いた順が違っても同じとみなすため、名前の順に並べて比べる）
+    const sorted = (v) => (v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+    // 書いていない項目は既定の値として比べる（「光彩なし」を書いたバーと書いていないバーは同じ）
+    const key = JSON.stringify(sorted({ ...sbStyle(sb), len: sb.len, unit: sb.unit, calib: sb.calib }));
+    if (!groups.has(key)) groups.set(key, { sb, images: [] });
+    groups.get(key).images.push(String(o.node.image || o.path));
+  }
+  const short = shortNames((slide?.boxes || []).filter((o) => o.node?.image != null).map((o) => String(o.node.image)));
+  // 名前には、長さと、バーどうしで違う見た目（色・線・文字）だけを書く。最後に、そのバーのある画像
+  const looks = [...groups.values()].map(({ sb }) => {
+    const st = sbStyle(sb);
+    return [sb.color === 'white' ? '白' : '黒', `線 ${st.width} pt`, `文字 ${st.size} pt`];
+  });
+  const differ = [0, 1, 2].filter((k) => new Set(looks.map((l) => l[k])).size > 1);
+  const sbPresets = [...groups.values()].map(({ sb, images }, i) => {
+    const len = sb.len > 0 && sb.unit ? `${sb.len} ${sb.unit}` : '長さなし';
+    const names = images.map((x) => short.get(x) || x).join('、');
+    return { label: [len, ...differ.map((k) => looks[i][k])].join('・') + `（${names}）`, sb, image: images[0] };
+  });
   return { ptPerNatural, sbPresets };
+}
+// 画像の名前から、区別に要らない部分を除いた短い名前。{ 名前: 短い名前 }
+// 名前を _ で区切り、半分を超える名前に出てくる区切りを除く（拡張子も除く）
+function shortNames(list) {
+  const base = (x) => String(x).split('/').pop().replace(/\.[^.]+$/, '');
+  const names = [...new Set(list.map(base))];
+  const count = new Map();
+  for (const n of names) for (const t of new Set(n.split('_'))) count.set(t, (count.get(t) || 0) + 1);
+  const out = new Map();
+  for (const x of list) {
+    const n = base(x);
+    const keep = n.split('_').filter((t) => names.length < 3 || count.get(t) <= names.length / 2);
+    out.set(x, keep.length ? keep.join('_') : n);
+  }
+  return out;
 }
 
 function wrapWhole(text, f) {

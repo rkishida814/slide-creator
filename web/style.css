@@ -454,3 +454,11 @@ dialog.graph-edit .ge-fix { font-size: 13px; display: flex; align-items: center;
 .swatch input[type=color].sw-none::-webkit-color-swatch { visibility: hidden; }
 .swatch input[type=color].sw-none::-moz-color-swatch { visibility: hidden; }
 .swatch-x { padding: 0 3px; border: none; background: none; color: #6b7280; cursor: pointer; font-size: 14px; line-height: 1; }
+
+/* プルダウンの代わりの一覧（項目にマウスを乗せると、その設定を画面に出す） */
+.hm { position: relative; display: inline-block; }
+.hm-btn { padding: 2px 8px; border: 1px solid var(--line); border-radius: 5px; background: #fff; cursor: pointer; }
+.hm-list { position: absolute; left: 0; top: 100%; z-index: 60; min-width: 100%; max-width: 70vw; max-height: 50vh; overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); padding: 4px 0; }
+.hm-list[hidden] { display: none; }
+.hm-item { padding: 4px 10px; white-space: nowrap; cursor: pointer; }
+.hm-item:hover { background: #e0e7ff; }

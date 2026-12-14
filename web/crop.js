@@ -113,18 +113,16 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   $('#crop-all-row').hidden = !otherImages;
   // ほかの画像のトリミング（[左, 上, 右, 下] の割合）を選んで、この画像に当てる。収め方も、その画像と同じにする
   const fromSel = $('#crop-from');
-  fromSel.replaceChildren(new Option('選ぶ…', ''), ...cropFrom.map((c, i) => new Option(c.label + '　[' + c.crop.map(r3).join(', ') + ']', String(i))));
   $('#crop-from-row').hidden = !cropFrom.length;
-  fromSel.onchange = () => {
-    const c = cropFrom[+fromSel.value];
-    fromSel.value = '';
-    if (!c) return;
+  const applyCropFrom = (c) => {
     [l, t, r, b] = c.crop.map(Number);
     if (c.fit && (fitOpts || []).some(([v]) => v === c.fit)) fitSel.value = c.fit;
     lock.checked = fitSel.value === 'cover';
     showGap();
     draw();
   };
+  // 項目にマウスを乗せているあいだは、その設定を画面に出す（離れたら元に戻す）。押すと決める
+  hoverMenu(fromSel, cropFrom.map((c) => c.label + '　[' + c.crop.map(r3).join(', ') + ']'), (i) => applyCropFrom(cropFrom[i]));
   // 適用したあと、画像の上下の余白を詰める（前回の選択を覚えておく）。切らずに全体を収めるときだけ効く
   const gapChk = $('#crop-gap');
   gapChk.checked = gapOpt && localStorage.getItem('crop-gap') === '1';
@@ -166,7 +164,6 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   setFields(sb);
   setLenStr(sb?.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '');
   // 同じスライドのほかのスケールバーの設定
-  presetSel.replaceChildren(new Option('—', ''), ...(sbPresets || []).map((p, i) => new Option(p.label, String(i))));
   presetSel.parentElement.hidden = !(sbPresets || []).length;
   allChk.parentElement.hidden = !(sbPresets || []).length;
   const num = (el, d) => (Number.isFinite(+el.value) && el.value !== '' ? +el.value : d);
@@ -288,12 +285,12 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   };
   // ほかのバーの設定を使う：見た目に加えて、位置（画像の中の割合）と長さも写す。
   // この画像をまだ較正していなければ、そのバーの較正も写す（倍率が違う画像なら、較正をやり直す）
-  presetSel.onchange = () => {
-    const p = (sbPresets || [])[+presetSel.value];
-    presetSel.value = '';
-    if (!p) return;
+  // ほかのバーの設定を使う：見た目・位置・長さを写す。この画像を自分で較正していなければ、そのバーの較正も写す
+  // （前にほかのバーから写した較正は、選び直したバーの較正に置き換える）
+  const applyPreset = (p) => {
     const src = p.sb;
     setFields(src);
+    setSbOn(true);
     sb = { ...(sb || {}) };
     if (src.x != null && src.y != null) Object.assign(sb, { x: src.x, y: src.y });
     else if (sb.x == null) Object.assign(sb, { x: 0.05, y: 0.92 });
@@ -301,7 +298,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
       Object.assign(sb, { len: src.len, unit: src.unit });
       setLenStr(fmtLen(src.len, src.unit));
     }
-    if (!calib && src.calib && metersPerPx(src.calib)) {
+    if ((!calib || copiedCalib) && src.calib && metersPerPx(src.calib)) {
       calib = { ...src.calib };
       copiedCalib = true;
     }
@@ -309,6 +306,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     showCalib();
     drawSB();
   };
+  hoverMenu(presetSel, (sbPresets || []).map((p) => p.label), (i) => applyPreset(sbPresets[i]));
   // トリミングの範囲を画像全体に戻す（画面は閉じない）
   $('#crop-clear').onclick = () => {
     [l, t, r, b] = [0, 0, 1, 1];
@@ -425,10 +423,65 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     drag = null;
   };
 
+  // プルダウンの代わりの一覧：押すと開き、項目にマウスを乗せると apply(i) でその設定を画面に出す（離れたら開いたときの状態に戻す）。
+  // 項目を押すと、その設定に決める。一覧の外を押すと閉じて元に戻す
+  function hoverMenu(sel, labels, apply) {
+    sel.hidden = true;
+    let w = sel._hm;
+    if (!w) {
+      w = document.createElement('span');
+      w.className = 'hm';
+      sel.after(w);
+      sel._hm = w;
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'hm-btn';
+    btn.textContent = '選ぶ… ▾';
+    const list = document.createElement('div');
+    list.className = 'hm-list';
+    list.hidden = true;
+    let saved = null;
+    const close = (keep) => {
+      if (list.hidden) return;
+      list.hidden = true;
+      if (!keep && saved != null) restore(saved);
+      saved = null;
+      document.removeEventListener('mousedown', outside, true);
+    };
+    const outside = (e) => {
+      if (!w.contains(e.target)) close(false);
+    };
+    labels.forEach((text, i) => {
+      const it = document.createElement('div');
+      it.className = 'hm-item';
+      it.textContent = text;
+      it.onmouseenter = () => {
+        restore(saved);
+        apply(i);
+      };
+      it.onclick = () => {
+        restore(saved);
+        apply(i);
+        close(true);
+        commit();
+      };
+      list.append(it);
+    });
+    list.onmouseleave = () => saved != null && restore(saved);
+    btn.onclick = () => {
+      if (!list.hidden) return close(false);
+      saved = snap();
+      list.hidden = false;
+      document.addEventListener('mousedown', outside, true);
+    };
+    w.replaceChildren(btn, list);
+  }
+
   // この画面の中の「元に戻す」（⌘Z）・「やり直す」（⇧⌘Z）。トリミングの範囲・スケールバーの位置・長さ・見た目を、操作ごとに記録する
   const hist = [];
   const fwd = [];
-  const snap = () => JSON.stringify({ c: [l, t, r, b], sb, calib, copiedCalib, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, fit: fitSel.value });
+  const snap = () => JSON.stringify({ c: [l, t, r, b], sb, calib, copiedCalib, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, fit: fitSel.value, on: !sbTools.hidden });
   let cur = null;
   const commit = () => {
     const s = snap();
@@ -446,7 +499,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
     copiedCalib = o.copiedCalib;
     if (o.lk) setFields(o.lk);
     setLenStr(o.len);
-    setSbOn(sbOK && !!o.sb);
+    setSbOn(sbOK && (!!o.sb || !!o.on));
     lock.checked = o.lock;
     fitSel.value = o.fit;
     showGap();
