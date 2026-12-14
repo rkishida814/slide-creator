@@ -654,6 +654,7 @@ function setupFrame() {
   doc.defaultView.addEventListener('scroll', () => {
     S.scroll = { x: doc.defaultView.scrollX, y: doc.defaultView.scrollY };
     positionSupport();
+    positionAlignBar();
   });
   // クリックで 1 つ選ぶ。ドラッグで、長方形になるように複数選ぶ。
   // ⌘（cmd。Windows では Ctrl）を押しながらドラッグすると、離した先のボックスと中身を入れ替える
@@ -1190,8 +1191,8 @@ function setupFrame() {
       && (onGlyph(inl.ed, e) || !inl.ed.textContent.replace(/\u200b/g, '').trim())) {
       return placeCaret(inl.ed, { point: { x: e.clientX, y: e.clientY } });
     }
-    // ⌘クリック：グループのテキストボックスを、いくつも選ぶ（上下か左右の、どちらかの並びだけ）
-    if ((e.metaKey || e.ctrlKey) && S.layer === 'main' && b && isFreeText(b)) return groupMultiSelect(b);
+    // ⌘クリック：ボックスを足して（選んでいれば外して）いくつも選ぶ。選んだ順を覚える（最初に選んだものが、揃えるときの基準）
+    if ((e.metaKey || e.ctrlKey) && S.layer === 'main' && b) return groupMultiSelect(b);
     select(b ? b.path : null);
     // ボックスを選んだだけでは、カーソルを出さない（ダブルクリックか、文字を打ったときに出す）。
     // 打った文字がプレビューに届くよう、プレビューにキーの入力を向ける
@@ -1650,19 +1651,23 @@ function fitRowBelow(box, c, need) {
 // （その分割の比を、上の部分は長さ・いちばん下は残り、に書き直すものを extra に足す）。左右の分割は、並ぶどれもが縮められる量。
 // 文字・格子などは縮められない（0）
 function roomBelow(b, extra) {
+  return roomAlong(b, 'rows', extra);
+}
+// 縦（rows）か横（cols）に縮めるときの、中のどのボックスも切らずに縮められる量。同じ向きの分割は、いちばん下（右）の部分が縮む
+function roomAlong(b, dir, extra) {
   const u = S.layout.unit;
-  if (b.kind === 'empty') return b.rect.h - toUnit('0.05cm', u);
+  const L = (x) => (dir === 'rows' ? x.rect.h : x.rect.w);
+  if (b.kind === 'empty') return L(b) - toUnit('0.05cm', u);
   if (b.kind === 'image' && b.src) {
-    const n = imageNeed(b);
-    return n == null ? 0 : b.rect.h - n;
+    const n = dir === 'rows' ? imageNeed(b) : imageNeedW(b);
+    return n == null ? 0 : L(b) - n;
   }
   if (b.kind !== 'split' || !b.src) return 0;
   const ks = curSlide().boxes.filter((x) => x.parent === b.path);
   if (!ks.length || ks.length !== (b.node.children || []).length) return 0;
-  if (b.node.split === 'cols') return Math.min(...ks.map((k) => roomBelow(k, extra)));
-  if (b.node.split !== 'rows') return 0;
-  const r = roomBelow(ks[ks.length - 1], extra);
-  if (r > 0) extra.push([b, ks.map((k, j) => (j === ks.length - 1 ? 1 : `${round2(k.rect.h)}${u}`))]);
+  if (b.node.split !== dir) return Math.min(...ks.map((k) => roomAlong(k, dir, extra)));
+  const r = roomAlong(ks[ks.length - 1], dir, extra);
+  if (r > 0) extra.push([b, ks.map((k, j) => (j === ks.length - 1 ? 1 : `${round2(L(k))}${u}`))]);
   return r;
 }
 
@@ -2197,6 +2202,19 @@ function applyView() {
   // 選んだ印：中身が見えるよう、線は少し透かし、塗りはごく薄くする
   selEl.style.outline = `${2 / s}px solid rgba(37, 99, 235, .5)`;
   selEl.style.background = 'rgba(37, 99, 235, .035)';
+  // ⌘クリックで複数選んだときは、1 つずつにも枠を出す（最初に選んだもの＝揃える基準は濃く）
+  sec.querySelectorAll('.msel').forEach((x) => x.remove());
+  const msel = S.dragSel ? [] : (S.sel || []).map(findBox).filter(Boolean);
+  if (msel.length > 1) {
+    msel.forEach((b, n) => {
+      const m = doc.createElement('div');
+      m.className = 'msel';
+      Object.assign(m.style, { position: 'absolute', pointerEvents: 'none', zIndex: '29' });
+      sec.append(m);
+      placeIn(m, b.rect, b.rotate || 0);
+      m.style.outline = n === 0 ? `${2.5 / s}px solid rgba(37, 99, 235, .9)` : `${1.5 / s}px solid rgba(37, 99, 235, .6)`;
+    });
+  }
   // 回したテキストボックス：選んだ枠も同じ角度で回して見せる。上の真ん中に、回すための T 字のつまみを出す
   const one0 = (S.sel || []).length === 1 && S.selected ? findBox(S.selected) : null;
   const rot0 = one0 && !S.dragSel ? one0.rotate || 0 : 0;
@@ -2248,6 +2266,7 @@ function applyView() {
   $('#btn-merge').disabled = !((S.sel || []).length > 1 && selectionUnit());
   drawLineHandles();
   syncSupport();
+  syncAlignBar();
   $('#btn-delete').disabled = !((S.sel || []).length > 1 ? selectionUnit() : one && canRemove(one));
 }
 
@@ -3158,9 +3177,7 @@ function groupMultiSelect(b) {
     setSel(rest.map((x) => x.path));
   } else {
     const next = cur.length ? [...cur, b] : [b];
-    // テキストボックスなら、グループに入っていなくても、別のグループでも、いっしょに選べる（コピー・削除などのため）。
-    // 等間隔モードは、同じグループの同じ並びを選んだときだけ（evenSel）
-    if (next.some((x) => !isFreeText(x))) return status('テキストボックスだけを、⌘クリックでいっしょに選べます', true);
+    // ふつうのボックスもテキストボックスも、いっしょに選べる。等間隔モードは、同じグループの同じ並びを選んだときだけ（evenSel）
     setSel(next.map((x) => x.path));
   }
   applyView();
@@ -5314,7 +5331,7 @@ function sizeFields(box) {
 // ボックス（c.child）の長さを v にする。上（左）のボックスは動かさず、増減の分は、すぐ下（右）のボックスとやり取りする。
 // いちばん下（右）なら外側へたどり、外側の並びで、すぐ下（右）のボックスとやり取りする（途中の枠は一緒に伸び縮みする）。
 // 扱えない形（格子の中など）なら null を返す
-function resizeAlong(c, dir, v, extra = []) {
+function resizeAlong(c, dir, v, extra = [], dry = false) {
   const u = S.layout.unit;
   const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
   const delta = v - L(c.child);
@@ -5344,6 +5361,7 @@ function resizeAlong(c, dir, v, extra = []) {
       writes.push([q, ratio]);
       let addEmpty = null; // 縮めた分を受け取る空きのボックスを、この並びの末尾に足す
       const commit = () => {
+        if (dry) return true;
         const files = new Set();
         if (addEmpty) {
           const doc = S.files[addEmpty.src.file].doc;
@@ -5396,7 +5414,7 @@ function resizeAlong(c, dir, v, extra = []) {
     x = q;
     q = q.parent ? findBox(q.parent) : null;
   }
-  status(dir === 'rows' ? '下に空きのボックスが足りないので、この高さにはできません。' : '右に空きのボックスが足りないので、この幅にはできません。', true);
+  if (!dry) status(dir === 'rows' ? '下に空きのボックスが足りないので、この高さにはできません。' : '右に空きのボックスが足りないので、この幅にはできません。', true);
   // 変えられなかった。null ではなく false にする（長さの欄は null のとき別の書き方をするため）
   return false;
 }
@@ -7343,6 +7361,16 @@ function buildLineSupport(box) {
     if (r.bottom > innerHeight - 4) el.style.top = `${Math.max(4, Math.round(innerHeight - 4 - r.height))}px`;
   };
   el.onmouseenter = expand;
+  // マウスが離れたら畳む（欄に書いている途中・メニューを開いているときは畳まない）
+  el.onmouseleave = () => {
+    const a = document.activeElement;
+    if (a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
+    if ([...el.querySelectorAll('.rich-menu')].some((m) => !m.hidden)) return;
+    el.classList.add('collapsed');
+    if (S.support) S.support.open = false;
+    S.supportOpen = false;
+    positionSupport();
+  };
   const close = h('button', 'support-close', '×');
   close.type = 'button';
   close.title = '畳む（もう一度マウスを乗せると開く）';
@@ -7357,7 +7385,6 @@ function buildLineSupport(box) {
     positionSupport();
   };
   head.prepend(close);
-  if (wasOpen) expand();
   head.onpointerdown = (e) => {
     e.preventDefault();
     head.setPointerCapture(e.pointerId);
@@ -7900,6 +7927,16 @@ function buildSupport(box) {
     if (r.bottom > innerHeight - 4) el.style.top = `${Math.max(4, Math.round(innerHeight - 4 - r.height))}px`;
   };
   el.onmouseenter = expand;
+  // マウスが離れたら畳む（欄に書いている途中・メニューを開いているときは畳まない）
+  el.onmouseleave = () => {
+    const a = document.activeElement;
+    if (a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
+    if ([...el.querySelectorAll('.rich-menu')].some((m) => !m.hidden)) return;
+    el.classList.add('collapsed');
+    if (S.support) S.support.open = false;
+    S.supportOpen = false;
+    positionSupport();
+  };
   const close = h('button', 'support-close', '×');
   close.type = 'button';
   close.title = '畳む（もう一度マウスを乗せると開く）';
@@ -7916,7 +7953,6 @@ function buildSupport(box) {
     positionSupport();
   };
   head.prepend(close);
-  if (wasOpen) expand();
 
   // ドラッグで動かす（つまみを持って動かす）
   head.onpointerdown = (e) => {
@@ -7935,6 +7971,259 @@ function buildSupport(box) {
     };
   };
   queueMicrotask(fitSupportLabels);
+}
+
+// ---------------------------------------------------------------- 揃える（複数選んだとき）
+// 最初に選んだボックスを基準に、ほかのボックスの上・下・左・右の端を合わせる（動かす。大きさは変えない）か、高さ・幅を合わせる。
+// 動かした先がほかのボックスと重なるときはできない。動いて下・右に空いた分は詰め、上・左に空いた分は空きのボックスにする。
+// 大きさを変えて空いた分は詰め、足りない分は下・右のボックスを押し下げる（空きのボックスから取る）
+const ALIGN_KINDS = ['top', 'bottom', 'left', 'right', 'h', 'w'];
+function pathKey(p) {
+  return String(p).split('.').map((x) => (/^\d+$/.test(x) ? x.padStart(4, '0') : x)).join('.');
+}
+// 分割 pPath の ins 番目に子を足したとき、その後ろの子（とその中）のパスを 1 つずらす
+function shiftPath(path, pPath, ins) {
+  const pre = `${pPath}.`;
+  if (!path.startsWith(pre)) return path;
+  const rest = path.slice(pre.length).split('.');
+  if (+rest[0] >= ins) rest[0] = String(+rest[0] + 1);
+  return pre + rest.join('.');
+}
+// 揃えたあとの形（基準 a、動かす b）。{ rect, run } を返す。できなければ null、変わらなければ { rect, none: true }
+function alignPlan(a, b, kind) {
+  const r = b.rect;
+  const rows = kind === 'top' || kind === 'bottom' || kind === 'h';
+  const dir = rows ? 'rows' : 'cols';
+  const L = (x) => (rows ? x.rect.h : x.rect.w);
+  if (kind === 'h' || kind === 'w') {
+    const v = L(a);
+    const rect = rows ? { ...r, h: v } : { ...r, w: v };
+    if (Math.abs(v - L(b)) < 0.005) return { rect, none: true };
+    if (b.free) {
+      if (freeOverlap(b, rect)) return null;
+      return { rect, run: () => editMany(b, [[rows ? 'h' : 'w', round2(v)]]) };
+    }
+    return sizePlan(b, dir, v, rect);
+  }
+  const d = kind === 'top' ? a.rect.y - r.y : kind === 'bottom' ? a.rect.y + a.rect.h - (r.y + r.h) : kind === 'left' ? a.rect.x - r.x : a.rect.x + a.rect.w - (r.x + r.w);
+  const rect = rows ? { ...r, y: r.y + d } : { ...r, x: r.x + d };
+  if (Math.abs(d) < 0.005) return { rect, none: true };
+  if (b.free) {
+    if (freeOverlap(b, rect)) return null;
+    return { rect, run: () => editMany(b, [[rows ? 'y' : 'x', round2(rows ? rect.y : rect.x)]]) };
+  }
+  return movePlan(b, dir, d, rect);
+}
+// テキストボックスの動かした先が、ほかのテキストボックスと重なるか
+function freeOverlap(b, rect) {
+  const eps = 0.005;
+  return curSlide().boxes.some((o) => o.path !== b.path && o.free && isFreeText(o) && rect.x < o.rect.x + o.rect.w - eps && o.rect.x < rect.x + rect.w - eps && rect.y < o.rect.y + o.rect.h - eps && o.rect.y < rect.y + rect.h - eps);
+}
+// 分割の中のボックス b を、並ぶ向き dir に d だけ動かす。動く先のすぐ隣が空きのボックスで、d 以上あるときだけできる
+// （そうでなければ、ほかのボックスと重なる）。b が外側の分割ごと動くときは、その中にほかの中身が無いときだけ
+function movePlan(b, dir, d, rect) {
+  const c = sizeCtrl(b, dir);
+  if (!c || !c.p.src) return null;
+  const L = (x) => (dir === 'rows' ? x.rect.h : x.rect.w);
+  if (c.child !== b && curSlide().boxes.some((x) => x.path !== b.path && isLeaf(x) && x.kind !== 'empty' && within(x, c.child) && !within(x, b))) return null;
+  const { p, kids, i } = c;
+  const m = Math.abs(d);
+  const ahead = d > 0 ? i + 1 : i - 1;
+  const k = kids[ahead];
+  if (!k || k.kind !== 'empty' || L(k) < m - 0.005) return null;
+  const lens = kids.map(L);
+  lens[ahead] = Math.max(0, lens[ahead] - m);
+  let ins = -1;
+  if (d > 0) {
+    // 下・右へ動かす：空いた上・左は、空きのボックスにする
+    if (kids[i - 1]?.kind === 'empty') lens[i - 1] += m;
+    else ins = i;
+  } else {
+    // 上・左へ動かす：空いた下・右は詰める（この並びのいちばん下・右の空きのボックスが受け取る）
+    let j = -1;
+    for (let t = kids.length - 1; t > i; t--) if (kids[t].kind === 'empty') { j = t; break; }
+    if (j >= 0) lens[j] += m;
+    else ins = kids.length;
+  }
+  return {
+    rect,
+    run: () => {
+      const u = S.layout.unit;
+      const kinds = kids.map((x) => x.kind);
+      if (ins >= 0) {
+        lens.splice(ins, 0, m);
+        kinds.splice(ins, 0, 'empty');
+      }
+      const ratio = kinds.map((kd, j) => (kd === 'empty' ? round4(lens[j]) : `${round2(lens[j])}${u}`));
+      if (!kinds.includes('empty')) ratio[ratio.length - 1] = 1;
+      const doc = S.files[p.src.file].doc;
+      if (ins >= 0) {
+        const seq = doc.getIn([...p.src.path, 'children'], true);
+        if (p.src.mode === 'direct' && YAML.isSeq(seq)) seq.items.splice(ins, 0, doc.createNode({}));
+        else {
+          const ch = [...plain(p.node.children || [])];
+          ch.splice(ins, 0, {});
+          setProp(doc, p.src.path, 'children', ch);
+        }
+      }
+      setProp(doc, p.src.path, 'ratio', ratio);
+      return { file: p.src.file, shift: ins >= 0 ? [p.path, ins] : null };
+    },
+  };
+}
+// 分割の中のボックス b の、並ぶ向き dir の長さを v にする。縮めて空いた分は詰め、伸ばして足りない分は押し下げる。
+// b が向きの違う分割の中にあるときは、その外側の部分ごと長さを変える（中のほかのボックスを切らない分だけ縮める）
+function sizePlan(b, dir, v, rect) {
+  const c = sizeCtrl(b, dir);
+  if (!c || !c.p.src) return null;
+  const L = (x) => (dir === 'rows' ? x.rect.h : x.rect.w);
+  const delta = v - L(b);
+  const extra = [];
+  if (c.child !== b && delta < 0 && roomAlong(c.child, dir, extra) < -delta - 0.005) return null;
+  const target = L(c.child) + delta;
+  if (!resizeAlong(c, dir, target, extra, true)) return null;
+  return { rect, run: () => resizeAlong(c, dir, target, extra) };
+}
+// 選んだボックスで、揃え方ごとにできるかを調べる。{ kind: { ok, items: [{ b, rect }] } }
+function alignState() {
+  const bs = (S.sel || []).map(findBox).filter(Boolean);
+  const out = {};
+  if (bs.length < 2 || S.layer !== 'main') return out;
+  const [a, ...rest] = bs;
+  for (const kind of ALIGN_KINDS) {
+    const items = rest.map((b) => ({ b, plan: alignPlan(a, b, kind) }));
+    const ok = items.every((x) => x.plan) && items.some((x) => !x.plan.none);
+    out[kind] = { ok, items };
+  }
+  return out;
+}
+// 揃える。1 つずつ（パスの後ろのものから）行い、⌘Z 1 回で全部戻るように 1 回として記録する
+async function runAlign(kind) {
+  const bs = (S.sel || []).map(findBox).filter(Boolean);
+  if (bs.length < 2) return;
+  let aPath = bs[0].path;
+  let rest = bs.slice(1).map((b) => b.path).sort((x, y) => (pathKey(x) < pathKey(y) ? 1 : -1));
+  let sel = [...S.sel];
+  let first = true;
+  for (let n = 0; n < rest.length; n++) {
+    const a = findBox(aPath);
+    const b = findBox(rest[n]);
+    if (!a || !b) continue;
+    const plan = alignPlan(a, b, kind);
+    if (!plan || plan.none) continue;
+    if (!first) S.mergeHist = true;
+    first = false;
+    let r = plan.run();
+    if (r && r.then) r = await r;
+    if (r && r.file) {
+      // 分割の比を書いたもの：子を足していれば、選んでいるボックスのパスをずらしてから描き直す
+      if (r.shift) {
+        const [pp, ins] = r.shift;
+        sel = sel.map((x) => shiftPath(x, pp, ins));
+        aPath = shiftPath(aPath, pp, ins);
+        rest = rest.map((x) => shiftPath(x, pp, ins));
+      }
+      setSel(sel);
+      await fileChanged(r.file);
+    }
+  }
+  S.mergeHist = false;
+  setSel(sel.filter((x) => findBox(x)));
+  applyView();
+  renderProps();
+}
+// 揃える道具（十字と、高さ・幅）。複数選んだとき、選んだ範囲の近くに出す
+const ALIGN_ICONS = {
+  top: '<path d="M5 4h14"/><path d="M12 20V8"/><path d="M8 12l4-4 4 4"/>',
+  bottom: '<path d="M5 20h14"/><path d="M12 4v12"/><path d="M8 12l4 4 4-4"/>',
+  left: '<path d="M4 5v14"/><path d="M20 12H8"/><path d="M12 8l-4 4 4 4"/>',
+  right: '<path d="M20 5v14"/><path d="M4 12h12"/><path d="M12 8l4 4-4 4"/>',
+  h: '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M12 7v10"/><path d="M9.5 9.5L12 7l2.5 2.5"/><path d="M9.5 14.5L12 17l2.5-2.5"/>',
+  w: '<rect x="3" y="6" width="18" height="12" rx="1"/><path d="M7 12h10"/><path d="M9.5 9.5L7 12l2.5 2.5"/><path d="M14.5 9.5L17 12l-2.5 2.5"/>',
+};
+function alignBar() {
+  let el = $('#align-bar');
+  if (el) return el;
+  el = h('div', 'align-bar');
+  el.id = 'align-bar';
+  const mk = (kind) => {
+    const b = h('button', `ab-btn ab-${kind}`);
+    b.type = 'button';
+    b.dataset.kind = kind;
+    b.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ALIGN_ICONS[kind]}</svg>`;
+    b.onmousedown = (e) => e.preventDefault();
+    b.onmouseenter = () => showAlignPreview(kind);
+    b.onmouseleave = () => showAlignPreview(null);
+    b.onclick = () => {
+      if (b.disabled) return;
+      showAlignPreview(null);
+      runAlign(kind);
+    };
+    return b;
+  };
+  const cross = h('div', 'ab-cross');
+  cross.append(h('span'), mk('top'), h('span'), mk('left'), h('span', 'ab-dot'), mk('right'), h('span'), mk('bottom'), h('span'));
+  const sizes = h('div', 'ab-sizes');
+  sizes.append(mk('h'), mk('w'));
+  el.append(cross, sizes);
+  el.hidden = true;
+  document.body.append(el);
+  return el;
+}
+function syncAlignBar() {
+  const el = alignBar();
+  const n = (S.sel || []).filter((p) => findBox(p)).length;
+  const show = n >= 2 && S.layer === 'main' && !S.dragSel;
+  el.hidden = !show;
+  if (!show) {
+    showAlignPreview(null);
+    return;
+  }
+  S.alignState = alignState();
+  for (const b of el.querySelectorAll('.ab-btn')) b.disabled = !S.alignState[b.dataset.kind]?.ok;
+  positionAlignBar();
+}
+// 選んだ範囲の上（入らなければ下）に置く
+function positionAlignBar() {
+  const el = $('#align-bar');
+  if (!el || el.hidden) return;
+  const frame = $('#frame');
+  const win = frame.contentWindow;
+  const r = selectionViewRect();
+  if (!r || !S.view || !win) return;
+  const fr = frame.getBoundingClientRect();
+  const { s, offX, offY } = S.view;
+  const k = S.ppu * s;
+  const bx = fr.left + offX + r.x * k - win.scrollX;
+  const by = fr.top + offY + r.y * k - win.scrollY;
+  const bh = r.h * k;
+  const pw = el.offsetWidth;
+  const ph = el.offsetHeight;
+  let y = by - ph - 8;
+  if (y < fr.top + 4) y = Math.min(by + bh + 8, fr.bottom - ph - 4);
+  const x = Math.max(fr.left + 4, Math.min(bx, fr.right - pw - 4));
+  el.style.left = `${Math.round(x)}px`;
+  el.style.top = `${Math.round(Math.max(fr.top + 4, y))}px`;
+}
+// 揃えたあとの形を、プレビューの上に点線で見せる（kind が null なら消す）
+function showAlignPreview(kind) {
+  const sec = $('#frame').contentDocument?.querySelector('section.slide');
+  if (!sec) return;
+  sec.querySelectorAll('.align-prev').forEach((x) => x.remove());
+  const st = kind && S.alignState?.[kind];
+  if (!st) return;
+  const s = S.view?.s || 1;
+  for (const { b, plan } of st.items) {
+    const el = sec.ownerDocument.createElement('div');
+    el.className = 'align-prev';
+    el.style.position = 'absolute';
+    el.style.pointerEvents = 'none';
+    el.style.zIndex = '30';
+    sec.append(el);
+    placeIn(el, plan ? plan.rect : b.rect, b.rotate || 0);
+    el.style.outline = plan ? `${2 / s}px dashed #16a34a` : `${2 / s}px dashed #dc2626`;
+    el.style.background = plan ? 'rgba(22, 163, 74, .10)' : 'rgba(220, 38, 38, .08)';
+  }
 }
 
 // パネルの中の名前の列の幅を、いちばん長い名前に合わせる
