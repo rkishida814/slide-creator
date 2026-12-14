@@ -107,6 +107,8 @@ const S = {
 
 async function openSource(source) {
   if (anyDirty() && !confirm('保存していない変更があります。捨てて開きますか？')) return;
+  S.opening = true;
+  showLoad(0, '');
   try {
     status('読み込み中…');
     const files = {};
@@ -140,7 +142,30 @@ async function openSource(source) {
     status('');
   } catch (e) {
     status(e.message, true);
+  } finally {
+    S.opening = false;
+    showLoad(null);
   }
+}
+
+// フォルダを開いているあいだの進み具合（frac は 0〜1。null で消す）
+function showLoad(frac, detail) {
+  let el = $('#load-prog');
+  if (frac == null) {
+    if (el) el.hidden = true;
+    return;
+  }
+  if (!el) {
+    el = h('div', 'load-prog');
+    el.id = 'load-prog';
+    el.append(h('div', 'lp-text'), h('div', 'lp-bar'));
+    el.lastChild.append(h('div', 'lp-fill'));
+    document.body.append(el);
+  }
+  el.hidden = false;
+  const pct = Math.round(Math.max(0, Math.min(1, frac)) * 100);
+  el.querySelector('.lp-text').textContent = `読み込み中 ${pct}%${detail ? `（${detail}）` : ''}`;
+  el.querySelector('.lp-fill').style.width = `${pct}%`;
 }
 
 function mkFile(text) {
@@ -365,7 +390,20 @@ async function rebuild() {
       if (s.background?.image) srcs.add(String(s.background.image));
     });
     if (resolved.background?.image) srcs.add(String(resolved.background.image));
-    await Promise.all([...srcs].filter((x) => !isGraphSrc(x)).map(loadImage));
+    const imgs = [...srcs].filter((x) => !isGraphSrc(x));
+    if (S.opening) {
+      // フォルダを開いているとき：読み終えた画像の数で、進み具合を出す
+      const todo = imgs.filter((x) => !S.imageSizes.has(x));
+      let done = 0;
+      const tick = () => showLoad(todo.length ? done / todo.length : 1, todo.length ? `画像 ${done} / ${todo.length} 枚` : '');
+      tick();
+      await Promise.all(imgs.map((x) => loadImage(x).finally(() => {
+        if (todo.includes(x)) {
+          done++;
+          tick();
+        }
+      })));
+    } else await Promise.all(imgs.map(loadImage));
     // グラフ（graph-app の YAML）：ボックスの大きさを測ってから graph-app に描かせる。
     // まだ描けていなければ仮の大きさで先に表示し、描き終えたら描き直す
     const graphSrcs = [...srcs].filter(isGraphSrc);
