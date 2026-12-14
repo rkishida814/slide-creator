@@ -152,7 +152,7 @@ function walk(node, rect, inherited, autoPath, ctx, depth, parent) {
   // 文字の無いボックス（空き・画像だけ）にも、空の文字の要素を置く（画面で、クリックしてそのまま書き込むため）
   // 画像は、文字の余白（padding）とは別の、画像の余白（image_padding）の内側に置く
   if (kind === 'image') {
-    const ip = parseBox(imagePadding(node), ctx.unit);
+    const ip = parseBox(imagePadding(node, node.fit || style.fit), ctx.unit);
     const ir = { x: rect.x + ip.l, y: rect.y + ip.t, w: rect.w - ip.l - ip.r, h: rect.h - ip.t - ip.b };
     if (ir.w > 0 && ir.h > 0) layoutImage(node, ir, style, path, ctx);
     else ctx.issues.push({ level: 'error', path, msg: 'image_padding が大きすぎて画像の領域が無い' });

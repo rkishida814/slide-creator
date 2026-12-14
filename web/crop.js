@@ -5,7 +5,7 @@ import { parseLen, fmtLen, barPx, niceLen, sbStyle, metersPerPx, SB_DEFAULT } fr
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets, otherImages = 0, cropFrom = [], gapOpt = false, graphSwitch = false }) {
+export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, align = 'center', valign = 'middle', lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets, otherImages = 0, cropFrom = [], gapOpt = false, graphSwitch = false }) {
   const dlg = $('#crop-dialog');
   const img = $('#crop-img');
   const rectEl = $('#crop-rect');
@@ -29,9 +29,25 @@ export function openCrop({ src, url, natural, crop, cellAspect, lockDefault, fit
   let [l, t, r, b] = crop;
 
   // 枠の縦横比（px の比）を、割合の空間での比に直す：(幅の割合 × W) / (高さの割合 × H) = cellAspect
-  const fracAspect = () => (cellAspect * natural.h) / natural.w; // 幅の割合 / 高さの割合
+  // 「ボックスいっぱいに広げる」では、既定の余白を付けない枠の縦横比を使う
+  const boxAspect = () => (fitSel.value === 'cover' && coverAspect > 0 ? coverAspect : cellAspect);
+  const fracAspect = () => (boxAspect() * natural.h) / natural.w; // 幅の割合 / 高さの割合
+  // 「ボックスいっぱいに広げ、はみ出た部分を切る」の名前：今の範囲とボックスの縦横比から、どちら側が切れるかを書く
+  const coverOpt = [...fitSel.options].find((o) => o.value === 'cover');
+  const coverLabel = () => {
+    if (!coverOpt) return;
+    const ia = ((r - l) * natural.w) / ((b - t) * natural.h);
+    const ba = boxAspect();
+    let side = '';
+    if (!lock.checked && Math.abs(ia / ba - 1) > 0.005) {
+      if (ia > ba) side = align === 'left' ? '右' : align === 'right' ? '左' : '左右';
+      else side = valign === 'top' ? '下' : valign === 'bottom' ? '上' : '上下';
+    }
+    coverOpt.textContent = side ? `ボックスいっぱいに広げ、はみ出た${side}の部分を切る` : 'ボックスいっぱいに広げる';
+  };
 
   const draw = () => {
+    coverLabel();
     const W = img.clientWidth;
     const H = img.clientHeight;
     Object.assign(rectEl.style, {

@@ -5818,6 +5818,14 @@ async function cropDialog(box, node, el) {
     natural: nat,
     crop: node.crop || [0, 0, 1, 1],
     cellAspect: cell.w / cell.h,
+    // 「ボックスいっぱいに広げる」にしたときの枠（既定の余白を付けない）の縦横比
+    coverAspect: (() => {
+      const p = parseBox(imagePadding(node, 'cover'), S.layout.unit);
+      return (box.rect.w - p.l - p.r) / (box.rect.h - p.t - p.b);
+    })(),
+    // はみ出た部分のどちら側を切るか（揃え方）
+    align: node.align ?? box.inherited?.align ?? alignDefault('image', node, 'align'),
+    valign: node.valign ?? box.inherited?.valign ?? alignDefault('image', node, 'valign'),
     lockDefault: (node.fit ?? box.inherited?.fit) === 'cover',
     fit: node.fit ?? box.inherited?.fit ?? 'contain',
     fitOpts: FIT_OPTS,
