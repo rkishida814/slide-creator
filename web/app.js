@@ -8549,10 +8549,91 @@ function growBefore(c, dir, delta, dry = false) {
   return null;
 }
 // 選んだボックスで、揃え方ごとにできるかを調べる。{ kind: { ok, items: [{ b, rect }] } }
+// 矢印を含めて選んだときの揃え方。
+// ・ふつうのボックスもいっしょに選んだとき：最初に選んだ（矢印でない）ボックスを基準にし、選んだ順にかかわらず矢印を動かす
+//   （テキストボックスも選んでいれば、それも動かす。基準でないふつうのボックスは動かさない）
+// ・矢印とテキストボックスだけを選んだとき：最初に選んだものを基準に、ほかを動かす
+// 上下左右は、押した向きに動いて揃う端で合わせる。真ん中は、左右と上下のうち、まだ合っていなくてずれの少ない向きの真ん中を合わせる。
+// 矢印の範囲は、線の点（始点・終点・曲線の点）の範囲。null：矢印を含まない
+const FREE_ALIGN_KINDS = ['top', 'bottom', 'left', 'right', 'center'];
+function arrowAlignSel() {
+  const bs = (S.sel || []).map(findBox).filter(Boolean);
+  if (bs.length < 2 || S.layer !== 'main' || !bs.some((b) => b.kind === 'arrow')) return null;
+  if (bs.some((b) => b.free && !b.src)) return null;
+  const allFree = bs.every((b) => b.free);
+  const base = allFree ? bs[0] : bs.find((b) => !b.free);
+  const movers = bs.filter((b) => b !== base && b.free);
+  if (!base || !movers.length) return null;
+  return { base, movers };
+}
+function alignRectOf(b) {
+  if (b.kind !== 'arrow') return b.rect;
+  const a = arrowEl(b);
+  if (!a) return b.rect;
+  const B = ptsBounds(a.pts, a.curve);
+  return { x: B.x, y: B.y, w: B.w, h: B.h };
+}
+function arrowAlignState() {
+  const sel = arrowAlignSel();
+  if (!sel) return null;
+  const A = alignRectOf(sel.base);
+  const items = sel.movers.map((b) => ({ b, R: alignRectOf(b) }));
+  const cx = (r) => r.x + r.w / 2;
+  const cy = (r) => r.y + r.h / 2;
+  const sumX = items.reduce((s, x) => s + Math.abs(cx(A) - cx(x.R)), 0);
+  const sumY = items.reduce((s, x) => s + Math.abs(cy(A) - cy(x.R)), 0);
+  const eps = 0.005;
+  // 真ん中：もう合っている向きは除き、残りのうちずれの少ない向きで合わせる
+  const useX = sumY < eps ? true : sumX < eps ? false : sumX <= sumY;
+  const out = {};
+  for (const kind of FREE_ALIGN_KINDS) {
+    const its = items.map(({ b, R }) => {
+      let dx = 0;
+      let dy = 0;
+      if (ALIGN_DIR[kind]) {
+        const e = dirEdge(A, R, kind, eps);
+        const d = e ? alignDelta(A, R, e) : 0;
+        if (ALIGN_DIR[kind][1] === 'x') dx = d;
+        else dy = d;
+      } else if (useX) dx = cx(A) - cx(R);
+      else dy = cy(A) - cy(R);
+      const none = Math.abs(dx) < eps && Math.abs(dy) < eps;
+      const rect = { ...b.rect, x: b.rect.x + dx, y: b.rect.y + dy };
+      // テキストボックスは、ほかのテキストボックスと重なる所へは動かさない
+      const ok = none || b.kind === 'arrow' || !freeOverlap(b, rect);
+      return { b, dx, dy, none, plan: ok ? { rect, none } : null };
+    });
+    out[kind] = { ok: its.every((x) => x.plan) && its.some((x) => !x.none), items: its, free: true };
+  }
+  return out;
+}
+// 矢印を含めて選んだときに揃える。動かすものを全部書いてから描き直す（⌘Z 1 回で全部戻る）
+async function runArrowAlign(kind) {
+  const st = arrowAlignState()?.[kind];
+  if (!st?.ok) return;
+  const files = new Set();
+  for (const { b, dx, dy, none } of st.items) {
+    if (none) continue;
+    const doc = S.files[b.src.file].doc;
+    if (b.kind === 'arrow') setProp(doc, b.src.path, 'arrow', movedPts(b, dx, dy).flat().map(round2));
+    else {
+      setProp(doc, b.src.path, 'x', round2(b.rect.x + dx));
+      setProp(doc, b.src.path, 'y', round2(b.rect.y + dy));
+    }
+    files.add(b.src.file);
+  }
+  const sel = [...S.sel];
+  await Promise.all([...files].map((f) => fileChanged(f)));
+  setSel(sel.filter((x) => findBox(x)));
+  applyView();
+  renderProps();
+}
 function alignState() {
   const bs = (S.sel || []).map(findBox).filter(Boolean);
   const out = {};
   if (bs.length < 2 || S.layer !== 'main') return out;
+  const fa = arrowAlignState();
+  if (fa) return fa;
   const [a, ...rest] = bs;
   for (const kind of ALIGN_KINDS) {
     const items = rest.map((b) => ({ b, plan: dirAlignPlan(a, b, kind) }));
@@ -8565,6 +8646,7 @@ function alignState() {
 async function runAlign(kind) {
   const bs = (S.sel || []).map(findBox).filter(Boolean);
   if (bs.length < 2) return;
+  if (arrowAlignSel()) return runArrowAlign(kind);
   let aPath = bs[0].path;
   let rest = bs.slice(1).map((b) => b.path).sort((x, y) => (pathKey(x) < pathKey(y) ? 1 : -1));
   let sel = [...S.sel];
@@ -8665,6 +8747,10 @@ function syncAlignBar() {
     showAlignPreview(null);
     return;
   }
+  const arrowMode = !!arrowAlignSel();
+  el.querySelector('.ab-sizes').hidden = arrowMode;
+  el.querySelector('.ab-dot').hidden = arrowMode;
+  el.querySelector('.ab-center').hidden = !arrowMode;
   S.alignState = alignState();
   for (const b of el.querySelectorAll('.ab-btn')) b.disabled = !S.alignState[b.dataset.kind]?.ok;
   positionAlignBar();
