@@ -7935,6 +7935,11 @@ function buildLineSupport(box) {
   document.body.append(el);
   S.support = { path, el, ctl: { detach() {}, commit() {} }, moved: false };
   restoreSupportPos(prevPos);
+  // 開いていたら、作り直しても・別のボックスを選んでも、開いたまま作る（× で畳むまで）
+  if (S.supportOpen) {
+    el.classList.remove('collapsed');
+    S.support.open = true;
+  }
   const expand = () => {
     if (!el.classList.contains('collapsed')) return;
     const anchor = el.getBoundingClientRect();
@@ -7950,18 +7955,7 @@ function buildLineSupport(box) {
     delete el.dataset.relocated;
     expand();
   };
-  // マウスが離れたら畳む（欄に書いている途中・メニューを開いているときは畳まない）
-  el.onmouseleave = () => {
-    // 対象を避けてマウスの下から動かしたパネルは、次にマウスを乗せるまで畳まない
-    if (el.dataset.relocated) return;
-    const a = document.activeElement;
-    if (a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
-    if ([...el.querySelectorAll('.rich-menu')].some((m) => !m.hidden)) return;
-    el.classList.add('collapsed');
-    if (S.support) S.support.open = false;
-    S.supportOpen = false;
-    positionSupport();
-  };
+  // マウスが離れても開いたままにする（× で畳む）
   const close = h('button', 'support-close', '×');
   close.type = 'button';
   close.title = '畳む（もう一度マウスを乗せると開く）';
@@ -8540,6 +8534,11 @@ function buildSupport(box) {
   requestAnimationFrame(fitSupportLabels);
   S.support = { path, el, ctl, moved: false };
   restoreSupportPos(prevPos);
+  // 開いていたら、作り直しても・別のボックスを選んでも、開いたまま作る（× で畳むまで）
+  if (S.supportOpen) {
+    el.classList.remove('collapsed');
+    S.support.open = true;
+  }
   const expand = () => {
     if (!el.classList.contains('collapsed')) return;
     const anchor = el.getBoundingClientRect();
@@ -8557,18 +8556,7 @@ function buildSupport(box) {
     delete el.dataset.relocated;
     expand();
   };
-  // マウスが離れたら畳む（欄に書いている途中・メニューを開いているときは畳まない）
-  el.onmouseleave = () => {
-    // 対象を避けてマウスの下から動かしたパネルは、次にマウスを乗せるまで畳まない
-    if (el.dataset.relocated) return;
-    const a = document.activeElement;
-    if (a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
-    if ([...el.querySelectorAll('.rich-menu')].some((m) => !m.hidden)) return;
-    el.classList.add('collapsed');
-    if (S.support) S.support.open = false;
-    S.supportOpen = false;
-    positionSupport();
-  };
+  // マウスが離れても開いたままにする（× で畳む）
   const close = h('button', 'support-close', '×');
   close.type = 'button';
   close.title = '畳む（もう一度マウスを乗せると開く）';
@@ -9410,6 +9398,11 @@ function mountSupport(el, head, body, key, prevPos, rectFn) {
   document.body.append(el);
   S.support = { path: key, el, rect: rectFn, ctl: { detach() {}, commit() {} }, moved: false };
   restoreSupportPos(prevPos);
+  // 開いていたら、作り直しても・別のボックスを選んでも、開いたまま作る（× で畳むまで）
+  if (S.supportOpen) {
+    el.classList.remove('collapsed');
+    S.support.open = true;
+  }
   el.onmouseenter = () => {
     if (!el.classList.contains('collapsed')) return;
     el.classList.remove('collapsed');
@@ -9425,13 +9418,7 @@ function mountSupport(el, head, body, key, prevPos, rectFn) {
     S.supportOpen = false;
     positionSupport();
   };
-  el.onmouseleave = () => {
-    // 対象を避けてマウスの下から動かしたパネルは、次にマウスを乗せるまで畳まない
-    if (el.dataset.relocated) return;
-    const a = document.activeElement;
-    if (a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
-    fold();
-  };
+  // マウスが離れても開いたままにする（× で畳む）
   const close = h('button', 'support-close', '×');
   close.type = 'button';
   close.title = '畳む（もう一度マウスを乗せると開く）';
