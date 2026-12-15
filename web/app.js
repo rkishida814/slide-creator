@@ -1745,8 +1745,11 @@ function growDown(box, d, dry = false) {
     if (!c || !c.p.src) return b !== box && grow < d - 0.01 ? growDown(box, d - grow, dry) : null;
     const { p, kids, i } = c;
     const lens = kids.map((k) => k.rect.h);
+    // 分割の中で、どの部分にも割り当てられていない高さ（下の空きの比が 0 のときなど）を先に使う
+    const bottom = Math.max(...kids.map((k) => k.rect.y + k.rect.h));
+    const free = Math.max(0, p.rect.y + p.rect.h - bottom);
     lens[i] += grow;
-    let left = grow;
+    let left = Math.max(0, grow - free);
     // 下のボックスの中（貼り付けなどで入れ子になった上下の分割の中）の空きも使う
     for (let j = i + 1; j < kids.length && left > 1e-6; j++) {
       const r = takeSpace(kids[j], left, MIN);
@@ -1770,8 +1773,10 @@ function writeRowLevels(levels) {
   S.mergeHist = true;
   const files = new Set();
   for (const { p, kids, lens } of levels) {
-    const ratio = kids.map((k, j) => (k.kind === 'empty' ? round4(lens[j]) : `${round2(lens[j])}${u}`));
+    let ratio = kids.map((k, j) => (k.kind === 'empty' ? round4(lens[j]) : `${round2(lens[j])}${u}`));
     if (ratio.every((x) => typeof x === 'string')) ratio[ratio.length - 1] = 1;
+    // 空きの比がすべて 0 だと、余った高さがどの部分にも割り当てられず、ボックスの無い帯になる。そのときは空きに 1 を書く
+    else if (ratio.every((x) => typeof x === 'string' || x <= 0)) ratio = ratio.map((x) => (typeof x === 'string' ? x : 1));
     setProp(S.files[p.src.file].doc, p.src.path, 'ratio', ratio);
     files.add(p.src.file);
   }
@@ -1831,6 +1836,15 @@ function takeSpace(b, amount, MIN) {
   const none = { taken: 0, edits: [] };
   if (amount <= 1e-6 || !b) return none;
   if (b.kind === 'empty') return { taken: Math.min(Math.max(0, b.rect.h - MIN), amount), edits: [] };
+  // 左右の分割（空きの列の組など）：どの列からも同じ高さを取れる分だけ取る（列の高さは分割の高さなので、列の中の上下の分割を縮める）
+  if (b.kind === 'split' && b.src && b.node?.split === 'cols') {
+    const cols = curSlide().boxes.filter((x) => x.parent === b.path);
+    if (!cols.length || cols.length !== (b.node.children || []).length) return none;
+    let t = amount;
+    for (const c of cols) t = Math.min(t, takeSpace(c, amount, MIN).taken);
+    if (t <= 1e-6) return none;
+    return { taken: t, edits: cols.flatMap((c) => takeSpace(c, t, MIN).edits) };
+  }
   if (b.kind !== 'split' || !b.src || b.node?.split !== 'rows') return none;
   const kids = curSlide().boxes.filter((x) => x.parent === b.path);
   if (kids.length !== (b.node.children || []).length) return none;
@@ -1909,7 +1923,8 @@ function fitBoxHeight(box, need, minRest, dry = false) {
       const g = growDown(box, need - box.rect.h, dry);
       if (g) return g;
     }
-    const h = Math.min(need, cap);
+    // 伸ばせなかったときも、文字が入りきらないのに縮めはしない（ボックスと下の空きを合わせた高さまでは伸ばす）
+    const h = need > box.rect.h ? Math.max(box.rect.h, Math.min(need, avail)) : Math.min(need, cap);
     if (Math.abs(toUnit(ratio0[i], u) - h) < 0.01) return;
     if (dry) return { h };
     const ratio = [...ratio0];
