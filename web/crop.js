@@ -186,8 +186,10 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     drawSB();
   };
   let calib = sb?.calib && metersPerPx(sb.calib) ? { ...sb.calib, px: calibPx(sb.calib) } : null;
+  // ほかのバーから写した較正か（保存するときに calib.copied と書き、次に開いたときも、写した較正として扱う）
+  let copiedCalib = !!(calib && calib.copied);
+  if (calib) delete calib.copied;
   let sbDrag = null;
-  let copiedCalib = false;
   // 較正に使える、いま引いた線の長さ（画素）。まだ自分で較正していない画像（ほかのバーから写した較正も含む）で線を引くと入る。
   // 引いたあとに長さの欄を書き換えたら、その線をその長さとして較正し直す（バーの長さを変えるのではなく）
   let calDrag = null;
@@ -402,7 +404,9 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
       Object.assign(sb, { len: src.len, unit: src.unit });
       setLenStr(fmtLen(src.len, src.unit));
     }
-    if ((!calib || copiedCalib) && src.calib && metersPerPx(src.calib)) {
+    // いまの較正では、バーが画像の幅より長くなるとき（倍率の違う画像の較正が残っているなど）も、そのバーの較正に置き換える
+    const tooLong = calib && sb.len > 0 && (barPx({ ...sb, calib }) || 0) > natural.w;
+    if ((!calib || copiedCalib || tooLong) && src.calib && metersPerPx(src.calib)) {
       calib = { ...src.calib, px: calibPx(src.calib) };
       copiedCalib = true;
     }
@@ -526,7 +530,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     const o = { ...sb, ...look() };
     // 位置は、トリミングした範囲の中の割合で書く
     if (o.x != null && o.y != null) Object.assign(o, sbRelXY(o.x, o.y, [l, t, r, b]));
-    if (calib) o.calib = calib;
+    if (calib) o.calib = copiedCalib ? { ...calib, copied: true } : calib;
     else delete o.calib;
     // 既定と同じ値は書かない
     if (o.color === 'black') delete o.color;
@@ -624,6 +628,10 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     btn.onclick = () => {
       if (!list.hidden) return close(false);
       saved = snap();
+      // 一覧は、開いた位置に固定する。項目にマウスを乗せて設定を画面に出すと、画面の欄が出入りして一覧が動き、
+      // マウスの下の項目が入れ替わって、出す・戻すを繰り返していた（画面が揺れ続けた）
+      const br = btn.getBoundingClientRect();
+      Object.assign(list.style, { position: 'fixed', left: `${br.left}px`, top: `${br.bottom}px` });
       list.hidden = false;
       document.addEventListener('mousedown', outside, true);
     };
