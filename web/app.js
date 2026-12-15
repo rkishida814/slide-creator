@@ -8813,8 +8813,8 @@ function arrowAlignState() {
   const sumX = items.reduce((s, x) => s + Math.abs(cx(A) - cx(x.R)), 0);
   const sumY = items.reduce((s, x) => s + Math.abs(cy(A) - cy(x.R)), 0);
   const eps = 0.005;
-  // 真ん中：もう合っている向きは除き、残りのうちずれの少ない向きで合わせる
-  const useX = sumY < eps ? true : sumX < eps ? false : sumX <= sumY;
+  // 真ん中：ずれの少ない向きで合わせる（もう合っている向きがあれば、それ以上は動かさない）
+  const useX = sumX <= sumY;
   const out = {};
   for (const kind of FREE_ALIGN_KINDS) {
     const its = items.map(({ b, R }) => {
