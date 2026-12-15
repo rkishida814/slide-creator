@@ -486,3 +486,11 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 #crop-dialog label[hidden], #sb-calib-wrap[hidden], .sb-glow-size[hidden] { display: none !important; }
 #sb-calib-wrap { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .sb-hint { margin-left: 4px; font-size: 12px; color: #6b7280; }
+
+/* 画像の補正（明るさ/コントラスト・透明度）の段階の一覧 */
+.adj-sec > summary { cursor: pointer; margin-top: 8px; color: #374151; }
+.adj-grid { display: grid; gap: 4px; margin: 6px 0 2px; justify-content: start; }
+.adj-cell { padding: 1px; border: 2px solid transparent; border-radius: 4px; background: #fff; line-height: 0; cursor: pointer; }
+.adj-cell:hover { border-color: #93c5fd; }
+.adj-cell.on { border-color: var(--accent); }
+.adj-cell canvas { display: block; }

@@ -1,7 +1,7 @@
 // 配置の計算。layout.yaml（テンプレート展開済み）を受け取り、各ノードの枠と、
 // 描く要素（rect / image / text）の絶対座標をキャンバスの単位で返す。
 // ファイルやブラウザに依存しない（ブラウザ版でもそのまま使う）。
-import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, isBgTree } from './units.js';
+import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, isBgTree, imageAdjOf } from './units.js';
 import { barPx, sbStyle, fmtLen, sbNatXY } from './scalebar.js';
 import { ptsBounds } from './linegeom.js';
 
@@ -286,7 +286,11 @@ function layoutImage(node, rect, style, path, ctx) {
   if (dpi < ctx.minDpi) {
     ctx.issues.push({ level: 'warn', path, msg: `画像の解像度が低い: ${Math.round(dpi)} dpi（基準 ${ctx.minDpi}）${src}` });
   }
-  ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, crop: [l, t, r, b], natural: nat, dpi: Math.round(dpi) });
+  // 補正（明るさ・コントラスト・透明度）
+  const adjErrs = [];
+  const adj = imageAdjOf(node, adjErrs);
+  for (const m of adjErrs) ctx.issues.push({ level: 'error', path, msg: m });
+  ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, crop: [l, t, r, b], natural: nat, dpi: Math.round(dpi), ...(adj ? { adj } : {}) });
   // スケールバー：元画像の画素の位置を、表示している画像の位置に直して描く
   const sb = node.scalebar;
   if (sb && typeof sb === 'object') {

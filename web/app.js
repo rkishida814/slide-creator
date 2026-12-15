@@ -5,7 +5,7 @@ import { lineSegs, segsPath, rotatePts, distToLine, ptsBounds } from '../src/cor
 import { renderHTML, loadUsedFonts, measureUnderlines, hasImageUnderline, measureTextBgs, hasTextBg, FONTS, JA_FONTS, DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
 import { buildPPTX, finishPPTX } from '../src/core/pptx.js';
-import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, isBgTree } from '../src/core/units.js';
+import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, isBgTree, applyLum, ADJ_KEYS } from '../src/core/units.js';
 import { isGraphSrc, renderGraphs, editGraph } from './graph.js';
 // グラフはボックスの大きさで描くので、同じ YAML でもボックスごとに別の絵になる。画像の表（大きさ・URL）はボックスごとの鍵で引く
 const graphKey = (src, path) => `${src}\u0000${path}`;
@@ -5783,11 +5783,130 @@ function imageFields(box, node, inh) {
     row('縦の位置', selectEl(V_OPTS, node.valign ?? inh.valign ?? alignDefault(box.kind, node, 'valign'), (v) => edit(box, 'valign', v))),
   );
   if (isGraphSrc(node.image)) fs.append(graphGroupRow(box, node));
+  if (el) fs.append(imageAdjustFields(box, node, el));
   const acts = h('div', 'actions');
   // 画像の上下に隙間があるときだけ、詰めるボタンを出す
   if (el && imageHasGap(box)) acts.append(btn('画像の上下の余白を詰める', () => fitImageBelow(box)));
   fs.append(acts);
   return fs;
+}
+
+// ---------------------------------------------------------------- 画像の補正（明るさ/コントラスト・透明度）
+// PowerPoint の「修整」「透明度」と同じく、段階を縮小画像の一覧から選ぶ。細かい値は数の欄で決める。
+// 書くのは image_brightness・image_contrast・image_transparency（%。units.js の imageAdjOf）
+const LUM_STEPS = [-40, -20, 0, 20, 40];
+const ALPHA_STEPS = [0, 15, 30, 50, 65, 80, 95];
+const pct = (v) => (v > 0 ? `+${v}%` : v < 0 ? `−${-v}%` : '0%');
+const adjNum = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const adjThumbBases = new Map(); // 画像の URL と切り抜き → 縮小画像の画素（ImageData）
+
+// 縮小画像の元：画面に出している画像を、切り抜いた範囲で、縦 46px ほどに縮める
+async function adjThumbBase(el) {
+  const url = S.imageURLs.get(el.key ?? el.src);
+  if (!url) return null;
+  const k = `${url}\u0000${el.crop.join(',')}`;
+  if (adjThumbBases.has(k)) return adjThumbBases.get(k);
+  const im = new Image();
+  im.src = url;
+  await im.decode();
+  const [l, t, r, b] = el.crop;
+  const sw = (r - l) * im.naturalWidth;
+  const sh = (b - t) * im.naturalHeight;
+  let th = 46;
+  let tw = Math.round((th * sw) / sh);
+  if (tw > 72) {
+    tw = 72;
+    th = Math.max(8, Math.round((tw * sh) / sw));
+  }
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, tw);
+  cv.height = Math.max(1, th);
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(im, l * im.naturalWidth, t * im.naturalHeight, sw, sh, 0, 0, cv.width, cv.height);
+  const data = g.getImageData(0, 0, cv.width, cv.height);
+  adjThumbBases.set(k, data);
+  return data;
+}
+// 縮小画像に補正をかけて描く（透明度は市松模様の上に重ねる）
+function drawAdjThumb(cv, base, b, c, a) {
+  cv.width = base.width;
+  cv.height = base.height;
+  const g = cv.getContext('2d');
+  const img = applyLum(new ImageData(new Uint8ClampedArray(base.data), base.width, base.height), b / 100, c / 100);
+  if (!a) return g.putImageData(img, 0, 0);
+  for (let y = 0; y < cv.height; y += 6) for (let x = 0; x < cv.width; x += 6) {
+    g.fillStyle = ((x + y) / 6) % 2 ? '#d1d5db' : '#ffffff';
+    g.fillRect(x, y, 6, 6);
+  }
+  const tmp = document.createElement('canvas');
+  tmp.width = cv.width;
+  tmp.height = cv.height;
+  tmp.getContext('2d').putImageData(img, 0, 0);
+  g.globalAlpha = 1 - a / 100;
+  g.drawImage(tmp, 0, 0);
+}
+
+function imageAdjustFields(box, node, el) {
+  const B = adjNum(node.image_brightness);
+  const C = adjNum(node.image_contrast);
+  const A = adjNum(node.image_transparency);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) * 10) / 10));
+  const setLum = (b, c) => editMany(box, [['image_brightness', b || undefined], ['image_contrast', c || undefined]]);
+  const setOne = (k, v, lo, hi) => edit(box, k, clamp(v, lo, hi) || undefined);
+  S.adjOpen ||= {};
+  const wrap = h('div', 'adj');
+  const cells = []; // [canvas, b, c, a]
+  const section = (key, title, grid, fields) => {
+    const d = h('details', 'adj-sec');
+    d.open = !!S.adjOpen[key];
+    d.ontoggle = () => { S.adjOpen[key] = d.open; };
+    d.append(h('summary', null, title), grid, ...fields);
+    return d;
+  };
+  // 明るさ/コントラスト：横に明るさ、縦にコントラスト（PowerPoint と同じ並び）
+  const lumGrid = h('div', 'adj-grid');
+  lumGrid.style.gridTemplateColumns = `repeat(${LUM_STEPS.length}, auto)`;
+  for (const c of LUM_STEPS) for (const b of LUM_STEPS) {
+    const cell = h('button', `adj-cell${b === B && c === C ? ' on' : ''}`);
+    cell.type = 'button';
+    cell.title = `明るさ: ${pct(b)}  コントラスト: ${pct(c)}`;
+    const cv = h('canvas');
+    cell.append(cv);
+    cell.onclick = () => setLum(b, c);
+    cells.push([cv, b, c, A]);
+    lumGrid.append(cell);
+  }
+  wrap.append(section('lum', `明るさ/コントラスト（明るさ ${pct(B)}・コントラスト ${pct(C)}）`, lumGrid, [
+    row('明るさ', numEl(B, '0', (v) => setOne('image_brightness', v, -100, 100), 1), '−100〜100 %'),
+    row('コントラスト', numEl(C, '0', (v) => setOne('image_contrast', v, -100, 100), 1), '−100〜100 %'),
+  ]));
+  // 透明度
+  const aGrid = h('div', 'adj-grid');
+  aGrid.style.gridTemplateColumns = `repeat(${ALPHA_STEPS.length}, auto)`;
+  for (const a of ALPHA_STEPS) {
+    const cell = h('button', `adj-cell${a === A ? ' on' : ''}`);
+    cell.type = 'button';
+    cell.title = `透明度: ${a}%`;
+    const cv = h('canvas');
+    cell.append(cv);
+    cell.onclick = () => setOne('image_transparency', a, 0, 100);
+    cells.push([cv, B, C, a]);
+    aGrid.append(cell);
+  }
+  wrap.append(section('alpha', `透明度（${A}%）`, aGrid, [
+    row('透明度', numEl(A, '0', (v) => setOne('image_transparency', v, 0, 100), 1), '0〜100 %（0 で不透明）'),
+  ]));
+  if (B || C || A) {
+    const acts = h('div', 'actions');
+    acts.append(btn('補正を元に戻す', () => editMany(box, ADJ_KEYS.map((k) => [k, undefined]))));
+    wrap.append(acts);
+  }
+  // 縮小画像は、画像を読んでから描く
+  adjThumbBase(el).then((base) => {
+    if (base) for (const [cv, b, c, a] of cells) drawAdjThumb(cv, base, b, c, a);
+  }).catch(() => {});
+  return wrap;
 }
 
 // ---------------------------------------------------------------- レイアウトを取り込む
@@ -9729,6 +9848,23 @@ const blobToDataURL = (blob) =>
     r.readAsDataURL(blob);
   });
 
+// 明るさ・コントラストを画素に焼き込んだ画像（data URL）。PPTX に入れる画像に使う（透明度は PowerPoint の透明度で付けるので焼き込まない）。
+// 画面に出している画像（TIFF・HEIC は変換済み）を元にする。JPEG は JPEG、ほかは PNG にする
+async function bakedImageURL(src, adj) {
+  const url = S.imageURLs.get(src) || (S.graphs.get(src)?.blob ? URL.createObjectURL(S.graphs.get(src).blob) : await S.source.imageURL(src));
+  const im = new Image();
+  im.src = url;
+  await im.decode();
+  const cv = document.createElement('canvas');
+  cv.width = im.naturalWidth;
+  cv.height = im.naturalHeight;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.drawImage(im, 0, 0);
+  g.putImageData(applyLum(g.getImageData(0, 0, cv.width, cv.height), adj.b, adj.c), 0, 0);
+  const jpg = /\.jpe?g$/i.test(src);
+  return blobToDataURL(await new Promise((r) => cv.toBlob(r, jpg ? 'image/jpeg' : 'image/png', 0.95)));
+}
+
 async function exportPPTX() {
   if (!S.layout) return;
   // 進み具合：文字の測定 0〜5%、画像の読み込み 5〜70%、ファイルの組み立て・圧縮 70〜100%
@@ -9742,8 +9878,10 @@ async function exportPPTX() {
     const nImg = S.layout.slides.reduce((n, s) => n + s.elements.filter((e) => e.type === 'image').length, 0);
     let nDone = 0;
     showLoad(0.05, nImg ? `画像 0/${nImg}` : '', L);
-    const pres = await buildPPTX(window.PptxGenJS, S.layout, async (src) => {
-      const data = await blobToDataURL(S.graphs.get(src)?.blob || (await (CONV_RE.test(src) ? heicBlob(src) : S.source.readBlob(src))));
+    const pres = await buildPPTX(window.PptxGenJS, S.layout, async (src, e) => {
+      const data = e?.adj && (e.adj.b || e.adj.c)
+        ? await bakedImageURL(src, e.adj)
+        : await blobToDataURL(S.graphs.get(src)?.blob || (await (CONV_RE.test(src) ? heicBlob(src) : S.source.readBlob(src))));
       nDone = Math.min(nImg, nDone + 1);
       showLoad(0.05 + 0.65 * (nImg ? nDone / nImg : 1), `画像 ${nDone}/${nImg}`, L);
       return { data };
@@ -10154,7 +10292,7 @@ function onKey(e) {
 }
 
 // 選んだボックス（複数も）の中身を消して、空のテキストボックスにする。ボックスの大きさ・余白・背景・枠線・文字の設定は残す
-const CLEAR_KEYS = ['image', 'image_padding', 'crop', 'fit', 'split', 'children', 'ratio', 'gap', 'grid', 'items', 'icon', 'icon_size', 'text_bg', 'from_layout'];
+const CLEAR_KEYS = ['image', 'image_padding', 'image_brightness', 'image_contrast', 'image_transparency', 'crop', 'fit', 'split', 'children', 'ratio', 'gap', 'grid', 'items', 'icon', 'icon_size', 'text_bg', 'from_layout'];
 function clearSelection() {
   const one = S.selected ? findBox(S.selected) : null;
   if (one?.free) return removeFree(one); // 自由な位置の要素は、要素ごと消す

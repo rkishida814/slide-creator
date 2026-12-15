@@ -56,3 +56,47 @@ export function parseBox(value, unit) {
   if (a.length === 4) return { t: a[0], r: a[1], b: a[2], l: a[3] };
   throw new Error(`padding の形が不正: ${JSON.stringify(value)}`);
 }
+
+// 画像の補正（PowerPoint の「修整」の明るさ/コントラストと「透明度」に当たる）。
+//   image_brightness … 明るさ（%、-100〜100。0 で元のまま）
+//   image_contrast   … コントラスト（%、-100〜100。0 で元のまま）
+//   image_transparency … 透明度（%、0〜100。0 で不透明）
+// 返すのは { b, c, a }（割合。-1〜1、-1〜1、0〜1）。どれも 0 なら null。errs に誤りを足す
+export const ADJ_KEYS = ['image_brightness', 'image_contrast', 'image_transparency'];
+export function imageAdjOf(node, errs = []) {
+  const get = (k, lo, hi) => {
+    const v = node?.[k];
+    if (v == null || v === '') return 0;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < lo || n > hi) {
+      errs.push(`${k} は ${lo}〜${hi} の数（%）: ${JSON.stringify(v)}`);
+      return 0;
+    }
+    return n / 100;
+  };
+  const b = get('image_brightness', -100, 100);
+  const c = get('image_contrast', -100, 100);
+  const a = get('image_transparency', 0, 100);
+  return b || c || a ? { b, c, a } : null;
+}
+// 明るさ b・コントラスト c（割合）を、画素の値（0〜1）の直線の変換 v → slope × v + intercept にする（結果は 0〜1 に収める）。
+//   コントラスト：中間の灰色（0.5）を中心に、正なら 1 / (1 - c) 倍に広げ、負なら (1 + c) 倍に縮める
+//   明るさ：全体に b を足す（+40% なら、黒が 40% の灰色になる）
+// 画面（SVG のフィルター）・PNG・PDF・PPTX（画素に焼き込む）で同じ式を使う
+export function lumMap(b = 0, c = 0) {
+  const slope = c >= 0 ? 1 / (1 - Math.min(c, 0.99)) : 1 + c;
+  return { slope, intercept: 0.5 * (1 - slope) + b };
+}
+// ImageData の画素に明るさ・コントラストを焼き込む（透明度はそのまま）
+export function applyLum(img, b, c) {
+  const { slope, intercept } = lumMap(b, c);
+  const lut = new Uint8ClampedArray(256);
+  for (let i = 0; i < 256; i++) lut[i] = Math.round(Math.max(0, Math.min(1, slope * (i / 255) + intercept)) * 255);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = lut[d[i]];
+    d[i + 1] = lut[d[i + 1]];
+    d[i + 2] = lut[d[i + 2]];
+  }
+  return img;
+}

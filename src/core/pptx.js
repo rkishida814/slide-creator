@@ -18,7 +18,7 @@ const hex = (c, fb) => {
 /**
  * @param PptxGen   pptxgenjs のクラス
  * @param layout    layoutDoc の結果
- * @param imageRef  (src) => { path } | { data: 'image/png;base64,...' }
+ * @param imageRef  (src, 要素) => { path } | { data: 'image/png;base64,...' }。要素の adj に明るさ・コントラストがあれば、焼き込んだ画像を返す
  * @param opts      { underlines: measureUnderlines の結果（画像の線を、測った位置に画像として置く）,
  *                    textBgs: measureTextBgs の結果（文字の下地のあるテキストボックスを、測った文字の塊の大きさにする） }
  * @returns pptxgenjs のインスタンス（writeFile / write で書き出す）
@@ -105,8 +105,11 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
         const [l, t, r, b] = e.crop;
         const full = { w: box.w / (r - l), h: box.h / (b - t) }; // 切り抜く前の全体の大きさ
         const cropped = l > 1e-6 || t > 1e-6 || r < 1 - 1e-6 || b < 1 - 1e-6;
+        // 明るさ・コントラストは、imageRef が画素に焼き込んだ画像を返す（第 2 引数の要素の adj を見る）。
+        // 透明度は PowerPoint の「透明度」にする（PowerPoint で開いた後も変えられる）
         slide.addImage({
-          ...(await imageRef(e.key ?? e.src)),
+          ...(await imageRef(e.key ?? e.src, e)),
+          ...(e.adj?.a ? { transparency: Math.round(e.adj.a * 100) } : {}),
           x: box.x,
           y: box.y,
           ...(cropped

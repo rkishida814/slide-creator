@@ -132,3 +132,48 @@ export async function measureProjectForPPTX(project, want) {
     await browser.close();
   }
 }
+
+// 画像に明るさ・コントラストを焼き込む（PPTX 用）。items: [{ src, b, c }] → Map(`src\0b\0c` → data URL)。
+// 変換は units.js の applyLum と同じ式（ページの中で使うので、ここに同じものを書く）。Chrome が読めない画像（TIFF など）は焼き込まず、知らせる
+export async function bakeImageAdjust(project, items) {
+  const out = new Map();
+  const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true });
+  try {
+    const page = await browser.newPage();
+    for (const it of items) {
+      const k = `${it.src}\u0000${it.b}\u0000${it.c}`;
+      if (out.has(k)) continue;
+      const file = path.join(project.dir, it.src);
+      const ext = path.extname(file).toLowerCase();
+      const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' }[ext];
+      if (!mime) {
+        console.warn(`明るさ・コントラストを付けられません（Chrome で読めない形式）: ${it.src}`);
+        continue;
+      }
+      const dataIn = `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
+      const res = await page.evaluate(async (u, b, c, jpg) => {
+        const im = new Image();
+        im.src = u;
+        await im.decode();
+        const cv = document.createElement('canvas');
+        cv.width = im.naturalWidth;
+        cv.height = im.naturalHeight;
+        const g = cv.getContext('2d');
+        g.drawImage(im, 0, 0);
+        const img = g.getImageData(0, 0, cv.width, cv.height);
+        const slope = c >= 0 ? 1 / (1 - Math.min(c, 0.99)) : 1 + c;
+        const icp = 0.5 * (1 - slope) + b;
+        const lut = new Uint8ClampedArray(256);
+        for (let i = 0; i < 256; i++) lut[i] = Math.round(Math.max(0, Math.min(1, slope * (i / 255) + icp)) * 255);
+        const d = img.data;
+        for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+        g.putImageData(img, 0, 0);
+        return cv.toDataURL(jpg ? 'image/jpeg' : 'image/png', 0.95);
+      }, dataIn, it.b, it.c, mime === 'image/jpeg');
+      out.set(k, res.replace(/^data:/, ''));
+    }
+  } finally {
+    await browser.close();
+  }
+  return out;
+}

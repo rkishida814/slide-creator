@@ -1,6 +1,7 @@
 // 配置結果 → HTML。PDF/PNG 出力（Chrome）とブラウザ版の表示で共用する。
 import { richToHTML, paragraphs, bulletType, paraSpaceOf, glowShadowCSS } from './richtext.js';
 import { lineGeom, segsPath } from './linegeom.js';
+import { lumMap } from './units.js';
 // 長さはキャンバスの単位をそのまま CSS の単位として使う（cm, mm, in, pt, px）。
 
 // フォントは、英数字（英語）用と日本語用を別々に選ぶ（font.family と font.family_ja）。
@@ -209,7 +210,19 @@ function renderElement(e, L, opts) {
     const fw = e.rect.w / (r - l); // 切り抜く前の画像全体を表示した場合の大きさ
     const fh = e.rect.h / (b - t);
     const url = opts.srcURL ? opts.srcURL(e.key ?? e.src) : e.src;
-    return `<div ${data} class="img${e.background ? ' bg' : ''}" style="${pos(e.rect, L)}"><img src="${esc(url)}" style="left:${L(-l * fw)};top:${L(-t * fh)};width:${L(fw)};height:${L(fh)}"></div>`;
+    // 補正：明るさ・コントラストは SVG のフィルター（画素の値の直線の変換。units.js の lumMap）、透明度は不透明度で表す
+    const a = e.adj;
+    let defs = '';
+    let filt = '';
+    if (a && (a.b || a.c)) {
+      const { slope, intercept } = lumMap(a.b, a.c);
+      const id = `adj_${Math.round(a.b * 1000)}_${Math.round(a.c * 1000)}`.replace(/-/g, 'm');
+      const f = (ch) => `<feFunc${ch} type="linear" slope="${+slope.toFixed(5)}" intercept="${+intercept.toFixed(5)}"/>`;
+      defs = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="${id}" color-interpolation-filters="sRGB"><feComponentTransfer>${f('R')}${f('G')}${f('B')}</feComponentTransfer></filter></svg>`;
+      filt = `;filter:url(#${id})`;
+    }
+    const op = a && a.a ? `;opacity:${+(1 - a.a).toFixed(4)}` : '';
+    return `<div ${data} class="img${e.background ? ' bg' : ''}" style="${pos(e.rect, L)}${op}">${defs}<img src="${esc(url)}" style="left:${L(-l * fw)};top:${L(-t * fh)};width:${L(fw)};height:${L(fh)}${filt}"></div>`;
   }
   if (e.type === 'text') {
     const f = e.font;
