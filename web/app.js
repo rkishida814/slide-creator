@@ -3384,14 +3384,16 @@ function splitEdgeAt(e) {
 function edgePos(ed, pos) {
   const k = (b) => (ed.dir === 'rows' ? [b.rect.y, b.rect.h] : [b.rect.x, b.rect.w]);
   const [s0] = k(ed.kids[ed.i]);
-  const m = pxToUnit(12);
+  // 空きのボックスは、潰しきれる（0 まで縮める。細く残った空きは、描き直したあとに片付ける）。ほかのボックスは細くなりすぎないように止める
+  const m0 = pxToUnit(12);
   // 上下の分割では、テキストのボックスを、文字と余白が収まる高さより縮めない
   const need = (b) => (ed.dir === 'rows' ? textNeed(b) || 0 : 0);
   // いちばん下（右）の縁は、縮める向きにだけ動かす
-  if (ed.end) return Math.max(Math.min(s0 + Math.max(m, need(ed.kids[ed.i])), ed.at), Math.min(ed.at, pos));
+  if (ed.end) return Math.max(Math.min(s0 + Math.max(m0, need(ed.kids[ed.i])), ed.at), Math.min(ed.at, pos));
   const [s1, l1] = k(ed.kids[ed.i + 1]);
-  let lo = s0 + Math.max(m, need(ed.kids[ed.i]));
-  let hi = s1 + l1 - Math.max(m, need(ed.kids[ed.i + 1]));
+  const minOf = (b) => (isEmptySpace(b) ? 0 : Math.max(m0, need(b)));
+  let lo = s0 + minOf(ed.kids[ed.i]);
+  let hi = s1 + l1 - minOf(ed.kids[ed.i + 1]);
   lo = Math.min(lo, ed.at); // すでに文字があふれていても、いまの位置からは動かせるようにする
   hi = Math.max(hi, ed.at);
   return Math.max(lo, Math.min(hi, pos));
