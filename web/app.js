@@ -7935,11 +7935,12 @@ function buildLineSupport(box) {
   document.body.append(el);
   S.support = { path, el, ctl: { detach() {}, commit() {} }, moved: false };
   restoreSupportPos(prevPos);
-  // 開いていたら、作り直しても・別のボックスを選んでも、開いたまま作る（× で畳むまで）
-  if (S.supportOpen) {
+  // 同じボックスのパネルを作り直すとき（描き直したなど）は、開いていれば開いたまま作る（× で畳むまで）。
+  // 別のボックスを選んだときは畳む（prevPos は、同じボックスのパネルがあったときだけある）
+  if (S.supportOpen && prevPos) {
     el.classList.remove('collapsed');
     S.support.open = true;
-  }
+  } else S.supportOpen = false;
   const expand = () => {
     if (!el.classList.contains('collapsed')) return;
     const anchor = el.getBoundingClientRect();
@@ -8534,11 +8535,12 @@ function buildSupport(box) {
   requestAnimationFrame(fitSupportLabels);
   S.support = { path, el, ctl, moved: false };
   restoreSupportPos(prevPos);
-  // 開いていたら、作り直しても・別のボックスを選んでも、開いたまま作る（× で畳むまで）
-  if (S.supportOpen) {
+  // 同じボックスのパネルを作り直すとき（描き直したなど）は、開いていれば開いたまま作る（× で畳むまで）。
+  // 別のボックスを選んだときは畳む（prevPos は、同じボックスのパネルがあったときだけある）
+  if (S.supportOpen && prevPos) {
     el.classList.remove('collapsed');
     S.support.open = true;
-  }
+  } else S.supportOpen = false;
   const expand = () => {
     if (!el.classList.contains('collapsed')) return;
     const anchor = el.getBoundingClientRect();
@@ -9398,11 +9400,12 @@ function mountSupport(el, head, body, key, prevPos, rectFn) {
   document.body.append(el);
   S.support = { path: key, el, rect: rectFn, ctl: { detach() {}, commit() {} }, moved: false };
   restoreSupportPos(prevPos);
-  // 開いていたら、作り直しても・別のボックスを選んでも、開いたまま作る（× で畳むまで）
-  if (S.supportOpen) {
+  // 同じボックスのパネルを作り直すとき（描き直したなど）は、開いていれば開いたまま作る（× で畳むまで）。
+  // 別のボックスを選んだときは畳む（prevPos は、同じボックスのパネルがあったときだけある）
+  if (S.supportOpen && prevPos) {
     el.classList.remove('collapsed');
     S.support.open = true;
-  }
+  } else S.supportOpen = false;
   el.onmouseenter = () => {
     if (!el.classList.contains('collapsed')) return;
     el.classList.remove('collapsed');
