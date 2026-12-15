@@ -1262,9 +1262,13 @@ function setupFrame() {
   }
   if (S.support && S.layer === 'main') startInline(rs && rs.path === S.support.path ? { pos: rs.pos, focus: rs.focus, inScript: rs.inScript } : { focus: false });
   if (S.fitPending) releaseFit();
+  // ⌘Z・⌘⇧Z で移ったあとは、次に自分で書き換えるまで、自動の書き換え（高さ合わせ・詰めるなど）を一切しない。
+  // しないと、戻した変更を自動の処理がまた当て、新しい記録になって、戻せなくなる
+  const histQuiet = !!S.histNav;
+  if (histQuiet) S.pendingFit = null;
   // 文字がボックスからはみ出していれば（ほかの操作で縮んだときなど）、下を押し下げて伸ばす。
   // 同じボックスを同じ高さで 2 度は試さない（伸ばせなかったときに繰り返さない）
-  if (S.layer === 'main' && !(S.pendingFit && S.pendingFit.length)) {
+  if (!histQuiet && S.layer === 'main' && !(S.pendingFit && S.pendingFit.length)) {
     S.autoFitTried ||= new Set();
     // 文字そのものは収まっていても、上下の余白の分が足りないボックスも対象にする
     const todo = [];
@@ -1291,7 +1295,7 @@ function setupFrame() {
   }
   // スケールバーの位置を、画像全体の中の割合（古い書き方）で書いてあるものは、今の位置のまま、トリミングした範囲の中の割合に書き直す
   // （トリミングを変えても、バーが見えている範囲の中の同じ所に残るように）。⌘Z で戻したところでは書き直さない
-  if (!fitting && S.layer === 'main' && !(S.hist && S.histI < S.hist.length - 1)) {
+  if (!fitting && !histQuiet && S.layer === 'main' && !(S.hist && S.histI < S.hist.length - 1)) {
     const files = new Set();
     for (const b of curSlide()?.boxes || []) {
       const sb = b.node?.scalebar;
@@ -1309,7 +1313,7 @@ function setupFrame() {
   }
   // 上下の分割で、長さで決めた部分の合計が分割の高さを超えているもの（外側の段が縮みすぎたなど）は、
   // 分割そのものを足りない分だけ高くする（外側の段を伸ばし、下の空きのボックスを縮める）。1 つずつ処理する
-  if (!fitting && S.layer === 'main') {
+  if (!fitting && !histQuiet && S.layer === 'main') {
     S.autoFitTried ||= new Set();
     for (const is of curSlide()?.issues || []) {
       if (!(is.over > 0.001) || is.dir !== 'rows') continue;
@@ -1330,7 +1334,7 @@ function setupFrame() {
   // 自由な位置のテキストボックスで、文字より大きいままのもの（開いたときなど）を、文字に合わせて縮める。
   // 横には伸ばさない（幅を決めて折り返している段落を 1 行に伸ばさないため）。1 つずつ処理する
   // ⌘Z で戻したところ（やり直しが残っている）では縮めない（縮めると新しい記録になり、やり直しが消えるため）
-  const undone = S.hist && S.histI < S.hist.length - 1;
+  const undone = histQuiet || (S.hist && S.histI < S.hist.length - 1);
   if (!fitting && !undone && S.layer === 'main') {
     S.autoFitTried ||= new Set();
     for (const b of curSlide()?.boxes || []) {
@@ -1519,7 +1523,13 @@ function closeGap(box, side, need) {
       const kids = curSlide().boxes.filter((x) => x.parent === parent.path);
       if (kids.length !== (parent.node.children || []).length) break;
       const i = kids.findIndex((x) => x.path === b.path);
-      const j = side === 'bottom' || side === 'right' ? i + 1 : i - 1;
+      const step = side === 'bottom' || side === 'right' ? 1 : -1;
+      let j = i + step;
+      // 隣が中身のあるボックス（画像など）なら、伸ばさずにそのまま寄せる：その先でいちばん近い空きのボックスが、空いた分を受け取る
+      // （画像のボックスを伸ばすと、画像は真ん中に置き直されて、ほとんど動かない）。空きが無ければ、隣を伸ばす
+      if (i >= 0 && kids[j] && kids[j].kind !== 'empty') {
+        for (let t = j + step; t >= 0 && t < kids.length; t += step) if (kids[t].kind === 'empty') { j = t; break; }
+      }
       if (i >= 0 && kids[j]) {
         // 外側のボックスを縮めるときは、その中のほかのボックスを切らない分だけにする（同じ段に並ぶほかの列など）。
         // 上と左右は、外側のボックスを縮めない（中のボックスを切らずに縮められるかを確かめられないため）
@@ -3578,6 +3588,7 @@ function measureOverflow(doc) {
 // ---------------------------------------------------------------- 編集
 
 function fileChanged(file) {
+  S.histNav = false;
   // 自分で書き換えたとき（自動で高さを合わせた書き換えでないとき）は、「一度試した」記録を消す
   if (!S.mergeHist) S.autoFitTried?.clear();
   const f = S.files[file];
@@ -3639,6 +3650,8 @@ function undo() {
     return status('これ以上は戻せません');
   }
   S.autoFitTried?.clear(); // 戻したあとに同じ操作をし直したときも、高さを合わせ直す
+  S.histNav = true;
+  S.pendingFit = null;
   restoreHistory(S.histI - 1).then(() => status('元に戻しました')).finally(() => (S.undoing = false));
 }
 
@@ -3648,6 +3661,8 @@ function redo() {
     return status('これ以上はやり直せません');
   }
   S.autoFitTried?.clear();
+  S.histNav = true;
+  S.pendingFit = null;
   restoreHistory(S.histI + 1).then(() => status('やり直しました')).finally(() => (S.undoing = false));
 }
 

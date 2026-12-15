@@ -240,8 +240,15 @@ export function alignDefault(kind, node, key) {
 function layoutImage(node, rect, style, path, ctx) {
   const src = node.image;
   const fit = node.fit || style.fit || 'contain';
-  const align = style.align || alignDefault('image', node, 'align');
-  const valign = style.valign || alignDefault('image', node, 'valign');
+  let align = style.align || alignDefault('image', node, 'align');
+  let valign = style.valign || alignDefault('image', node, 'valign');
+  // 画像の余白を、上と下（左と右）で違う値に書いたときは、揃え方を書いていなければ、余白の小さい側に寄せる
+  // （上の余白を 0 にしたら、画像がボックスの上端に付く。中央に置くと、余りの半分が上にも出て、余白の値と見た目が合わない）
+  if (node.image_padding != null) {
+    const ip = parseBox(node.image_padding, ctx.unit);
+    if (node.valign == null && Math.abs(ip.t - ip.b) > 1e-6) valign = ip.t < ip.b ? 'top' : 'bottom';
+    if (node.align == null && Math.abs(ip.l - ip.r) > 1e-6) align = ip.l < ip.r ? 'left' : 'right';
+  }
   if (!FITS.includes(fit)) ctx.issues.push({ level: 'error', path, msg: `fit は ${FITS.join('/')}（"${fit}"）` });
   checkAlign(align, valign, path, ctx);
   // 画像を引く鍵。ふつうは場所そのもの。ボックスごとに別の絵になるもの（グラフ）は、env.imageKey がボックスごとの鍵を返す
