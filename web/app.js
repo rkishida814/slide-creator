@@ -5783,7 +5783,6 @@ function imageFields(box, node, inh) {
     row('縦の位置', selectEl(V_OPTS, node.valign ?? inh.valign ?? alignDefault(box.kind, node, 'valign'), (v) => edit(box, 'valign', v))),
   );
   if (isGraphSrc(node.image)) fs.append(graphGroupRow(box, node));
-  if (el) fs.append(imageAdjustFields(box, node, el));
   const acts = h('div', 'actions');
   // 画像の上下に隙間があるときだけ、詰めるボタンを出す
   if (el && imageHasGap(box)) acts.append(btn('画像の上下の余白を詰める', () => fitImageBelow(box)));
@@ -5847,60 +5846,48 @@ function drawAdjThumb(cv, base, b, c, a) {
   g.drawImage(tmp, 0, 0);
 }
 
-function imageAdjustFields(box, node, el) {
+// 書式パネルの「明るさ/コントラスト ▾」「透明度 ▾」のメニューの中身。kind：'lum'（明るさ/コントラスト）か 'alpha'（透明度）
+// onDone：値を書き込んだあとに呼ぶ（メニューの中身を、新しい値で作り直すため）
+function adjMenuContent(kind, box, el, onDone = () => {}) {
+  const node = box.node || {};
   const B = adjNum(node.image_brightness);
   const C = adjNum(node.image_contrast);
   const A = adjNum(node.image_transparency);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) * 10) / 10));
-  const setLum = (b, c) => editMany(box, [['image_brightness', b || undefined], ['image_contrast', c || undefined]]);
-  const setOne = (k, v, lo, hi) => edit(box, k, clamp(v, lo, hi) || undefined);
-  S.adjOpen ||= {};
+  const setLum = (b, c) => Promise.resolve(editMany(box, [['image_brightness', b || undefined], ['image_contrast', c || undefined]])).then(onDone);
+  const setOne = (k, v, lo, hi) => Promise.resolve(edit(box, k, clamp(v, lo, hi) || undefined)).then(onDone);
   const wrap = h('div', 'adj');
   const cells = []; // [canvas, b, c, a]
-  const section = (key, title, grid, fields) => {
-    const d = h('details', 'adj-sec');
-    d.open = !!S.adjOpen[key];
-    d.ontoggle = () => { S.adjOpen[key] = d.open; };
-    d.append(h('summary', null, title), grid, ...fields);
-    return d;
+  const cell = (title, on, onClick, b, c, a) => {
+    const x = h('button', `adj-cell${on ? ' on' : ''}`);
+    x.type = 'button';
+    x.title = title;
+    const cv = h('canvas');
+    x.append(cv);
+    x.onmousedown = (ev) => ev.preventDefault();
+    x.onclick = onClick;
+    cells.push([cv, b, c, a]);
+    return x;
   };
-  // 明るさ/コントラスト：横に明るさ、縦にコントラスト（PowerPoint と同じ並び）
-  const lumGrid = h('div', 'adj-grid');
-  lumGrid.style.gridTemplateColumns = `repeat(${LUM_STEPS.length}, auto)`;
-  for (const c of LUM_STEPS) for (const b of LUM_STEPS) {
-    const cell = h('button', `adj-cell${b === B && c === C ? ' on' : ''}`);
-    cell.type = 'button';
-    cell.title = `明るさ: ${pct(b)}  コントラスト: ${pct(c)}`;
-    const cv = h('canvas');
-    cell.append(cv);
-    cell.onclick = () => setLum(b, c);
-    cells.push([cv, b, c, A]);
-    lumGrid.append(cell);
-  }
-  wrap.append(section('lum', `明るさ/コントラスト（明るさ ${pct(B)}・コントラスト ${pct(C)}）`, lumGrid, [
-    row('明るさ', numEl(B, '0', (v) => setOne('image_brightness', v, -100, 100), 1), '−100〜100 %'),
-    row('コントラスト', numEl(C, '0', (v) => setOne('image_contrast', v, -100, 100), 1), '−100〜100 %'),
-  ]));
-  // 透明度
-  const aGrid = h('div', 'adj-grid');
-  aGrid.style.gridTemplateColumns = `repeat(${ALPHA_STEPS.length}, auto)`;
-  for (const a of ALPHA_STEPS) {
-    const cell = h('button', `adj-cell${a === A ? ' on' : ''}`);
-    cell.type = 'button';
-    cell.title = `透明度: ${a}%`;
-    const cv = h('canvas');
-    cell.append(cv);
-    cell.onclick = () => setOne('image_transparency', a, 0, 100);
-    cells.push([cv, B, C, a]);
-    aGrid.append(cell);
-  }
-  wrap.append(section('alpha', `透明度（${A}%）`, aGrid, [
-    row('透明度', numEl(A, '0', (v) => setOne('image_transparency', v, 0, 100), 1), '0〜100 %（0 で不透明）'),
-  ]));
-  if (B || C || A) {
-    const acts = h('div', 'actions');
-    acts.append(btn('補正を元に戻す', () => editMany(box, ADJ_KEYS.map((k) => [k, undefined]))));
-    wrap.append(acts);
+  const grid = h('div', 'adj-grid');
+  if (kind === 'lum') {
+    // 横に明るさ、縦にコントラスト（PowerPoint と同じ並び）
+    wrap.append(h('div', 'rich-menu-label', `明るさ/コントラスト（いま：明るさ ${pct(B)}・コントラスト ${pct(C)}）`));
+    grid.style.gridTemplateColumns = `repeat(${LUM_STEPS.length}, auto)`;
+    for (const c of LUM_STEPS) for (const b of LUM_STEPS) grid.append(cell(`明るさ: ${pct(b)}  コントラスト: ${pct(c)}`, b === B && c === C, () => setLum(b, c), b, c, A));
+    wrap.append(grid,
+      row('明るさ', numEl(B, '0', (v) => setOne('image_brightness', v, -100, 100), 1), '−100〜100 %'),
+      row('コントラスト', numEl(C, '0', (v) => setOne('image_contrast', v, -100, 100), 1), '−100〜100 %'));
+    if (B || C) {
+      const acts = h('div', 'actions');
+      acts.append(btn('元に戻す（0%・0%）', () => setLum(0, 0)));
+      wrap.append(acts);
+    }
+  } else {
+    wrap.append(h('div', 'rich-menu-label', `透明度（いま：${A}%）`));
+    grid.style.gridTemplateColumns = `repeat(${ALPHA_STEPS.length}, auto)`;
+    for (const a of ALPHA_STEPS) grid.append(cell(`透明度: ${a}%`, a === A, () => setOne('image_transparency', a, 0, 100), B, C, a));
+    wrap.append(grid, row('透明度', numEl(A, '0', (v) => setOne('image_transparency', v, 0, 100), 1), '0〜100 %（0 で不透明）'));
   }
   // 縮小画像は、画像を読んでから描く
   adjThumbBase(el).then((base) => {
@@ -8016,6 +8003,38 @@ function buildSupport(box) {
     fitMenu(imgMenu);
   }
   imgWrap.append(imgBtn, imgMenu);
+  // 画像の補正：「明るさ/コントラスト ▾」「透明度 ▾」（画像のあるボックスだけ）。押すと段階の縮小画像の一覧を開く
+  const adjMenus = [];
+  const imgElOf = () => (S.layout && curSlide()?.elements.find((e) => e.path === path && e.type === 'image')) || null;
+  const adjDrop = (kind, label, icon) => {
+    const w = h('span', 'rich-drop');
+    const b = h('button', 'rich-btn rich-adj');
+    b.type = 'button';
+    b.title = label;
+    b.innerHTML = `${icon}<span class="adj-label">${label}</span><span class="arr">▾</span>`;
+    const menu = h('div', 'rich-menu adj-menu');
+    menu.hidden = true;
+    adjMenus.push(menu);
+    const fill = () => {
+      menu.innerHTML = '';
+      const bx = cur();
+      const ie = imgElOf();
+      menu.append(bx && ie ? adjMenuContent(kind, bx, ie, () => !menu.hidden && fill()) : h('div', 'note', '画像を読み込めていません'));
+      fitMenu(menu);
+    };
+    b.onmousedown = (e) => {
+      e.preventDefault();
+      if (!menu.hidden) return (menu.hidden = true);
+      el.querySelectorAll('.rich-menu').forEach((m) => m !== menu && (m.hidden = true));
+      menu.hidden = false;
+      fill();
+    };
+    w.append(b, menu);
+    return w;
+  };
+  const SUN = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>';
+  const CHECKER = '<svg viewBox="0 0 24 24" width="18" height="18"><rect x="3" y="3" width="18" height="18" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 3h6v6H3zM15 3h6v6h-6zM9 9h6v6H9zM3 15h6v6H3zM15 15h6v6h-6z" fill="currentColor" opacity=".45"/></svg>';
+  const adjDrops = node().image != null ? [adjDrop('lum', '明るさ/コントラスト', SUN), adjDrop('alpha', '透明度', CHECKER)] : [];
   // 余白：文字の余白（padding）と画像の余白（image_padding）。上下左右に同じ値。書いていなければ 0.5 cm
   const u0 = S.layout.unit;
   const padOf = (p) => {
@@ -8099,7 +8118,7 @@ function buildSupport(box) {
   const line2 = h('div', 'rich-row');
   const line3 = h('div', 'rich-row');
   line1.append(...kids.slice(0, k2));
-  line2.append(...kids.slice(k2), alignH, alignV, h('span', 'rich-sep'), hlDrop, glowDrop, imgWrap);
+  line2.append(...kids.slice(k2), alignH, alignV, h('span', 'rich-sep'), hlDrop, glowDrop, imgWrap, ...adjDrops);
   line3.append(grpPad);
   // 回転は余白とは別の項目：区切りの縦線を挟む
   if (isFreeText(cur())) line3.append(h('span', 'rich-sep'), rotField(cur()));
@@ -8109,6 +8128,7 @@ function buildSupport(box) {
     if (!e.target.closest?.('.rich-drop')) {
       imgMenu.hidden = true;
       padMenus.forEach((m) => (m.hidden = true));
+      adjMenus.forEach((m) => (m.hidden = true));
     }
   });
 

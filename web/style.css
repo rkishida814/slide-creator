@@ -494,3 +494,7 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .adj-cell:hover { border-color: #93c5fd; }
 .adj-cell.on { border-color: var(--accent); }
 .adj-cell canvas { display: block; }
+.rich-adj { display: inline-flex; align-items: center; gap: 3px; }
+.rich-adj .adj-label { font-size: 13px; white-space: nowrap; }
+.adj-menu { padding: 8px 10px; }
+.adj-menu .row { --label-w: 6.5em; }
