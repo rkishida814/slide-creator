@@ -1366,7 +1366,10 @@ function setupFrame() {
         const k2 = `imgside:${b.path}:${b.rect.w.toFixed(2)}x${b.rect.h.toFixed(2)}`;
         if (S.autoFitTried.has(k2)) continue;
         S.autoFitTried.add(k2);
-        if (fitTextBelow(b.path, doc)) break;
+        if (fitTextBelow(b.path, doc)) {
+          fitting = true;
+          break;
+        }
         continue;
       }
       if ((b.style?.valign || b.node?.valign || 'middle') !== 'top' || !imageHasGap(b)) continue;
@@ -1375,10 +1378,76 @@ function setupFrame() {
       S.autoFitTried.add(key);
       // きっかけになった変更と合わせて 1 回として記録する（⌘Z 1 回で戻る）
       S.mergeHist = true;
-      if (fitImageBelow(b, true)) break;
+      if (fitImageBelow(b, true)) {
+        fitting = true;
+        break;
+      }
       S.mergeHist = false;
     }
   }
+  // 細い空きのボックス（0.5 cm に満たないもの）を片付ける。ほかの自動の書き換えが済んでから、1 つずつ行う
+  if (!fitting && !histQuiet && S.layer === 'main') pruneThinEmpty();
+}
+
+// 上下（左右）の分割の中の、並ぶ向きの長さが THIN_EMPTY に満たない空きのボックスを消す（いくつもの処理が、余りや縮めた残りとして作るため）。
+// 消した長さは、隣が空きのボックスならそこに足し、なければ前（上・左）のボックスに、それも無ければ後ろのボックスに足す
+// （前に足すと、ほかのボックスの位置は変わらない）。分割の中が 1 つになれば、分割をやめてその中身にする。
+// きっかけになった変更と合わせて 1 回として記録する（⌘Z 1 回で戻る）。1 回に 1 つだけ消す（描き直して、また次を探す）
+const THIN_EMPTY = '0.5cm';
+function pruneThinEmpty() {
+  const slide = curSlide();
+  if (!slide) return false;
+  const u = S.layout.unit;
+  const thin = toUnit(THIN_EMPTY, u);
+  for (const p of slide.boxes) {
+    if (p.kind !== 'split' || !p.src || p.src.mode !== 'direct') continue;
+    const dir = p.node?.split;
+    if (dir !== 'rows' && dir !== 'cols') continue;
+    const kids = slide.boxes.filter((b) => b.parent === p.path);
+    const n = kids.length;
+    if (n < 2 || n !== (p.node.children || []).length) continue;
+    const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
+    const i = kids.findIndex((b) => b.kind === 'empty' && b.src && L(b) < thin - 1e-6);
+    if (i < 0) continue;
+    const doc = S.files[p.src.file].doc;
+    const written = getJS(doc, [...p.src.path, 'children']);
+    if (!Array.isArray(written) || written.length !== n) continue;
+    const ratio = Array.isArray(p.node.ratio) && p.node.ratio.length === n ? plain(p.node.ratio) : Array(n).fill(1);
+    let k = null;
+    kids.forEach((b, j) => {
+      if (k == null && typeof ratio[j] === 'number' && ratio[j] > 0) k = L(b) / ratio[j];
+    });
+    const j = kids[i - 1]?.kind === 'empty' ? i - 1 : kids[i + 1]?.kind === 'empty' ? i + 1 : i > 0 ? i - 1 : i + 1;
+    const add = L(kids[i]) + toUnit(p.node.gap ?? 0, u);
+    const r2 = [...ratio];
+    if (typeof r2[j] === 'string' || !k) r2[j] = `${round2(L(kids[j]) + add)}${u}`;
+    else r2[j] = round4(r2[j] + add / k);
+    const nodes = written.filter((_, t) => t !== i);
+    let rs = r2.filter((_, t) => t !== i);
+    // 比率の部分が無くなると、余った長さがどの部分にも割り当てられない帯になる。そのときは受け取った部分を残り全部（1）にする
+    if (rs.every((x) => typeof x === 'string')) rs = rs.map((x, t) => (t === (j > i ? j - 1 : j) ? 1 : x));
+    // 選んでいるボックスのパスを、消したあとの形に合わせる
+    const pre = `${p.path}.`;
+    const remap = (x) => {
+      if (!x.startsWith(pre)) return x;
+      const rest = x.slice(pre.length).split('.');
+      const t = +rest[0];
+      if (t === i) return null;
+      rest[0] = String(t > i ? t - 1 : t);
+      if (nodes.length === 1) return [p.path, ...rest.slice(1)].join('.');
+      return pre + rest.join('.');
+    };
+    const sel = (S.sel || []).map(remap).filter(Boolean);
+    S.mergeHist = !!(S.hist && S.hist.length > 1);
+    const done = writeEntries(p, nodes.map((nd, t) => ({ node: nd, ratio: rs[t] })));
+    Promise.resolve(done).then(() => {
+      setSel(sel.filter((x) => findBox(x)));
+      applyView();
+      renderProps();
+    });
+    return true;
+  }
+  return false;
 }
 
 // テキストのボックスを文字の高さに合わせ、下に余った部分を別のボックス（空き）にする。
@@ -1490,8 +1559,8 @@ function fitImageSplit(box, doc) {
   const need = side === 'bottom' || side === 'top' ? imageNeed(box) : imageNeedW(box);
   if (!need) return;
   if (node.split_mode === 'close') return closeGap(box, side, need);
-  // 画像は、わずかな余り（0.05 cm 以上）でも分ける（画像の縁をほかの画像とそろえたいため）
-  const minRest = toUnit('0.05cm', S.layout.unit);
+  // 画像も、余りが細い空きのボックスの大きさ（0.5 cm）以上のときだけ分ける（細い空きは作らない。作っても片付けるので、行ったり来たりする）
+  const minRest = toUnit(THIN_EMPTY, S.layout.unit);
   if (side === 'bottom') return fitBoxHeight(box, need, minRest);
   return fitTextSide(box, side, doc, need, minRest);
 }
