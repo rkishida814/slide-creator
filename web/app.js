@@ -2356,7 +2356,9 @@ function applyView() {
   const selRect = S.dragSel?.rect || selectionViewRect();
 
   const selEl = sec.querySelector('.sel');
-  placeIn(selEl, selRect, (S.sel || []).length === 1 && S.selected && !S.dragSel ? findBox(S.selected)?.rotate || 0 : 0);
+  // 複数選んだときは、全部を囲む枠は描かない（1 つずつの枠を出す。囲む枠は、間の範囲まで選んだように見える）
+  const manySel = !S.dragSel && (S.sel || []).filter((p) => findBox(p)).length > 1;
+  placeIn(selEl, manySel ? null : selRect, (S.sel || []).length === 1 && S.selected && !S.dragSel ? findBox(S.selected)?.rotate || 0 : 0);
   // 選んだ印：中身が見えるよう、線は少し透かし、塗りはごく薄くする
   selEl.style.outline = `${2 / s}px solid rgba(37, 99, 235, .5)`;
   selEl.style.background = 'rgba(37, 99, 235, .035)';
@@ -7287,6 +7289,7 @@ function textCtl(opts, onCommit) {
     // あれば、その場で書き込んで合わせる。無ければ、手を止めたときにまとめて書き込む
     ed.oninput = (e) => {
       clearTimeout(timer);
+      supportAvoidTyping();
       if (composing || e.isComposing) return opts.onComposing?.();
       fixJaSpans(ed);
       if (!S.fitPending && opts.needsFit?.()) {
@@ -7532,6 +7535,7 @@ function placeCaret(ed, how) {
     if (!how.pos || how.inScript === false) escapeScript(ed);
   }
   positionSupport(); // カーソルの位置に合わせてパネルを置く（ボックスが大きいとき）
+  supportAvoidTyping();
 }
 // 押した位置（画面の座標）にいちばん近い、文字の切れ目。同じ行（縦の範囲に入る行）を先に探し、その中で横にいちばん近いところ
 function caretByRects(ed, x, y) {
@@ -7726,6 +7730,47 @@ function positionSupport() {
   const [x, y] = pos;
   sp.el.style.left = `${Math.round(x)}px`;
   sp.el.style.top = `${Math.round(y)}px`;
+}
+
+// 文字を打っている（カーソルを置いた）とき、書式パネルが、打っているボックスに重なっていれば、重ならない所へ動かす。
+// 開いたパネル（マウスを乗せて広げたもの）も動かす。ボックスの上・下・右・左の順に入る所を探し、
+// どこにも入らない（ボックスが大きい）ときは、打っている行に重ならないよう、その行の上か下へ動かす
+function supportAvoidTyping() {
+  const sp = S.support;
+  if (!sp || !S.inline || sp.path !== S.inline.path || !S.view) return;
+  const box = findBox(sp.path);
+  const frame = $('#frame');
+  const win = frame?.contentWindow;
+  if (!box || !box.rect || !win) return;
+  const fr = frame.getBoundingClientRect();
+  const { s, offX, offY } = S.view;
+  const k = S.ppu * s;
+  const B = { left: fr.left + offX + box.rect.x * k - win.scrollX, top: fr.top + offY + box.rect.y * k - win.scrollY };
+  B.right = B.left + box.rect.w * k;
+  B.bottom = B.top + box.rect.h * k;
+  const pr = sp.el.getBoundingClientRect();
+  const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const c = caretRect(fr);
+  const line = c ? { left: B.left, right: B.right, top: c.top - 4, bottom: c.top + c.height + 4 } : null;
+  if (!hit(pr, B)) return;
+  const pw = pr.width;
+  const ph = pr.height;
+  const m = 10;
+  const clampX = (x) => Math.max(fr.left + 4, Math.min(x, fr.right - pw - 4));
+  const clampY = (y) => Math.max(fr.top + 4, Math.min(y, fr.bottom - ph - 4));
+  const rectAt = ([x, y]) => ({ left: x, top: y, right: x + pw, bottom: y + ph });
+  const fits = ([x, y]) => x >= fr.left && y >= fr.top && x + pw <= fr.right && y + ph <= fr.bottom;
+  const x0 = clampX(pr.left);
+  let pos = [[x0, B.top - ph - m], [x0, B.bottom + m], [B.right + m, clampY(B.top)], [B.left - pw - m, clampY(B.top)]].find((q) => fits(q) && !hit(rectAt(q), B));
+  if (!pos) {
+    // ボックスの外に入らない：打っている行に重なっていなければ、そのままにする
+    if (!line || !hit(pr, line)) return;
+    pos = [[x0, line.top - ph - m], [x0, line.bottom + m]].find((q) => fits(q) && !hit(rectAt(q), line));
+    if (!pos) return;
+  }
+  sp.el.style.left = `${Math.round(pos[0])}px`;
+  sp.el.style.top = `${Math.round(pos[1])}px`;
+  sp.moved = true; // 描き直しても、この位置のままにする
 }
 
 // 書いている文字のカーソルの位置（画面の座標）。書いていなければ null
@@ -8647,7 +8692,7 @@ function growBefore(c, dir, delta, dry = false) {
   return null;
 }
 // 選んだボックスで、揃え方ごとにできるかを調べる。{ kind: { ok, items: [{ b, rect }] } }
-// 矢印を含めて選んだときの揃え方。
+// 矢印を含めて選んだとき、またはテキストボックスとふつうのボックスをいっしょに選んだときの揃え方。
 // ・ふつうのボックスもいっしょに選んだとき：最初に選んだ（矢印でない）ボックスを基準にし、選んだ順にかかわらず矢印を動かす
 //   （テキストボックスも選んでいれば、それも動かす。基準でないふつうのボックスは動かさない）
 // ・矢印とテキストボックスだけを選んだとき：最初に選んだものを基準に、ほかを動かす
@@ -8656,7 +8701,9 @@ function growBefore(c, dir, delta, dry = false) {
 const FREE_ALIGN_KINDS = ['top', 'bottom', 'left', 'right', 'center'];
 function arrowAlignSel() {
   const bs = (S.sel || []).map(findBox).filter(Boolean);
-  if (bs.length < 2 || S.layer !== 'main' || !bs.some((b) => b.kind === 'arrow')) return null;
+  // 矢印を含むとき、または自由な位置のもの（テキストボックス）とふつうのボックスをいっしょに選んだとき
+  const mixed = bs.some((b) => b.free) && bs.some((b) => !b.free);
+  if (bs.length < 2 || S.layer !== 'main' || !(mixed || bs.some((b) => b.kind === 'arrow'))) return null;
   if (bs.some((b) => b.free && !b.src)) return null;
   const allFree = bs.every((b) => b.free);
   const base = allFree ? bs[0] : bs.find((b) => !b.free);
