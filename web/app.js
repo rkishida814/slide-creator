@@ -7773,6 +7773,40 @@ function supportAvoidTyping() {
   sp.moved = true; // 描き直しても、この位置のままにする
 }
 
+// 書式パネルで編集している対象（ボックス・矢印・スケールバー）の、画面の上の範囲。分からなければ null
+function supportTargetScreen() {
+  const sp = S.support;
+  if (!sp || !S.view) return null;
+  const box = sp.rect ? { rect: sp.rect() } : findBox(sp.path);
+  const frame = $('#frame');
+  const win = frame?.contentWindow;
+  if (!box || !box.rect || !win) return null;
+  const fr = frame.getBoundingClientRect();
+  const { s, offX, offY } = S.view;
+  const k = S.ppu * s;
+  const left = fr.left + offX + box.rect.x * k - win.scrollX;
+  const top = fr.top + offY + box.rect.y * k - win.scrollY;
+  return { left, top, right: left + box.rect.w * k, bottom: top + box.rect.h * k };
+}
+// 畳んだパネル（鉛筆）を開いたとき、編集している対象に重なれば、広げる向きを変える（右下 → 右上 → 左下 → 左上）。
+// マウスが乗っている鉛筆（anchor）は、パネルの中に残す（パネルがマウスの下から逃げて閉じないように）
+function openAvoidTarget(el, anchor) {
+  const B = supportTargetScreen();
+  if (!B || !anchor) return;
+  const r = el.getBoundingClientRect();
+  const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  if (!hit(r, B)) return;
+  const pw = r.width;
+  const ph = r.height;
+  const at = ([x, y]) => ({ left: x, top: y, right: x + pw, bottom: y + ph });
+  const fits = ([x, y]) => x >= 4 && y >= 4 && x + pw <= innerWidth - 4 && y + ph <= innerHeight - 4;
+  const cands = [[anchor.left, anchor.top], [anchor.left, anchor.bottom - ph], [anchor.right - pw, anchor.top], [anchor.right - pw, anchor.bottom - ph]];
+  const q = cands.find((c) => fits(c) && !hit(at(c), B));
+  if (!q) return;
+  el.style.left = `${Math.round(q[0])}px`;
+  el.style.top = `${Math.round(q[1])}px`;
+}
+
 // 書いている文字のカーソルの位置（画面の座標）。書いていなければ null
 function caretRect(fr) {
   const ed = S.inline?.ed;
@@ -7856,12 +7890,14 @@ function buildLineSupport(box) {
   restoreSupportPos(prevPos);
   const expand = () => {
     if (!el.classList.contains('collapsed')) return;
+    const anchor = el.getBoundingClientRect();
     el.classList.remove('collapsed');
     if (S.support) S.support.open = true;
     S.supportOpen = true;
     const r = el.getBoundingClientRect();
     if (r.right > innerWidth - 4) el.style.left = `${Math.max(4, Math.round(innerWidth - 4 - r.width))}px`;
     if (r.bottom > innerHeight - 4) el.style.top = `${Math.max(4, Math.round(innerHeight - 4 - r.height))}px`;
+    openAvoidTarget(el, anchor);
   };
   el.onmouseenter = expand;
   // マウスが離れたら畳む（欄に書いている途中・メニューを開いているときは畳まない）
@@ -8454,6 +8490,7 @@ function buildSupport(box) {
   restoreSupportPos(prevPos);
   const expand = () => {
     if (!el.classList.contains('collapsed')) return;
+    const anchor = el.getBoundingClientRect();
     el.classList.remove('collapsed');
     S.support && (S.support.open = true);
     S.supportOpen = true;
@@ -8462,6 +8499,7 @@ function buildSupport(box) {
     const r = el.getBoundingClientRect();
     if (r.right > innerWidth - 4) el.style.left = `${Math.max(4, Math.round(innerWidth - 4 - r.width))}px`;
     if (r.bottom > innerHeight - 4) el.style.top = `${Math.max(4, Math.round(innerHeight - 4 - r.height))}px`;
+    openAvoidTarget(el, anchor);
   };
   el.onmouseenter = expand;
   // マウスが離れたら畳む（欄に書いている途中・メニューを開いているときは畳まない）
