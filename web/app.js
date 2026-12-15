@@ -716,6 +716,36 @@ function setupFrame() {
       ae.blur();
     }
     if (e.button !== 0) return;
+    // 右下のつまみ：拡大・縮小。つまみは選んだ範囲の右下の角（分割の境界の上）にあるので、境界より先に調べる
+    if (e.target.classList?.contains('rsz')) {
+      e.preventDefault();
+      const r0 = selectionViewRect();
+      const kind = resizeKind();
+      if (!r0 || !kind) return;
+      // 画像と文字だけを選んだとき：幅だけを同じ割合で変え、画像の高さは新しい幅に入る高さに合わせ直す（下の画像は上に詰める）。
+      // 縦も別々に縮めると、それぞれの高さだけが変わり、位置がそろわない
+      const imgsOnly = kind === 'split' && (S.sel || []).map(findBox).every((b) => b && (b.kind === 'image' || b.kind === 'text'));
+      const d0 = { resize: { kind, r0, plans: null, imgsOnly }, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
+      drag = d0;
+      if (kind === 'split') {
+        const mk = () => (d0.resize.plans = { cols: resizePlan(S.sel, 'cols'), rows: imgsOnly ? null : resizePlan(S.sel, 'rows') });
+        mk();
+        // 広げられる空きが入れ子の中にあるときは、同じ向きの分割をまとめてから計り直す
+        if (!(d0.resize.plans.cols?.fmax > 1) || (!imgsOnly && !(d0.resize.plans.rows?.fmax > 1))) {
+          d0.resize.pending = true;
+          S.carryDrag = d0;
+          const dirs = (imgsOnly ? ['cols'] : ['cols', 'rows']).filter((k) => !(d0.resize.plans[k]?.fmax > 1));
+          flattenForSel(S.sel, dirs).then((ns) => {
+            if (ns) {
+              d0.resize.r0 = selectionViewRect() || d0.resize.r0;
+              mk();
+            }
+            d0.resize.pending = false;
+          });
+        }
+      }
+      return;
+    }
     // 分割の境界（並びのいちばん下・右の縁も）の上で押したら、境界を動かす。
     // 書いているボックスの縁でも動かせるよう、文字の選択より先に調べる（矢印のカーソルが出ているのに動かない、を無くす）
     if (!S.tool) {
@@ -748,33 +778,6 @@ function setupFrame() {
     if (!edgeHit && edFocused() && S.layer === 'main' && pickAt(e)?.path === S.inline.path) {
       e.preventDefault();
       downInEd = true;
-      return;
-    }
-    // 右下のつまみ：拡大・縮小
-    if (e.target.classList?.contains('rsz')) {
-      e.preventDefault();
-      const r0 = selectionViewRect();
-      const kind = resizeKind();
-      if (!r0 || !kind) return;
-      const d0 = { resize: { kind, r0, plans: null }, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
-      drag = d0;
-      if (kind === 'split') {
-        const mk = () => (d0.resize.plans = { cols: resizePlan(S.sel, 'cols'), rows: resizePlan(S.sel, 'rows') });
-        mk();
-        // 広げられる空きが入れ子の中にあるときは、同じ向きの分割をまとめてから計り直す
-        if (!(d0.resize.plans.cols?.fmax > 1) || !(d0.resize.plans.rows?.fmax > 1)) {
-          d0.resize.pending = true;
-          S.carryDrag = d0;
-          const dirs = ['cols', 'rows'].filter((k) => !(d0.resize.plans[k]?.fmax > 1));
-          flattenForSel(S.sel, dirs).then((ns) => {
-            if (ns) {
-              d0.resize.r0 = selectionViewRect() || d0.resize.r0;
-              mk();
-            }
-            d0.resize.pending = false;
-          });
-        }
-      }
       return;
     }
     // テキストボックス・矢印を置く道具を選んでいるときは、ドラッグした範囲（向き）に置く
@@ -1891,7 +1894,7 @@ function shrinkInRows(par, ks, x, d, box) {
 
 // 画像のボックスの高さを、画像が幅いっぱいに入る高さ（画像の高さと上下の余白）に合わせ直す（伸ばす・縮める）。
 // 余白を変えたあとに使う。ボックスの幅は変えない。「切らずに全体を収める」の画像だけ。⌘Z 1 回で、余白の変更と合わせて戻る
-async function refitImageHeights(paths) {
+async function refitImageHeights(paths, snapAny = false) {
   for (const p of paths) {
     const b = findBox(p);
     const el = b && curSlide().elements.find((e) => e.path === p && e.type === 'image');
@@ -1913,7 +1916,7 @@ async function refitImageHeights(paths) {
     }
   }
   // 並ぶ「ボックスいっぱいに広げる」の画像の高さも、隣の画像に合わせる
-  await snapCoverHeights(paths);
+  await snapCoverHeights(paths, snapAny ? Infinity : 0.3);
 }
 
 // 画像のボックスに要る高さ（画像と余白）。画像が無ければ null
@@ -2928,7 +2931,7 @@ function resizeFactor(rs, p0, p) {
   let fmax = Infinity;
   if (rs.kind === 'split') {
     // 縦と横の両方で広げられる分だけ
-    for (const k of ['cols', 'rows']) fmax = Math.min(fmax, rs.plans[k] ? rs.plans[k].fmax : 1);
+    for (const k of rs.imgsOnly ? ['cols'] : ['cols', 'rows']) fmax = Math.min(fmax, rs.plans[k] ? rs.plans[k].fmax : 1);
   } else {
     const R = curSlide().rect;
     fmax = Math.min((R.x + R.w - r.x) / r.w, (R.y + R.h - r.y) / r.h);
@@ -2991,6 +2994,17 @@ async function applyResize(rs, f) {
     }
   }
   await Promise.all([...files].map((x) => fileChanged(x)));
+  if (rs.imgsOnly) {
+    // 画像の高さを、新しい幅に入る高さに合わせ直す（上のものから。下の画像は上に詰まる）。⌘Z 1 回で幅の変更と合わせて戻る
+    const imgs = sel.map(findBox).filter((b) => b && b.kind === 'image').sort((a, b) => a.rect.y - b.rect.y).map((b) => b.path);
+    S.mergeHist = true;
+    try {
+      // 「ボックスいっぱいに広げる」の画像は、高さの差にかかわらず、並ぶ画像の高さに合わせる
+      for (const p of imgs) await refitImageHeights([p], true);
+    } finally {
+      S.mergeHist = false;
+    }
+  }
   setSel(sel.filter((p) => findBox(p)));
   applyView();
   renderProps();
@@ -6395,9 +6409,9 @@ async function cropDialog(box, node, el) {
 // 左右に並ぶ画像（上端がそろっている画像）の高さが、わずかに（0.3 cm 未満）違うとき、
 // 「ボックスいっぱいに広げる（cover）」の画像のボックスの高さを、隣の（cover でない）画像に合わせる。
 // cover の画像は、ボックスの高さを変えても隙間ができないため（トリミングの範囲の縦横比が少し違うだけで、高さがずれるのを防ぐ）
-async function snapCoverHeights(paths) {
+async function snapCoverHeights(paths, maxDiff = 0.3) {
   const fitOf = (b) => b.node?.fit ?? b.inherited?.fit ?? 'contain';
-  const peersOf = (b) => curSlide().boxes.filter((x) => x.kind === 'image' && x.path !== b.path && x.src && Math.abs(x.rect.y - b.rect.y) < 0.01 && Math.abs(x.rect.h - b.rect.h) > 0.005 && Math.abs(x.rect.h - b.rect.h) < 0.3);
+  const peersOf = (b) => curSlide().boxes.filter((x) => x.kind === 'image' && x.path !== b.path && x.src && Math.abs(x.rect.y - b.rect.y) < 0.01 && Math.abs(x.rect.h - b.rect.h) > 0.005 && Math.abs(x.rect.h - b.rect.h) < maxDiff);
   for (const p0 of paths) {
     const b = findBox(p0);
     if (!b || b.kind !== 'image' || !b.src) continue;
