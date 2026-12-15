@@ -1768,50 +1768,94 @@ function fitImageBelow(box, quiet = false) {
   return r;
 }
 
-// 左右に並ぶ段の中の画像のボックスを、ほかの列はそのままに、この列だけ need まで縮める。
-// 段のすぐ下が空きのボックスなら、段とその空きを、列ごとの上下の組（[段の中のボックス, 空き]）に組み替え、
-// この列だけ、縮めた分を下の空きが上に伸びて受け取る。ほかの列の見た目・大きさは変わらない。
+// 左右に並ぶ段の中の画像のボックスを、ほかの列はそのままに、この列だけ need まで縮め、その下を上に詰める。
+// 段（左右の分割 R）とその下に続く段（左右の分割で、列の分かれ目が R とそろっているもの、または空きのボックス）を、
+// 列ごとの上下の組に組み替える。この列だけ、R の部分を縮めた分、下の段の中身が上に動き、列のいちばん下が受け取る。
+// ほかの列の見た目・大きさは変わらない。画像は R の列のいちばん下にあること（列の中の上下の分割の、いちばん下で比で書いたものでもよい）。
 // できなければ null
 function fitColumnBelow(box, need) {
-  const row = box.parent ? findBox(box.parent) : null;
-  if (!row || row.kind !== 'split' || row.node?.split !== 'cols' || !row.src || row.src.mode !== 'direct') return null;
-  const P = row.parent ? findBox(row.parent) : null;
-  if (!P || P.kind !== 'split' || P.node?.split !== 'rows' || !P.src || P.src.mode !== 'direct') return null;
   const slide = curSlide();
-  const pk = slide.boxes.filter((b) => b.parent === P.path);
-  const i = pk.findIndex((b) => b.path === row.path);
-  const below = pk[i + 1];
-  if (i < 0 || !below || below.kind !== 'empty') return null;
+  const kidsOf = (x) => slide.boxes.filter((k) => k.parent === x.path);
+  // R（左右の分割）と、その中で画像を含む列の部分 colItem を探す
+  let x = box;
+  let R = null;
+  for (;;) {
+    const par = x.parent ? findBox(x.parent) : null;
+    if (!par || par.kind !== 'split') return null;
+    if (par.node?.split === 'cols') {
+      R = par;
+      break;
+    }
+    // 上下の分割の、いちばん下で比（数）で書いた部分なら、その分割ごと縮められる
+    const ks = kidsOf(par);
+    const rr = Array.isArray(par.node.ratio) && par.node.ratio.length === ks.length ? par.node.ratio : null;
+    if (ks[ks.length - 1]?.path !== x.path || (rr && typeof rr[rr.length - 1] !== 'number')) return null;
+    if (rr && rr.filter((v) => typeof v === 'number').length !== 1) return null;
+    x = par;
+  }
+  const colItem = x;
+  if (!R.src || R.src.mode !== 'direct') return null;
+  const P = R.parent ? findBox(R.parent) : null;
+  if (!P || P.kind !== 'split' || P.node?.split !== 'rows' || !P.src || P.src.mode !== 'direct') return null;
+  const pk = kidsOf(P);
+  const i = pk.findIndex((k) => k.path === R.path);
+  if (i < 0 || i === pk.length - 1) return null;
+  const cols = kidsOf(R);
+  const j = cols.findIndex((k) => k.path === colItem.path);
+  if (j < 0 || cols[j].kind === 'empty') return null;
+  const d = box.rect.h - need;
+  if (d < 0.01) return null;
   const doc = S.files[P.src.file].doc;
   const nodes = getJS(doc, [...P.src.path, 'children']);
   if (!Array.isArray(nodes) || nodes.length !== pk.length) return null;
   const u = S.layout.unit;
+  // R から下の段：列の分かれ目が R とそろっている左右の分割か、空きのボックス
+  const bands = [];
+  for (let t = i; t < pk.length; t++) {
+    const bk = pk[t];
+    if (bk.kind === 'empty') {
+      bands.push({ box: bk, node: nodes[t], empty: true });
+      continue;
+    }
+    if (bk.kind !== 'split' || bk.node?.split !== 'cols' || !Array.isArray(nodes[t]?.children)) break;
+    const bc = kidsOf(bk);
+    if (bc.length !== cols.length || nodes[t].children.length !== bc.length) break;
+    if (bc.some((c, q) => Math.abs(c.rect.x - cols[q].rect.x) > 0.02 || Math.abs(c.rect.w - cols[q].rect.w) > 0.02)) break;
+    bands.push({ box: bk, node: nodes[t], kids: bc });
+  }
+  if (bands.length < 2) return null;
+  const n = bands.length;
+  const H = bands.map((bd) => bd.box.rect.h);
+  // 列ごとの上下の組。いちばん下の段は残り（比 1）、ほかは長さで書く。画像の列だけ、R の部分を d だけ短くする
+  const children = cols.map((c, q) => {
+    const parts = bands.map((bd) => (bd.empty ? {} : bd.node.children[q]));
+    const ratio = H.map((h, t) => (t === n - 1 ? 1 : `${round2(q === j && t === 0 ? h - d : h)}${u}`));
+    // どの部分も空きなら、空きのまま
+    if (parts.every((pt) => pt && typeof pt === 'object' && !Object.keys(pt).length)) return {};
+    return { split: 'rows', ratio, children: parts };
+  });
+  const rowNode = nodes[i];
+  const merged = { split: 'cols', ...(rowNode.ratio ? { ratio: rowNode.ratio } : {}), ...(rowNode.gap != null ? { gap: rowNode.gap } : {}), children };
   const N = pk.length;
   const ratio = Array.isArray(P.node.ratio) && P.node.ratio.length === N ? plain(P.node.ratio) : Array(N).fill(1);
-  const rowNode = nodes[i];
-  const cols = slide.boxes.filter((b) => b.parent === row.path);
-  if (!rowNode || !Array.isArray(rowNode.children) || rowNode.children.length !== cols.length) return null;
-  const H = row.rect.h;
-  const children = rowNode.children.map((ch, j) => {
-    const b = cols[j];
-    if (b.kind === 'empty') return ch; // 空きの列は、そのまま下まで伸ばす
-    const h = b.path === box.path ? need : H;
-    return { split: 'rows', ratio: [`${round2(h)}${u}`, 1], children: [ch, {}] };
-  });
-  const merged = { ...rowNode, children };
-  // 段と下の空きを 1 つにした部分の長さ。下の空きが比で書いてあれば、同じ比 1 あたりの長さで直す
-  const rb = ratio[i + 1];
-  const len = H + below.rect.h;
-  let mr;
-  if (typeof rb === 'number' && rb > 0) mr = round4(len / (below.rect.h / rb));
-  else mr = `${round2(len)}${u}`;
-  const nn = [...nodes.slice(0, i), merged, ...nodes.slice(i + 2)];
-  const nr = [...ratio.slice(0, i), mr, ...ratio.slice(i + 2)];
+  const len = H.reduce((a2, b2) => a2 + b2, 0);
+  // まとめた部分の長さ：まとめた中に比（数）の部分があれば、その比 1 あたりの長さで直す
+  let mr = `${round2(len)}${u}`;
+  for (let t = 0; t < n; t++) {
+    const rv = ratio[i + t];
+    if (typeof rv === 'number' && rv > 0) {
+      mr = round4(len / (H[t] / rv));
+      break;
+    }
+  }
+  const nn = [...nodes.slice(0, i), merged, ...nodes.slice(i + n)];
+  const nr = [...ratio.slice(0, i), mr, ...ratio.slice(i + n)];
   setProp(doc, P.src.path, 'children', nn);
   setProp(doc, P.src.path, 'ratio', nr);
-  // 選んでいるボックスのパス：縮めた画像は、列の組の 1 つ目になる
-  const np = `${box.path}.0`;
-  setSel((S.sel || []).map((x) => (x === box.path ? np : x)));
+  // 選んでいるボックスのパス：R の j 番目の列の中身は、新しい組の j 番目の列の 1 つ目になる
+  const pre = `${R.path}.${j}`;
+  const remap = (pp) => (pp === pre || pp.startsWith(`${pre}.`) ? `${pre}.0${pp.slice(pre.length)}` : pp);
+  setSel((S.sel || []).map(remap));
   return fileChanged(P.src.file);
 }
 
