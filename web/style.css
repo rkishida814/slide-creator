@@ -472,6 +472,8 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .align-bar .ab-mid { display: inline-flex; align-items: center; justify-content: center; }
 .align-bar .ab-mid [hidden] { display: none; }
 .align-bar .ab-sizes[hidden] { display: none; }
+.align-bar .ab-dist { display: grid; grid-template-columns: repeat(2, 24px); gap: 4px; }
+.align-bar .ab-dist[hidden] { display: none; }
 
 /* スケールバーの数値だけを動かすつまみ（数値の右上の角） */
 .sb-grip { position: absolute; z-index: 4; width: 10px; height: 10px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: #fff; color: #1f2937; border: 1px solid #2563eb; border-radius: 2px; cursor: move; pointer-events: auto; }

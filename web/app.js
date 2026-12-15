@@ -8863,17 +8863,123 @@ function alignState() {
   const out = {};
   if (bs.length < 2 || S.layer !== 'main') return out;
   const fa = arrowAlignState();
-  if (fa) return fa;
+  if (fa) return Object.assign(fa, distState());
   const [a, ...rest] = bs;
   for (const kind of ALIGN_KINDS) {
     const items = rest.map((b) => ({ b, plan: dirAlignPlan(a, b, kind) }));
     const ok = items.every((x) => x.plan) && items.some((x) => !x.plan.none);
     out[kind] = { ok, items };
   }
+  return Object.assign(out, distState());
+}
+// ---- 等間隔に並べる（distH・distV）と、ペアの間隔を合わせる（pairH・pairV）
+// 等間隔：3 個以上。並ぶ向きの位置の順に並べ、隣どうしの縁と縁の間を、いまの平均にそろえる。最初に選んだものは動かさない
+// ペア：4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の縁と縁の間に、2 組目からの間を合わせる（組の 2 個目を動かす）
+// 矢印の範囲は線の点の範囲。テキストボックス・矢印はそのまま動かし、ふつうのボックスは、動く先のすぐ隣が空きのボックスのときだけ動かせる
+const DIST_KINDS = ['distH', 'distV', 'pairH', 'pairV'];
+function distItem(b, ax, d) {
+  const rect = { ...b.rect, [ax]: b.rect[ax] + d };
+  if (Math.abs(d) < 0.005) return { b, d, none: true, plan: { rect, none: true } };
+  if (b.free) {
+    const ok = b.kind === 'arrow' || !freeOverlap(b, rect);
+    return { b, d, plan: ok ? { rect } : null };
+  }
+  const pl = movePlan(b, ax === 'x' ? 'cols' : 'rows', d, rect);
+  return { b, d, plan: pl ? { rect } : null };
+}
+function distState() {
+  const bs = (S.sel || []).map(findBox).filter(Boolean);
+  const out = {};
+  if (bs.length < 3 || S.layer !== 'main') return out;
+  for (const kind of DIST_KINDS) {
+    const ax = kind.endsWith('H') ? 'x' : 'y';
+    const sz = ax === 'x' ? 'w' : 'h';
+    const R = new Map(bs.map((b) => [b.path, alignRectOf(b)]));
+    const target = new Map();
+    if (kind.startsWith('dist')) {
+      const ord = [...bs].sort((a, b) => R.get(a.path)[ax] - R.get(b.path)[ax]);
+      const n = ord.length;
+      const first = R.get(ord[0].path);
+      const last = R.get(ord[n - 1].path);
+      const sumSz = ord.reduce((s, b) => s + R.get(b.path)[sz], 0);
+      const g = (last[ax] + last[sz] - first[ax] - sumSz) / (n - 1);
+      const bi = ord.indexOf(bs[0]);
+      const pos = ord.map((b) => R.get(b.path)[ax]);
+      for (let i = bi + 1; i < n; i++) pos[i] = pos[i - 1] + R.get(ord[i - 1].path)[sz] + g;
+      for (let i = bi - 1; i >= 0; i--) pos[i] = pos[i + 1] - g - R.get(ord[i].path)[sz];
+      ord.forEach((b, i) => target.set(b.path, pos[i]));
+    } else {
+      if (bs.length < 4 || bs.length % 2) {
+        out[kind] = { ok: false, items: [], ax };
+        continue;
+      }
+      const gapOf = (A, B) => (B[ax] >= A[ax] ? B[ax] - (A[ax] + A[sz]) : A[ax] - (B[ax] + B[sz]));
+      const g0 = gapOf(R.get(bs[0].path), R.get(bs[1].path));
+      for (let i = 2; i < bs.length; i += 2) {
+        const A = R.get(bs[i].path);
+        const B = R.get(bs[i + 1].path);
+        target.set(bs[i + 1].path, B[ax] >= A[ax] ? A[ax] + A[sz] + g0 : A[ax] - g0 - B[sz]);
+      }
+    }
+    const items = bs.filter((b) => target.has(b.path)).map((b) => distItem(b, ax, target.get(b.path) - R.get(b.path)[ax]));
+    out[kind] = { ok: items.every((x) => x.plan) && items.some((x) => !x.none), items, ax };
+  }
   return out;
+}
+// 等間隔・ペアの間隔で動かす。テキストボックス・矢印はまとめて書き、ふつうのボックスは 1 つずつ動かす。⌘Z 1 回で全部戻る
+async function runDist(kind) {
+  const st = alignState()[kind];
+  if (!st?.ok) return;
+  const ax = st.ax;
+  const dir = ax === 'x' ? 'cols' : 'rows';
+  let sel = [...S.sel];
+  const todo = st.items.filter((x) => !x.none).map((x) => ({ path: x.b.path, d: x.d, free: !!x.b.free }));
+  let first = true;
+  const files = new Set();
+  for (const t of todo.filter((x) => x.free)) {
+    const b = findBox(t.path);
+    if (!b) continue;
+    const doc = S.files[b.src.file].doc;
+    if (b.kind === 'arrow') setProp(doc, b.src.path, 'arrow', movedPts(b, ax === 'x' ? t.d : 0, ax === 'y' ? t.d : 0).flat().map(round2));
+    else setProp(doc, b.src.path, ax, round2(b.rect[ax] + t.d));
+    files.add(b.src.file);
+  }
+  for (const f of files) {
+    if (!first) S.mergeHist = true;
+    first = false;
+    await fileChanged(f);
+  }
+  const lay = todo.filter((x) => !x.free).sort((a, b) => (pathKey(a.path) < pathKey(b.path) ? 1 : -1));
+  for (const t of lay) {
+    const b = findBox(t.path);
+    if (!b) continue;
+    const plan = movePlan(b, dir, t.d, { ...b.rect, [ax]: b.rect[ax] + t.d });
+    if (!plan) {
+      status('一部のボックスは動かせませんでした（動く先のすぐ隣に、十分な空きのボックスがありません）', true);
+      break;
+    }
+    if (!first) S.mergeHist = true;
+    first = false;
+    let r = plan.run();
+    if (r && r.then) r = await r;
+    if (r && r.file) {
+      if (r.shift) {
+        const [pp, ins] = r.shift;
+        sel = sel.map((x) => shiftPath(x, pp, ins));
+        for (const q of lay) q.path = shiftPath(q.path, pp, ins);
+      }
+      setSel(sel);
+      await fileChanged(r.file);
+    }
+  }
+  S.mergeHist = false;
+  setSel(sel.filter((x) => findBox(x)));
+  applyView();
+  renderProps();
 }
 // 揃える。1 つずつ（パスの後ろのものから）行い、⌘Z 1 回で全部戻るように 1 回として記録する
 async function runAlign(kind) {
+  if (DIST_KINDS.includes(kind)) return runDist(kind);
   const bs = (S.sel || []).map(findBox).filter(Boolean);
   if (bs.length < 2) return;
   if (arrowAlignSel()) return runArrowAlign(kind);
@@ -8917,6 +9023,17 @@ const ALIGN_ICONS = {
   h: '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M12 7v10"/><path d="M9.5 9.5L12 7l2.5 2.5"/><path d="M9.5 14.5L12 17l2.5-2.5"/>',
   w: '<rect x="3" y="6" width="18" height="12" rx="1"/><path d="M7 12h10"/><path d="M9.5 9.5L7 12l2.5 2.5"/><path d="M14.5 9.5L17 12l-2.5 2.5"/>',
   center: '<path d="M12 3v6"/><path d="M12 15v6"/><path d="M3 12h6"/><path d="M15 12h6"/><circle cx="12" cy="12" r="2.5"/>',
+  // 等間隔：等しい間隔の 3 つの点。ペア：同じ間隔の 2 つの点の組を 2 つ
+  distH: '<circle cx="4" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="20" cy="12" r="2.2" fill="currentColor"/>',
+  distV: '<circle cx="12" cy="4" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="20" r="2.2" fill="currentColor"/>',
+  pairH: '<circle cx="2.5" cy="12" r="1.8" fill="currentColor"/><circle cx="8" cy="12" r="1.8" fill="currentColor"/><circle cx="16" cy="12" r="1.8" fill="currentColor"/><circle cx="21.5" cy="12" r="1.8" fill="currentColor"/>',
+  pairV: '<circle cx="12" cy="2.5" r="1.8" fill="currentColor"/><circle cx="12" cy="8" r="1.8" fill="currentColor"/><circle cx="12" cy="16" r="1.8" fill="currentColor"/><circle cx="12" cy="21.5" r="1.8" fill="currentColor"/>',
+};
+const ALIGN_TITLES = {
+  distH: '左右に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
+  distV: '上下に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
+  pairH: '左右の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',
+  pairV: '上下の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',
 };
 function alignBar() {
   let el = $('#align-bar');
@@ -8928,6 +9045,7 @@ function alignBar() {
     b.type = 'button';
     b.dataset.kind = kind;
     b.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ALIGN_ICONS[kind]}</svg>`;
+    if (ALIGN_TITLES[kind]) b.title = ALIGN_TITLES[kind];
     b.onmousedown = (e) => e.preventDefault();
     b.onmouseenter = () => (S.sbAlignMode ? showSbAlignPreview(kind) : showAlignPreview(kind));
     b.onmouseleave = () => (S.sbAlignMode ? showSbAlignPreview(null) : showAlignPreview(null));
@@ -8949,7 +9067,10 @@ function alignBar() {
   cross.append(h('span'), mk('top'), h('span'), mk('left'), mid, mk('right'), h('span'), mk('bottom'), h('span'));
   const sizes = h('div', 'ab-sizes');
   sizes.append(mk('h'), mk('w'));
-  el.append(cross, sizes);
+  // 等間隔（横・縦）と、ペアの間隔（横・縦）
+  const dist = h('div', 'ab-dist');
+  dist.append(mk('distH'), mk('pairH'), mk('distV'), mk('pairV'));
+  el.append(cross, sizes, dist);
   el.hidden = true;
   document.body.append(el);
   return el;
@@ -8960,6 +9081,7 @@ function syncAlignBar() {
   const sbn = S.layer === 'main' ? sbSelList().length : 0;
   S.sbAlignMode = sbn >= 2;
   el.querySelector('.ab-sizes').hidden = S.sbAlignMode;
+  el.querySelector('.ab-dist').hidden = S.sbAlignMode;
   el.querySelector('.ab-dot').hidden = S.sbAlignMode;
   el.querySelector('.ab-center').hidden = !S.sbAlignMode;
   if (S.sbAlignMode) {
