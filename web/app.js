@@ -1895,7 +1895,8 @@ async function refitImageHeights(paths, snapAny = false) {
   for (const p of paths) {
     const b = findBox(p);
     const el = b && curSlide().elements.find((e) => e.path === p && e.type === 'image');
-    if (!b || !el || !b.src || (el.fit && el.fit !== 'contain') || !el.natural) continue;
+    // グラフ（yaml）は、ボックスの形に合わせて描き直され、縦横比がボックスに従う。高さを合わせ直すと、描き直したグラフに合わせてまた縮み、消えるまで続くので、対象にしない
+    if (!b || !el || !b.src || isGraphSrc(String(b.node?.image ?? '')) || (el.fit && el.fit !== 'contain') || !el.natural) continue;
     const [c0, c1, c2, c3] = el.crop || [0, 0, 1, 1];
     const aspect = ((c2 - c0) * el.natural.w) / ((c3 - c1) * el.natural.h);
     const pad = parseBox(imagePadding(b.node), S.layout.unit);
