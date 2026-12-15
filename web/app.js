@@ -1704,7 +1704,9 @@ const L_rows = (b) => b.rect.h;
 
 // 複数の画像のボックスを詰める。左右に並ぶ段の画像なら、段全体を、いちばん高い画像に合わせて縮める。
 // それ以外は 1 つずつ詰める（詰めるたびに描き直されるので、順に待つ）
-async function fitImagesBelow(paths) {
+async function fitImagesBelow(paths, quiet = false) {
+  // quiet：詰められないときの注意を出さない（トリミングのあとに自動で詰めるとき）
+  const say = (msg, err) => (quiet && (err || /余白はありません/.test(msg)) ? undefined : status(msg, err));
   const boxes = paths.map(findBox).filter(Boolean);
   const lca = boxes.length > 1 ? commonAncestor(boxes) : null;
   if (lca && lca.kind === 'split' && lca.node.split === 'cols') {
@@ -1715,11 +1717,11 @@ async function fitImagesBelow(paths) {
     };
     const need = Math.ceil(Math.max(...boxes.map(needOf)) * 100) / 100;
     const cur = Math.max(...boxes.map((b) => b.rect.h));
-    if (cur - need < 0.01) return status('画像の上下に余白はありません。');
+    if (cur - need < 0.01) return say('画像の上下に余白はありません。');
     let r = resizeSelectionCross(lca, 'rows', need - cur);
     if (r && r.then) r = await r;
-    if (!r) return status('この段の高さは変えられないため、画像の上下の余白を詰められません。', true);
-    return status('画像の上下の余白を詰めました');
+    if (!r) return say('この段の高さは変えられないため、画像の上下の余白を詰められません。', true);
+    return say('画像の上下の余白を詰めました');
   }
   // 縮められたものだけを数える（行×列のマス目の中の画像などは、ボックスの高さを変えられない）
   let done = 0;
@@ -1732,9 +1734,9 @@ async function fitImagesBelow(paths) {
     if (r && r.then) r = await r;
     if (r) done++;
   }
-  if (!tried) return status('画像の上下に余白はありません。');
-  if (!done) return status('このボックスの高さは変えられないため、画像の上下の余白を詰められません（行×列のマス目の中など）。', true);
-  status(done < tried ? `画像の上下の余白を詰めました（${tried} 個のうち ${tried - done} 個は、高さを変えられないため詰めていません）` : '画像の上下の余白を詰めました');
+  if (!tried) return say('画像の上下に余白はありません。');
+  if (!done) return say('このボックスの高さは変えられないため、画像の上下の余白を詰められません（行×列のマス目の中など）。', true);
+  say(done < tried ? `画像の上下の余白を詰めました（${tried} 個のうち ${tried - done} 個は、高さを変えられないため詰めていません）` : '画像の上下の余白を詰めました');
 }
 
 // 縮めたら真（か、真になる Promise）、縮められなければ null。quiet なら、縮められないときの表示を出さない
@@ -6201,18 +6203,27 @@ async function cropDialog(box, node, el) {
       setProp(doc, o.src.path, 'crop', full ? undefined : [r3(l), r3(t), r3(l + w), r3(t + h)]);
     }
   }
+  // トリミングする前の、画像の見えている位置とトリミング（切ったあと、残した部分をその場に残すため）
+  const cropPaths = [box.path, ...(result.cropAll ? otherImageBoxes(box).map((o) => o.path) : [])];
+  const before = new Map();
+  for (const p of cropPaths) {
+    const el = curSlide().elements.find((e) => e.path === p && e.type === 'image');
+    const b = findBox(p);
+    if (el && b) before.set(p, { disp: el.rect, cell: el.cell, crop: Array.isArray(b.node?.crop) && b.node.crop.length === 4 ? b.node.crop.map(Number) : [0, 0, 1, 1] });
+  }
   await editMany(box, pairs);
   // 切り替えが入っていれば、描き直したあとの画像の高さに合わせて、上下の余白を詰める（ほかの画像にも適用したなら、それらも）
+  // 詰められないとき（左右に並ぶ段で、ほかの画像がまだ高いなど）は、注意を出さずにそのままにする
   if (result.fitGap) {
-    const paths = [box.path, ...(result.cropAll ? otherImageBoxes(findBox(box.path) || box).map((o) => o.path) : [])];
-    const gaps = paths.filter((p) => { const b = findBox(p); return b && b.kind === 'image' && imageHasGap(b); });
+    const gaps = cropPaths.filter((p) => { const b = findBox(p); return b && b.kind === 'image' && imageHasGap(b); });
     // 詰めた書き換えは、トリミングと合わせて 1 回として記録する（⌘Z 1 回で両方戻る）
     if (gaps.length) {
       S.mergeHist = true;
-      await fitImagesBelow(gaps);
+      await fitImagesBelow(gaps, true);
       S.mergeHist = false;
     }
   }
+  await keepCroppedInPlace(cropPaths, before);
   // 左右の余白も同じように詰める（1 つずつ。詰めるたびに描き直されるので、順に待つ）
   if (result.fitGapX) {
     const paths = [box.path, ...(result.cropAll ? otherImageBoxes(findBox(box.path) || box).map((o) => o.path) : [])];
@@ -6227,6 +6238,46 @@ async function cropDialog(box, node, el) {
       if (r) done++;
     }
     if (done) status('画像の左右の余白を詰めました');
+  }
+}
+
+// トリミングで片側だけを切ったとき、残した部分が、切る前と同じ所に見えるようにする。
+// 切る前に画像がマスの上端（下端・左端・右端）についていて、下だけ（上だけ・右だけ・左だけ）を切り、詰められずにマスに余りが残ったら、
+// 上寄せ（下寄せ・左寄せ・右寄せ）を書く。そうしないと、低くなった画像がマスの真ん中に寄り、上端が隣とそろわなくなる。
+// 寄せを自分で書いてある画像は変えない。⌘Z 1 回でトリミングと合わせて戻る
+async function keepCroppedInPlace(paths, before) {
+  const eps = 0.005;
+  for (const p of paths) {
+    const b = findBox(p);
+    const old = before.get(p);
+    const el = curSlide().elements.find((e) => e.path === p && e.type === 'image');
+    if (!b || !old || !el || !b.src) continue;
+    const c = Array.isArray(b.node?.crop) && b.node.crop.length === 4 ? b.node.crop.map(Number) : [0, 0, 1, 1];
+    const o = old.crop;
+    const D = old.disp;
+    const C = old.cell;
+    const pairs = [];
+    const gapV = el.cell.h - el.rect.h > 0.01;
+    const gapH = el.cell.w - el.rect.w > 0.01;
+    if (gapV && b.node?.valign == null) {
+      const cutT = c[1] - o[1] > 1e-4;
+      const cutB = o[3] - c[3] > 1e-4;
+      if (cutB && !cutT && Math.abs(D.y - C.y) < eps) pairs.push(['valign', 'top']);
+      else if (cutT && !cutB && Math.abs(D.y + D.h - (C.y + C.h)) < eps) pairs.push(['valign', 'bottom']);
+    }
+    if (gapH && b.node?.align == null) {
+      const cutL = c[0] - o[0] > 1e-4;
+      const cutR = o[2] - c[2] > 1e-4;
+      if (cutR && !cutL && Math.abs(D.x - C.x) < eps) pairs.push(['align', 'left']);
+      else if (cutL && !cutR && Math.abs(D.x + D.w - (C.x + C.w)) < eps) pairs.push(['align', 'right']);
+    }
+    if (!pairs.length) continue;
+    S.mergeHist = true;
+    try {
+      await editMany(b, pairs);
+    } finally {
+      S.mergeHist = false;
+    }
   }
 }
 
