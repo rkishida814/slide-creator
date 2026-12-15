@@ -243,7 +243,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     hint.className = 'sb-hint';
     calibInfo.replaceChildren();
     if (calib) {
-      hint.textContent = copiedCalib ? '（ほかのバーから写した較正。倍率が違う画像なら「較正をやり直す」）' : '（バーを横にドラッグすると、切りのよい長さに合わせる）';
+      hint.textContent = copiedCalib ? '（ほかのバーから写した較正。倍率が違う画像なら「較正をやり直す」）' : '（バーの長さは左下の欄で変える。線を引き直すときは「較正をやり直す」）';
       calibInfo.append(`較正：${calibPx(calib)} pixels = ${fmtLen(calib.len, calib.unit)}`, hint);
     } else {
       hint.textContent = '画像にもとからあるスケールバーの上を端から端まで横にドラッグし、その長さを下の欄に入れると較正します';
@@ -262,8 +262,10 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     const kn = W / natural.w; // 元画像の 1 画素 → px
     layer.replaceChildren();
     layer.hidden = !sbOK || (!sb && !preview && sbTools.hidden);
-    // 新しく線を引けるのは、スケールバーの道具を開いているときだけ。できている線と文字は、いつでもつかめる
-    layer.style.pointerEvents = sbTools.hidden ? 'none' : 'auto';
+    // 新しく線を引けるのは、スケールバーの道具を開いていて、まだこの画像で較正していない（またはほかのバーから写した較正の）ときだけ。
+    // 較正が済んでバーがあれば、画像の上のドラッグはトリミングの範囲を動かす（引き直すときは「較正をやり直す」）。
+    // できている線と文字は、いつでもつかめる
+    layer.style.pointerEvents = sbTools.hidden || (calib && !copiedCalib && sb) ? 'none' : 'auto';
     if (preview) {
       const d = document.createElement('div');
       Object.assign(d.style, { position: 'absolute', left: `${Math.min(preview.x1, preview.x2) * kn}px`, top: `${preview.y * kn - 1.5}px`, width: `${Math.abs(preview.x2 - preview.x1) * kn}px`, height: '3px', background: '#2563eb' });
@@ -352,6 +354,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     calib = null;
     copiedCalib = false;
     showCalib();
+    drawSB(); // 線を引けるようにする
   };
   // 長さを書き換えた：較正済みならバーの長さを変える。未較正なら、いまのバー（なぞった線）でこの長さとして較正する
   lenIn.onchange = () => {
@@ -445,6 +448,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     const nt = clamp((t + b) / 2 - h / 2, 1 - h);
     [l, t, r, b] = [nl, nt, Math.min(1, nl + w), Math.min(1, nt + h)];
     draw();
+    // スケールバーも、範囲の中の同じ位置に動かす（範囲をドラッグしたときと同じ）
+    onCropMoved();
     drawSB();
   };
   hoverMenu($('#sb-scale-from'), scaleRefs.map((x) => x.label), (i) => applyScale(scaleRefs[i]));
