@@ -242,13 +242,13 @@ function layoutImage(node, rect, style, path, ctx) {
   const fit = node.fit || style.fit || 'contain';
   let align = style.align || alignDefault('image', node, 'align');
   let valign = style.valign || alignDefault('image', node, 'valign');
-  // 画像の余白を、上と下（左と右）で違う値に書いたときは、揃え方（valign・align）にかかわらず、余白の小さい側に寄せる
-  // （上の余白を 0 にしたら、画像がボックスの上端に付く。中央に置くと、余りの半分が上にも出て、余白の値と見た目が合わない）。
-  // そのときの揃え方は、そのボックスの文字にだけ効く
+  // 画像の余白を、上と下（左と右）で違う値に書いたときは、揃え方を書いていなければ、余白の小さい側に寄せる
+  // （上の余白を 0 にしたら、画像がボックスの上端に付く）。揃え方を書いていれば、それに従う
+  // （中央に置いて生じた余りは、編集画面で薄い赤で示す）
   if (node.image_padding != null) {
     const ip = parseBox(node.image_padding, ctx.unit);
-    if (Math.abs(ip.t - ip.b) > 1e-6) valign = ip.t < ip.b ? 'top' : 'bottom';
-    if (Math.abs(ip.l - ip.r) > 1e-6) align = ip.l < ip.r ? 'left' : 'right';
+    if (node.valign == null && Math.abs(ip.t - ip.b) > 1e-6) valign = ip.t < ip.b ? 'top' : 'bottom';
+    if (node.align == null && Math.abs(ip.l - ip.r) > 1e-6) align = ip.l < ip.r ? 'left' : 'right';
   }
   if (!FITS.includes(fit)) ctx.issues.push({ level: 'error', path, msg: `fit は ${FITS.join('/')}（"${fit}"）` });
   checkAlign(align, valign, path, ctx);
@@ -298,7 +298,7 @@ function layoutImage(node, rect, style, path, ctx) {
   const adjErrs = [];
   const adj = imageAdjOf(node, adjErrs);
   for (const m of adjErrs) ctx.issues.push({ level: 'error', path, msg: m });
-  ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, crop: [l, t, r, b], natural: nat, dpi: Math.round(dpi), ...(adj ? { adj } : {}) });
+  ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, fit, align, valign, crop: [l, t, r, b], natural: nat, dpi: Math.round(dpi), ...(adj ? { adj } : {}) });
   // スケールバー：元画像の画素の位置を、表示している画像の位置に直して描く
   const sb = node.scalebar;
   if (sb && typeof sb === 'object') {

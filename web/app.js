@@ -1249,6 +1249,7 @@ function setupFrame() {
   doc.addEventListener('keydown', onKey);
   applyView();
   measureOverflow(doc);
+  markImageSlack(doc);
   // 選んでいるボックスは、描き直したあとも書ける状態にする（書いていたなら、同じ位置にカーソルを戻す）
   let rs = S.inlineRestore;
   S.inlineRestore = null;
@@ -8793,6 +8794,39 @@ function positionAlignBar() {
   el.style.left = `${Math.round(x)}px`;
   el.style.top = `${Math.round(Math.max(fr.top + 4, y))}px`;
 }
+// 中央揃え（横・縦）の画像で、画像の周りに生じた余り（画像の余白の内側で、画像が埋めていない所）を、薄い赤で示す。
+// 中央に置いたことが見えないと、余白を 0 にしても隙間が残る理由が分からないため。編集画面だけ（書き出しには出ない）
+function markImageSlack(doc) {
+  const sec = doc?.querySelector('section.slide');
+  if (!sec) return;
+  sec.querySelectorAll('.img-slack').forEach((x) => x.remove());
+  const slide = curSlide();
+  if (!slide) return;
+  const eps = 0.02;
+  const put = (r) => {
+    if (r.w < eps || r.h < eps) return;
+    const el = doc.createElement('div');
+    el.className = 'img-slack';
+    Object.assign(el.style, { position: 'absolute', pointerEvents: 'none', zIndex: '5', background: 'rgba(239, 68, 68, .3)' });
+    sec.append(el);
+    placeIn(el, r);
+  };
+  for (const e of slide.elements || []) {
+    if (e.type !== 'image' || e.fit !== 'contain' || !e.cell) continue;
+    const b = findBox(e.path);
+    if (!b || b.free) continue;
+    const { rect: R, cell: C } = e;
+    if (e.valign === 'middle' && C.h - R.h > eps) {
+      put({ x: C.x, y: C.y, w: C.w, h: R.y - C.y });
+      put({ x: C.x, y: R.y + R.h, w: C.w, h: C.y + C.h - (R.y + R.h) });
+    }
+    if (e.align === 'center' && C.w - R.w > eps) {
+      put({ x: C.x, y: R.y, w: R.x - C.x, h: R.h });
+      put({ x: R.x + R.w, y: R.y, w: C.x + C.w - (R.x + R.w), h: R.h });
+    }
+  }
+}
+
 // 揃えたあとの形を、プレビューの上に点線で見せる（kind が null なら消す）
 function showAlignPreview(kind) {
   const sec = $('#frame').contentDocument?.querySelector('section.slide');
