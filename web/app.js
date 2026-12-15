@@ -7795,7 +7795,15 @@ function supportTargetScreen() {
 // 選び直したとき・描き直したときに、前の位置のまま開いて重なることがあるため。マウスがパネルの上にある（操作している）ときは動かさない
 function keepSupportClear() {
   const sp = S.support;
-  if (!sp || sp.el.classList.contains('collapsed') || sp.el.matches(':hover')) return;
+  if (!sp || sp.el.classList.contains('collapsed')) return;
+  // マウスがパネルの上にあるとき（開いた直後に描き直して、前の位置のまま開き直したときなど）は、
+  // マウスの位置をパネルの中に残す向きにだけ動かす（パネルがマウスの下から逃げて閉じないように）
+  if (sp.el.matches(':hover')) {
+    const mp = S.mouseXY;
+    if (mp) openAvoidTarget(sp.el, { left: mp[0] - 14, top: mp[1] - 14, right: mp[0] + 14, bottom: mp[1] + 14 });
+    if (mp) sp.moved = true;
+    return;
+  }
   const B = supportTargetScreen();
   if (!B) return;
   const r = sp.el.getBoundingClientRect();
@@ -10851,6 +10859,8 @@ $('#btn-align-x').onclick = () => alignFree((S.sel || []).map(findBox).filter(Bo
 $('#btn-align-y').onclick = () => alignFree((S.sel || []).map(findBox).filter(Boolean), 'y');
 $('#btn-add-text').onclick = () => setTool('text');
 $('#btn-add-arrow').onclick = () => setTool('arrow');
+// 画面の上のマウスの位置（書式パネルを、マウスの下から逃がさずに動かすため）
+document.addEventListener('mousemove', (e) => (S.mouseXY = [e.clientX, e.clientY]), { passive: true });
 // 線の種類（矢印・直線・曲線）を選んだら、その線を引く道具にする
 $('#line-kind').onchange = () => {
   S.lineKind = $('#line-kind').value;
