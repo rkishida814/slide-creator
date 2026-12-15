@@ -1754,7 +1754,10 @@ function fitImageBelow(box, quiet = false) {
   for (let b = box; c && b && b.path !== c.child.path; b = b.parent ? findBox(b.parent) : null) if (b !== box && b.kind === 'grid') inGrid = true;
   const fr0 = c && !inGrid ? fitRowBelow(box, c, need) : undefined;
   // 段ごと縮められない（同じ段のほかのボックスに余りが無い）ときは、この画像の列だけを縮め、すぐ下が上に伸びて埋める
-  const fr = fr0 === null ? fitColumnBelow(box, need) : fr0;
+  // 画像が組のいちばん下にあり、組の中に縮めた分を受け取るボックスが無いとき（見出しと画像の組の画像など）：
+  // 外の列までさかのぼって詰める（その下のボックスが上に動く）
+  const atEnd = c && c.child.path === box.path && c.i === c.kids.length - 1;
+  const fr = fr0 === null ? fitColumnBelow(box, need) : fr0 === undefined && atEnd && !inGrid ? fitColumnBelow(box, need) ?? undefined : fr0;
   const r = c && !inGrid && (fr !== undefined ? fr : resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need)));
   if (!r) {
     if (!quiet) {
@@ -1786,8 +1789,10 @@ function fitColumnBelow(box, need) {
       R = par;
       break;
     }
-    // 上下の分割の、いちばん下で比（数）で書いた部分なら、その分割ごと縮められる
     const ks = kidsOf(par);
+    // 上下の分割の、いちばん下でない部分：この分割の中で x を縮め、下の部分を上に動かす（いちばん下の部分が伸びて受け取る）
+    if (ks[ks.length - 1]?.path !== x.path) return shrinkInRows(par, ks, x, box.rect.h - need, box);
+    // 上下の分割の、いちばん下で比（数）で書いた部分なら、その分割ごと縮められる
     const rr = Array.isArray(par.node.ratio) && par.node.ratio.length === ks.length ? par.node.ratio : null;
     if (ks[ks.length - 1]?.path !== x.path || (rr && typeof rr[rr.length - 1] !== 'number')) return null;
     if (rr && rr.filter((v) => typeof v === 'number').length !== 1) return null;
@@ -1857,6 +1862,31 @@ function fitColumnBelow(box, need) {
   const remap = (pp) => (pp === pre || pp.startsWith(`${pre}.`) ? `${pre}.0${pp.slice(pre.length)}` : pp);
   setSel((S.sel || []).map(remap));
   return fileChanged(P.src.file);
+}
+
+// 上下の分割 par の中の部分 x を d だけ縮め、その下の部分を上に動かす。いちばん下の部分が d だけ伸びて受け取る。
+// いちばん下の部分は、空きのボックスか、いちばん下が比で書いた空きの上下の分割（[画像, 空き] など。中身は動くだけで大きさは変わらない）であること。
+// 比は、いちばん下を残り（1）、ほかを長さで書く。できなければ null
+function shrinkInRows(par, ks, x, d, box) {
+  if (!par.src || par.src.mode !== 'direct' || d < 0.01) return null;
+  const grows = (b) => {
+    if (b.kind === 'empty') return true;
+    if (b.kind !== 'split' || b.node?.split !== 'rows') return false;
+    const sk = curSlide().boxes.filter((k) => k.parent === b.path);
+    const rr = Array.isArray(b.node.ratio) && b.node.ratio.length === sk.length ? b.node.ratio : null;
+    if (!sk.length || (rr && (typeof rr[rr.length - 1] !== 'number' || rr.filter((v) => typeof v === 'number').length !== 1))) return false;
+    if (!rr && sk.length > 1) return false;
+    return grows(sk[sk.length - 1]);
+  };
+  const last = ks[ks.length - 1];
+  if (!grows(last)) return null;
+  const i = ks.findIndex((k) => k.path === x.path);
+  if (i < 0 || ks[i].rect.h - d < 0.01) return null;
+  const u = S.layout.unit;
+  const ratio = ks.map((k, t) => (t === ks.length - 1 ? 1 : `${round2(t === i ? k.rect.h - d : k.rect.h)}${u}`));
+  const doc = S.files[par.src.file].doc;
+  setProp(doc, par.src.path, 'ratio', ratio);
+  return fileChanged(par.src.file);
 }
 
 // 画像のボックスに要る高さ（画像と余白）。画像が無ければ null
