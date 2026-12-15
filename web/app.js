@@ -7837,8 +7837,19 @@ function openAvoidTarget(el, anchor) {
   const at = ([x, y]) => ({ left: x, top: y, right: x + pw, bottom: y + ph });
   const fits = ([x, y]) => x >= 4 && y >= 4 && x + pw <= innerWidth - 4 && y + ph <= innerHeight - 4;
   const cands = [[anchor.left, anchor.top], [anchor.left, anchor.bottom - ph], [anchor.right - pw, anchor.top], [anchor.right - pw, anchor.bottom - ph]];
-  const q = cands.find((c) => fits(c) && !hit(at(c), B));
-  if (!q) return;
+  let q = cands.find((c) => fits(c) && !hit(at(c), B));
+  if (!q) {
+    // マウスの位置を中に残したままでは、どの向きにも入らない（鉛筆が画面の端に近いなど）：
+    // 対象の右・左・下・上のうち、入る所（鉛筆に近い所）に開く。マウスの下から外れるので、次にパネルに乗せるまでは畳まない
+    const m = 10;
+    const clampX = (x) => Math.max(4, Math.min(x, innerWidth - pw - 4));
+    const clampY = (y) => Math.max(4, Math.min(y, innerHeight - ph - 4));
+    q = [[B.right + m, clampY(anchor.top)], [B.left - pw - m, clampY(anchor.top)], [clampX(anchor.left), B.bottom + m], [clampX(anchor.left), B.top - ph - m]]
+      .filter((c) => fits(c) && !hit(at(c), B))
+      .sort((a, b) => Math.hypot(a[0] - anchor.left, a[1] - anchor.top) - Math.hypot(b[0] - anchor.left, b[1] - anchor.top))[0];
+    if (!q) return;
+    el.dataset.relocated = '1';
+  }
   el.style.left = `${Math.round(q[0])}px`;
   el.style.top = `${Math.round(q[1])}px`;
 }
@@ -7935,9 +7946,14 @@ function buildLineSupport(box) {
     if (r.bottom > innerHeight - 4) el.style.top = `${Math.max(4, Math.round(innerHeight - 4 - r.height))}px`;
     openAvoidTarget(el, anchor);
   };
-  el.onmouseenter = expand;
+  el.onmouseenter = () => {
+    delete el.dataset.relocated;
+    expand();
+  };
   // マウスが離れたら畳む（欄に書いている途中・メニューを開いているときは畳まない）
   el.onmouseleave = () => {
+    // 対象を避けてマウスの下から動かしたパネルは、次にマウスを乗せるまで畳まない
+    if (el.dataset.relocated) return;
     const a = document.activeElement;
     if (a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
     if ([...el.querySelectorAll('.rich-menu')].some((m) => !m.hidden)) return;
@@ -8537,9 +8553,14 @@ function buildSupport(box) {
     if (r.bottom > innerHeight - 4) el.style.top = `${Math.max(4, Math.round(innerHeight - 4 - r.height))}px`;
     openAvoidTarget(el, anchor);
   };
-  el.onmouseenter = expand;
+  el.onmouseenter = () => {
+    delete el.dataset.relocated;
+    expand();
+  };
   // マウスが離れたら畳む（欄に書いている途中・メニューを開いているときは畳まない）
   el.onmouseleave = () => {
+    // 対象を避けてマウスの下から動かしたパネルは、次にマウスを乗せるまで畳まない
+    if (el.dataset.relocated) return;
     const a = document.activeElement;
     if (a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
     if ([...el.querySelectorAll('.rich-menu')].some((m) => !m.hidden)) return;
@@ -9405,6 +9426,8 @@ function mountSupport(el, head, body, key, prevPos, rectFn) {
     positionSupport();
   };
   el.onmouseleave = () => {
+    // 対象を避けてマウスの下から動かしたパネルは、次にマウスを乗せるまで畳まない
+    if (el.dataset.relocated) return;
     const a = document.activeElement;
     if (a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
     fold();
