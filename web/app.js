@@ -1753,7 +1753,11 @@ function fitImageBelow(box, quiet = false) {
   const fr = c && !inGrid ? fitRowBelow(box, c, need) : undefined;
   const r = c && !inGrid && (fr !== undefined ? fr : resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need)));
   if (!r) {
-    if (!quiet) status('このボックスの高さは変えられないため、画像の上下の余白を詰められません（行×列のマス目の中など）。', true);
+    if (!quiet) {
+      // 左右に並ぶ段の中で、段ごと縮めると、ほかのボックス（余りの無い画像・文字など）が切れる・小さくなるとき
+      if (fr === null) status('この画像は、左右に並ぶ段の中にあります。段の高さは並ぶボックスで共通なので、この画像だけは縮められません。段ごと縮めると、同じ段のほかのボックス（上下に余りの無い画像や文字）が小さくなるか切れるため、詰めていません。', true);
+      else status(inGrid ? 'この画像は行×列のマス目の中にあるため、ボックスの高さを変えられず、画像の上下の余白を詰められません。' : 'このボックスの高さは変えられないため、画像の上下の余白を詰められません。', true);
+    }
     return null;
   }
   if (!quiet) Promise.resolve(r).then(() => status('画像の上下の余白を詰めました'));
