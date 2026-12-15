@@ -1257,7 +1257,10 @@ function setupFrame() {
   // （押した位置に出したカーソルの位置を、そのまま新しいプレビューに写す。末尾に置き直すと、右端から書き始めることになる）
   if (!rs && S.inline && S.inline.ed.ownerDocument !== doc) {
     const oed = S.inline.ed;
-    rs = { path: S.inline.path, pos: offsetsIn(oed), focus: true, inScript: caretInScript(oed) };
+    // 古いプレビューで書いていた（カーソルがあった）ときだけ、新しいプレビューでもカーソルを出す。
+    // 選んだだけのとき（クリックした直後に描き直しが終わったなど）は、選んだ状態のまま書く欄を作り直す
+    const pos = offsetsIn(oed);
+    rs = { path: S.inline.path, pos, focus: !!pos, inScript: caretInScript(oed) };
     S.support?.ctl.detach();
     S.inline = null;
   }
@@ -7413,8 +7416,9 @@ function fixJaSpans(ed) {
 
 // 書く欄の中の範囲 ↔ 先頭から何文字目か（プレビューを描き直したあと、同じ位置にカーソルを戻すため）
 function offsetsIn(ed) {
+  // 入れ替えで消えた古いプレビューの中の欄は、選択範囲を取れない（null）
   const sel = ed.ownerDocument.getSelection();
-  if (!sel.rangeCount || !ed.contains(sel.getRangeAt(0).startContainer)) return null;
+  if (!sel || !sel.rangeCount || !ed.contains(sel.getRangeAt(0).startContainer)) return null;
   const r = sel.getRangeAt(0);
   const off = (node, o) => {
     const x = ed.ownerDocument.createRange();
@@ -7572,7 +7576,15 @@ function edFocused() {
 }
 // 選んだだけの状態から、末尾にカーソルを出す
 function caretAtEnd() {
-  if (S.inline) placeCaret(S.inline.ed, { focus: true });
+  if (!S.inline) return;
+  // 書く欄が、入れ替えで消えた古いプレビューにあれば、いまのプレビューで作り直す
+  if (!S.inline.ed.isConnected || !S.inline.ed.ownerDocument.getSelection()) {
+    S.support?.ctl.detach();
+    S.inline = null;
+    startInline({ focus: false });
+    if (!S.inline) return;
+  }
+  placeCaret(S.inline.ed, { focus: true });
 }
 // カーソルが上付き・下付きの末尾にあれば、その外（すぐ後ろ）に出す。続けて打った文字が上付き・下付きにならないように。
 // Chrome は要素の後ろの位置を中の末尾に寄せてしまうので、後ろに幅の無い空白（書き出すときに消す）を置き、その後ろに出す
