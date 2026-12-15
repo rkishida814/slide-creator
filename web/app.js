@@ -1889,6 +1889,33 @@ function shrinkInRows(par, ks, x, d, box) {
   return fileChanged(par.src.file);
 }
 
+// 画像のボックスの高さを、画像が幅いっぱいに入る高さ（画像の高さと上下の余白）に合わせ直す（伸ばす・縮める）。
+// 余白を変えたあとに使う。ボックスの幅は変えない。「切らずに全体を収める」の画像だけ。⌘Z 1 回で、余白の変更と合わせて戻る
+async function refitImageHeights(paths) {
+  for (const p of paths) {
+    const b = findBox(p);
+    const el = b && curSlide().elements.find((e) => e.path === p && e.type === 'image');
+    if (!b || !el || !b.src || (el.fit && el.fit !== 'contain') || !el.natural) continue;
+    const [c0, c1, c2, c3] = el.crop || [0, 0, 1, 1];
+    const aspect = ((c2 - c0) * el.natural.w) / ((c3 - c1) * el.natural.h);
+    const pad = parseBox(imagePadding(b.node), S.layout.unit);
+    const innerW = b.rect.w - pad.l - pad.r;
+    if (!(aspect > 0) || !(innerW > 0)) continue;
+    const need = Math.ceil((innerW / aspect + pad.t + pad.b) * 100) / 100;
+    const d = need - b.rect.h;
+    if (Math.abs(d) < 0.01) continue;
+    S.mergeHist = true;
+    try {
+      let r = d > 0 ? growDown(b, d) : fitImageBelow(b, true);
+      if (r && r.then) r = await r;
+    } finally {
+      S.mergeHist = false;
+    }
+  }
+  // 並ぶ「ボックスいっぱいに広げる」の画像の高さも、隣の画像に合わせる
+  await snapCoverHeights(paths);
+}
+
 // 画像のボックスに要る高さ（画像と余白）。画像が無ければ null
 function imageNeed(b) {
   const el = curSlide().elements.find((e) => e.path === b.path && e.type === 'image');
@@ -8213,6 +8240,11 @@ function buildSupport(box) {
     const b = cur();
     if (!b) return;
     if (b.kind === 'text') S.pendingFit = [b.path];
+    // 画像の余白を変えたら、選んでいる画像のボックスの高さを、画像が幅いっぱいに入る高さ（画像と上下の余白）に合わせ直す
+    if (k === 'image_padding' || (Array.isArray(k) && k[0] === 'image_padding')) {
+      const paths = (S.sel && S.sel.length ? S.sel : [b.path]).filter((p) => findBox(p)?.kind === 'image');
+      return Promise.resolve(editOne(b, k, v)).then(() => refitImageHeights(paths));
+    }
     return editOne(b, k, v);
   };
   const el = h('div', 'support');
