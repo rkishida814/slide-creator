@@ -2969,11 +2969,31 @@ async function applyResize(rs, f) {
     });
     if (hi < 0) continue;
     const H = hostRect(selBoxes[hi]);
-    riders.push({ path: fb.path, src: fb.src, hi, rx: (fb.rect.x - H.x) / H.w, ry: (fb.rect.y - H.y) / H.h });
+    // 横は、ボックスの左右の真ん中に置いた文字（見出しなど）は真ん中の位置で、ほかは左端で追う（大きさは変えないので、
+    // 真ん中の文字を左端で追うと真ん中からずれ、左にそろえた文字を真ん中で追うと左端がばらつく）。縦は上端で追う
+    const mid = Math.abs(cx - (H.x + H.w / 2)) < H.w * 0.08;
+    riders.push({ path: fb.path, src: fb.src, hi, mid, rx: ((mid ? cx : fb.rect.x) - H.x) / H.w, ry: (fb.rect.y - H.y) / H.h });
   }
   // 縮めたときに、組の下に空きを作るしかない（組の中に受け取るボックスが無い）上下の並び：空きを作らず、あとで外側までさかのぼって下を上に詰める。
   // 空きを作ると、選んだボックスどうしの間が開き、並びがそろわない
   const later = [];
+  // 縮めたあとの高さ：文字のあるボックスは、文字が入る高さより低くしない（文字の大きさは変えないため）。
+  // 元で同じ高さ・同じ上端に並んでいたボックス（左右に並ぶ見出しと見出しなど）は、そろって同じ高さにする（いちばん高いものに合わせる）
+  const fdoc = $('#frame').contentDocument;
+  const tgtH = new Map();
+  for (const b of selBoxes) {
+    let h = b.rect.h * f;
+    if (b.kind === 'text' && b.src && !b.free && String(b.node?.text ?? '').trim()) {
+      const need = textNeed(b, fdoc);
+      if (need && need > h) h = Math.min(need, b.rect.h);
+    }
+    tgtH.set(b.path, h);
+  }
+  for (const b of selBoxes) {
+    for (const c of selBoxes) {
+      if (c !== b && Math.abs(c.rect.y - b.rect.y) < 0.02 && Math.abs(c.rect.h - b.rect.h) < 0.02 && tgtH.get(c.path) > tgtH.get(b.path)) tgtH.set(b.path, tgtH.get(c.path));
+    }
+  }
   for (const plan of [rs.plans.cols, rs.plans.rows]) {
     if (!plan) continue;
     const dir = plan.dir;
@@ -2985,12 +3005,15 @@ async function applyResize(rs, f) {
       if (!YAML.isSeq(seq)) continue;
       const r0 = Array.isArray(A.node?.ratio) && A.node.ratio.length === kids.length ? A.node.ratio : null;
       const ent = kids.map((k, n) => ({ len: L(k), str: !!(r0 && typeof r0[n] === 'string'), node: seq.items[n] }));
-      const delta = (f - 1) * g.sum;
+      // 上下の並びでは、選んだボックスは決めた高さに、それ以外は同じ割合で
+      const newLen = (n) => (dir === 'rows' && tgtH.has(kids[n].path) ? tgtH.get(kids[n].path) : ent[n].len * f);
+      let delta = 0;
+      for (let n = i; n <= j; n++) delta += newLen(n) - ent[n].len;
       if (delta < 0 && !g.after && -delta - gap <= pxToUnit(3)) continue; // 空きを作れるほど縮めていない
       if (dir === 'rows' && delta < 0 && !g.after && i === j && kids[i].kind !== 'split') {
-        later.push({ si: sel.indexOf(kids[i].path), h: kids[i].rect.h * f, g, ent: null });
+        later.push({ si: sel.indexOf(kids[i].path), h: newLen(i), g, ent: null });
       }
-      for (let n = i; n <= j; n++) ent[n].len *= f;
+      for (let n = i; n <= j; n++) ent[n].len = newLen(n);
       if (g.after) {
         ent[j + 1].len -= delta;
         if (ent[j + 1].len < pxToUnit(3)) {
@@ -3048,7 +3071,7 @@ async function applyResize(rs, f) {
         if (!fb || !hb) continue;
         const H = hostRect(hb);
         const doc = S.files[fb.src.file].doc;
-        setProp(doc, fb.src.path, 'x', round2(H.x + rd.rx * H.w));
+        setProp(doc, fb.src.path, 'x', round2(H.x + rd.rx * H.w - (rd.mid ? fb.rect.w / 2 : 0)));
         setProp(doc, fb.src.path, 'y', round2(H.y + rd.ry * H.h));
         fs.add(fb.src.file);
       }
