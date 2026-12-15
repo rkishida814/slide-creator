@@ -8632,8 +8632,9 @@ function dirEdge(A, R, kind, eps = 0.005) {
 // 真ん中：基準とのずれの合計が少ない向き（左右なら 'x'、上下なら 'y'）
 function centerAxis(a, rest) {
   const c = (r, k, l) => r[k] + r[l] / 2;
-  const sx = rest.reduce((s, b) => s + Math.abs(c(a.rect, 'x', 'w') - c(b.rect, 'x', 'w')), 0);
-  const sy = rest.reduce((s, b) => s + Math.abs(c(a.rect, 'y', 'h') - c(b.rect, 'y', 'h')), 0);
+  const A = alignRectOf(a);
+  const sx = rest.reduce((s, b) => s + Math.abs(c(A, 'x', 'w') - c(alignRectOf(b), 'x', 'w')), 0);
+  const sy = rest.reduce((s, b) => s + Math.abs(c(A, 'y', 'h') - c(alignRectOf(b), 'y', 'h')), 0);
   return sx <= sy ? 'x' : 'y';
 }
 function dirAlignPlan(a, b, kind, ax) {
@@ -8641,7 +8642,9 @@ function dirAlignPlan(a, b, kind, ax) {
     // 真ん中を合わせる（向きは ax。大きさは変えない）
     const r = b.rect;
     const l = ax === 'x' ? 'w' : 'h';
-    const d = a.rect[ax] + a.rect[l] / 2 - (r[ax] + r[l] / 2);
+    const A = alignRectOf(a);
+    const B = alignRectOf(b);
+    const d = A[ax] + A[l] / 2 - (B[ax] + B[l] / 2);
     const rect = { ...r, [ax]: r[ax] + d };
     if (Math.abs(d) < 0.005) return { rect, none: true };
     if (b.free) {
@@ -8651,7 +8654,7 @@ function dirAlignPlan(a, b, kind, ax) {
     return movePlan(b, ax === 'x' ? 'cols' : 'rows', d, rect);
   }
   if (!ALIGN_DIR[kind]) return alignPlan(a, b, kind);
-  const e = dirEdge(a.rect, b.rect, kind);
+  const e = dirEdge(alignRectOf(a), alignRectOf(b), kind);
   if (!e) return { rect: b.rect, none: true };
   return alignPlan(a, b, e);
 }
@@ -8670,7 +8673,10 @@ function alignPlan(a, b, kind) {
     }
     return sizePlan(b, dir, v, rect);
   }
-  const d = kind === 'top' ? a.rect.y - r.y : kind === 'bottom' ? a.rect.y + a.rect.h - (r.y + r.h) : kind === 'left' ? a.rect.x - r.x : a.rect.x + a.rect.w - (r.x + r.w);
+  // 位置は見えている範囲で比べる（画像のボックスは、余白を除いて見えている画像の範囲）
+  const A = alignRectOf(a);
+  const B = alignRectOf(b);
+  const d = kind === 'top' ? A.y - B.y : kind === 'bottom' ? A.y + A.h - (B.y + B.h) : kind === 'left' ? A.x - B.x : A.x + A.w - (B.x + B.w);
   const rect = rows ? { ...r, y: r.y + d } : { ...r, x: r.x + d };
   if (Math.abs(d) < 0.005) return { rect, none: true };
   if (b.free) {
@@ -8695,7 +8701,12 @@ function movePlan(b, dir, d, rect) {
   const m = Math.abs(d);
   const ahead = d > 0 ? i + 1 : i - 1;
   const k = kids[ahead];
-  if (!k || k.kind !== 'empty' || L(k) < m - 0.005) return null;
+  if (!k) return null;
+  if (k.kind !== 'empty') {
+    // すぐ隣がテキストのボックスなら、文字の分より余っている所までは詰めて取れる
+    const need = k.kind === 'text' && isLeaf(k) ? (dir === 'rows' ? textNeed(k) : textNeedW(k)) : null;
+    if (need == null || L(k) - need < m - 0.005) return null;
+  } else if (L(k) < m - 0.005) return null;
   const lens = kids.map(L);
   lens[ahead] = Math.max(0, lens[ahead] - m);
   let ins = -1;
@@ -8816,7 +8827,12 @@ function arrowAlignSel() {
   if (!base || !movers.length) return null;
   return { base, movers };
 }
+// 揃えるときに比べる範囲。矢印は線の点の範囲、画像のボックスは見えている画像の範囲（余白・寄せを除く）、ほかは枠
 function alignRectOf(b) {
+  if (b.kind === 'image') {
+    const el = curSlide().elements.find((e) => e.path === b.path && e.type === 'image' && !e.background && !e.icon);
+    return el ? el.rect : b.rect;
+  }
   if (b.kind !== 'arrow') return b.rect;
   const a = arrowEl(b);
   if (!a) return b.rect;
@@ -9067,6 +9083,7 @@ function alignBar() {
     b.type = 'button';
     b.dataset.kind = kind;
     b.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ALIGN_ICONS[kind]}</svg>`;
+    b.dataset.title = ALIGN_TITLES[kind] || '';
     if (ALIGN_TITLES[kind]) b.title = ALIGN_TITLES[kind];
     b.onmousedown = (e) => e.preventDefault();
     b.onmouseenter = () => (S.sbAlignMode ? showSbAlignPreview(kind) : showAlignPreview(kind));
@@ -9126,7 +9143,17 @@ function syncAlignBar() {
   el.querySelector('.ab-dot').hidden = true;
   el.querySelector('.ab-center').hidden = false;
   S.alignState = alignState();
-  for (const b of el.querySelectorAll('.ab-btn')) b.disabled = !S.alignState[b.dataset.kind]?.ok;
+  for (const b of el.querySelectorAll('.ab-btn')) {
+    const st = S.alignState[b.dataset.kind];
+    b.disabled = !st?.ok;
+    // 押せない理由を、マウスを乗せたときの説明に出す
+    let why = '';
+    if (st && !st.ok) {
+      if (st.items?.some((x) => !x.plan)) why = '動かすと、ほかのボックスと重なります（分割の中では、動く先のすぐ隣に、空きのボックスか、文字の分より余ったテキストのボックスが十分にありません。最初に選んだものは動かしません）';
+      else if (st.items?.length) why = 'もう揃っています（または、その向きに動かしても揃いません）';
+    }
+    b.title = [b.dataset.title, why].filter(Boolean).join('\n') || '';
+  }
   positionAlignBar();
 }
 // 選んだ範囲の上（入らなければ下）に置く
