@@ -8629,7 +8629,27 @@ function dirEdge(A, R, kind, eps = 0.005) {
   for (const e of edges) if (sg * alignDelta(A, R, e) > eps) return e;
   return false;
 }
-function dirAlignPlan(a, b, kind) {
+// 真ん中：基準とのずれの合計が少ない向き（左右なら 'x'、上下なら 'y'）
+function centerAxis(a, rest) {
+  const c = (r, k, l) => r[k] + r[l] / 2;
+  const sx = rest.reduce((s, b) => s + Math.abs(c(a.rect, 'x', 'w') - c(b.rect, 'x', 'w')), 0);
+  const sy = rest.reduce((s, b) => s + Math.abs(c(a.rect, 'y', 'h') - c(b.rect, 'y', 'h')), 0);
+  return sx <= sy ? 'x' : 'y';
+}
+function dirAlignPlan(a, b, kind, ax) {
+  if (kind === 'center') {
+    // 真ん中を合わせる（向きは ax。大きさは変えない）
+    const r = b.rect;
+    const l = ax === 'x' ? 'w' : 'h';
+    const d = a.rect[ax] + a.rect[l] / 2 - (r[ax] + r[l] / 2);
+    const rect = { ...r, [ax]: r[ax] + d };
+    if (Math.abs(d) < 0.005) return { rect, none: true };
+    if (b.free) {
+      if (freeOverlap(b, rect)) return null;
+      return { rect, run: () => editMany(b, [[ax, round2(rect[ax])]]) };
+    }
+    return movePlan(b, ax === 'x' ? 'cols' : 'rows', d, rect);
+  }
   if (!ALIGN_DIR[kind]) return alignPlan(a, b, kind);
   const e = dirEdge(a.rect, b.rect, kind);
   if (!e) return { rect: b.rect, none: true };
@@ -8865,8 +8885,9 @@ function alignState() {
   const fa = arrowAlignState();
   if (fa) return Object.assign(fa, distState());
   const [a, ...rest] = bs;
-  for (const kind of ALIGN_KINDS) {
-    const items = rest.map((b) => ({ b, plan: dirAlignPlan(a, b, kind) }));
+  const ax = centerAxis(a, rest);
+  for (const kind of [...ALIGN_KINDS, 'center']) {
+    const items = rest.map((b) => ({ b, plan: dirAlignPlan(a, b, kind, ax) }));
     const ok = items.every((x) => x.plan) && items.some((x) => !x.plan.none);
     out[kind] = { ok, items };
   }
@@ -8987,11 +9008,12 @@ async function runAlign(kind) {
   let rest = bs.slice(1).map((b) => b.path).sort((x, y) => (pathKey(x) < pathKey(y) ? 1 : -1));
   let sel = [...S.sel];
   let first = true;
+  const ax = centerAxis(bs[0], bs.slice(1));
   for (let n = 0; n < rest.length; n++) {
     const a = findBox(aPath);
     const b = findBox(rest[n]);
     if (!a || !b) continue;
-    const plan = dirAlignPlan(a, b, kind);
+    const plan = dirAlignPlan(a, b, kind, ax);
     if (!plan || plan.none) continue;
     if (!first) S.mergeHist = true;
     first = false;
@@ -9101,8 +9123,8 @@ function syncAlignBar() {
   }
   const arrowMode = !!arrowAlignSel();
   el.querySelector('.ab-sizes').hidden = arrowMode;
-  el.querySelector('.ab-dot').hidden = arrowMode;
-  el.querySelector('.ab-center').hidden = !arrowMode;
+  el.querySelector('.ab-dot').hidden = true;
+  el.querySelector('.ab-center').hidden = false;
   S.alignState = alignState();
   for (const b of el.querySelectorAll('.ab-btn')) b.disabled = !S.alignState[b.dataset.kind]?.ok;
   positionAlignBar();
