@@ -1752,7 +1752,9 @@ function fitImageBelow(box, quiet = false) {
   // 行×列のマス目の中の画像は詰めない（外側の段を縮めると、マス目全体が 1 枚の画像の分だけ縮んでしまう）
   let inGrid = false;
   for (let b = box; c && b && b.path !== c.child.path; b = b.parent ? findBox(b.parent) : null) if (b !== box && b.kind === 'grid') inGrid = true;
-  const fr = c && !inGrid ? fitRowBelow(box, c, need) : undefined;
+  const fr0 = c && !inGrid ? fitRowBelow(box, c, need) : undefined;
+  // 段ごと縮められない（同じ段のほかのボックスに余りが無い）ときは、この画像の列だけを縮め、すぐ下が上に伸びて埋める
+  const fr = fr0 === null ? fitColumnBelow(box, need) : fr0;
   const r = c && !inGrid && (fr !== undefined ? fr : resizeAlong(c, 'rows', c.child.path === box.path ? need : L_rows(c.child) - (box.rect.h - need)));
   if (!r) {
     if (!quiet) {
@@ -1764,6 +1766,53 @@ function fitImageBelow(box, quiet = false) {
   }
   if (!quiet) Promise.resolve(r).then(() => status('画像の上下の余白を詰めました'));
   return r;
+}
+
+// 左右に並ぶ段の中の画像のボックスを、ほかの列はそのままに、この列だけ need まで縮める。
+// 段のすぐ下が空きのボックスなら、段とその空きを、列ごとの上下の組（[段の中のボックス, 空き]）に組み替え、
+// この列だけ、縮めた分を下の空きが上に伸びて受け取る。ほかの列の見た目・大きさは変わらない。
+// できなければ null
+function fitColumnBelow(box, need) {
+  const row = box.parent ? findBox(box.parent) : null;
+  if (!row || row.kind !== 'split' || row.node?.split !== 'cols' || !row.src || row.src.mode !== 'direct') return null;
+  const P = row.parent ? findBox(row.parent) : null;
+  if (!P || P.kind !== 'split' || P.node?.split !== 'rows' || !P.src || P.src.mode !== 'direct') return null;
+  const slide = curSlide();
+  const pk = slide.boxes.filter((b) => b.parent === P.path);
+  const i = pk.findIndex((b) => b.path === row.path);
+  const below = pk[i + 1];
+  if (i < 0 || !below || below.kind !== 'empty') return null;
+  const doc = S.files[P.src.file].doc;
+  const nodes = getJS(doc, [...P.src.path, 'children']);
+  if (!Array.isArray(nodes) || nodes.length !== pk.length) return null;
+  const u = S.layout.unit;
+  const N = pk.length;
+  const ratio = Array.isArray(P.node.ratio) && P.node.ratio.length === N ? plain(P.node.ratio) : Array(N).fill(1);
+  const rowNode = nodes[i];
+  const cols = slide.boxes.filter((b) => b.parent === row.path);
+  if (!rowNode || !Array.isArray(rowNode.children) || rowNode.children.length !== cols.length) return null;
+  const H = row.rect.h;
+  const children = rowNode.children.map((ch, j) => {
+    const b = cols[j];
+    if (b.kind === 'empty') return ch; // 空きの列は、そのまま下まで伸ばす
+    const h = b.path === box.path ? need : H;
+    return { split: 'rows', ratio: [`${round2(h)}${u}`, 1], children: [ch, {}] };
+  });
+  const merged = { ...rowNode, children };
+  // 段と下の空きを 1 つにした部分の長さ。下の空きが比で書いてあれば、同じ比 1 あたりの長さで直す
+  const rb = ratio[i + 1];
+  const len = H + below.rect.h;
+  let mr;
+  if (typeof rb === 'number' && rb > 0) mr = round4(len / (below.rect.h / rb));
+  else mr = `${round2(len)}${u}`;
+  const nn = [...nodes.slice(0, i), merged, ...nodes.slice(i + 2)];
+  const nr = [...ratio.slice(0, i), mr, ...ratio.slice(i + 2)];
+  setProp(doc, P.src.path, 'children', nn);
+  setProp(doc, P.src.path, 'ratio', nr);
+  // 選んでいるボックスのパス：縮めた画像は、列の組の 1 つ目になる
+  const np = `${box.path}.0`;
+  setSel((S.sel || []).map((x) => (x === box.path ? np : x)));
+  return fileChanged(P.src.file);
 }
 
 // 画像のボックスに要る高さ（画像と余白）。画像が無ければ null
