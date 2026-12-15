@@ -4036,6 +4036,48 @@ function bandSplit(lca, r, range = null) {
 }
 
 // 選んだ範囲がそのままでは扱えないとき、並びを組み替えてから、同じ範囲を選び直して fn をやり直す
+// 分割 lca の部分のうち、lca と同じ向きの分割（名前・余白・背景などの付いていないもの）を開き、その中身を lca の部分として 1 段に並べる。
+// 見た目（各ボックスの位置と大きさ）は変えない。比率は、lca の比率 1 あたりの長さで直す（比率の部分が無ければ長さで書く）。開くものが無ければ null
+function flattenSameDir(lca) {
+  if (!lca || lca.kind !== 'split' || !lca.src) return null;
+  const D = lca.node.split;
+  const L = (b) => (D === 'rows' ? b.rect.h : b.rect.w);
+  const unit = S.layout.unit;
+  const slide = curSlide();
+  const kids = slide.boxes.filter((b) => b.parent === lca.path);
+  const N = kids.length;
+  const { file, path, mode } = lca.src;
+  const doc = S.files[file].doc;
+  const written = mode === 'direct' ? getJS(doc, [...path, 'children']) : null;
+  const nodes = Array.isArray(written) && written.length === N ? written : plain(lca.node.children || []);
+  if (nodes.length !== N) return null;
+  const ratio = Array.isArray(lca.node.ratio) && lca.node.ratio.length === N ? plain(lca.node.ratio) : Array(N).fill(1);
+  const gap0 = toUnit(lca.node.gap ?? 0, unit);
+  let k = null;
+  kids.forEach((b, i) => {
+    if (k == null && typeof ratio[i] === 'number' && ratio[i] > 0) k = L(b) / ratio[i];
+  });
+  const ok = ['split', 'ratio', 'children', 'gap', 'split_below'];
+  const conv = (b) => (k ? round4(L(b) / k) : `${round2(L(b))}${unit}`);
+  const list = [];
+  let opened = false;
+  for (let i = 0; i < N; i++) {
+    const nd = nodes[i];
+    const subs = slide.boxes.filter((b) => b.parent === kids[i].path);
+    const plainSame = nd && typeof nd === 'object' && nd.split === D && Array.isArray(nd.children) && nd.children.length === subs.length
+      && !Object.entries(nd).some(([x, v]) => v != null && !ok.includes(x)) && Math.abs(toUnit(nd.gap ?? 0, unit) - gap0) <= 1e-6;
+    if (!plainSame) {
+      list.push({ node: nd, ratio: ratio[i] });
+      continue;
+    }
+    opened = true;
+    const sr = Array.isArray(nd.ratio) && nd.ratio.length === subs.length ? nd.ratio : Array(subs.length).fill(1);
+    subs.forEach((b, j) => list.push({ node: nd.children[j], ratio: typeof sr[j] === 'string' ? sr[j] : conv(b) }));
+  }
+  if (!opened) return null;
+  return writeEntries(lca, list);
+}
+
 function retryAfterTranspose(lca, fn) {
   const r = selectionRect();
   // 全部の部分を組み替えられなければ、選んだ範囲にかかる部分だけを組み替える。
@@ -4043,7 +4085,21 @@ function retryAfterTranspose(lca, fn) {
   const hit = r && lca ? curSlide().boxes.filter((b) => b.parent === lca.path).map((b, i) => (overlaps(b.rect, r) ? i : -1)).filter((i) => i >= 0) : [];
   const rng = hit.length >= 2 ? { i0: hit[0], i1: hit[hit.length - 1] } : null;
   const done = transposeSplit(lca) || (rng ? transposeSplit(lca, rng) : null) || (rng ? bandSplit(lca, r, rng) : null);
-  if (!done) return null;
+  if (!done) {
+    // 組み替えられないとき：同じ向きの分割が入れ子になっていれば（上下に分けた中をさらに上下に分けたなど）、
+    // 1 段に平らにしてから（見た目は変わらない）、もう一度組み替える。⌘Z 1 回で全部戻る
+    const fl = r ? flattenSameDir(lca) : null;
+    if (!fl) return null;
+    return fl.then(() => {
+      const e = 0.02;
+      const inside = curSlide().boxes.filter((b) => isLeaf(b) && b.rect.x >= r.x - e && b.rect.y >= r.y - e && b.rect.x + b.rect.w <= r.x + r.w + e && b.rect.y + b.rect.h <= r.y + r.h + e);
+      setSel(inside.map((b) => b.path));
+      S.mergeHist = true;
+      const again = retryAfterTranspose(findBox(lca.path), fn);
+      if (!again) S.mergeHist = false;
+      return again || status('この範囲は、まとめられません。', true);
+    });
+  }
   return done.then(() => {
     const e = 0.02; // 組み替えで長さを丸めた分のずれを許す（transposeSplit の判定と同じ）
     const inside = curSlide().boxes.filter((b) => isLeaf(b) && b.rect.x >= r.x - e && b.rect.y >= r.y - e && b.rect.x + b.rect.w <= r.x + r.w + e && b.rect.y + b.rect.h <= r.y + r.h + e);
