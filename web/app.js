@@ -8011,7 +8011,7 @@ function buildSupport(box) {
     const b = h('button', 'rich-btn rich-adj');
     b.type = 'button';
     b.title = label;
-    b.innerHTML = `${icon}<span class="adj-label">${label}</span><span class="arr">▾</span>`;
+    b.innerHTML = `${icon}<span class="arr">▾</span>`; // 文字は出さない（名前は title。マウスを乗せると出る）
     const menu = h('div', 'rich-menu adj-menu');
     menu.hidden = true;
     adjMenus.push(menu);
