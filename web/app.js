@@ -6273,6 +6273,7 @@ async function cropDialog(box, node, el) {
     }
   }
   await keepCroppedInPlace(cropPaths, before);
+  await snapCoverHeights(cropPaths);
   // 左右の余白も同じように詰める（1 つずつ。詰めるたびに描き直されるので、順に待つ）
   if (result.fitGapX) {
     const paths = [box.path, ...(result.cropAll ? otherImageBoxes(findBox(box.path) || box).map((o) => o.path) : [])];
@@ -6287,6 +6288,38 @@ async function cropDialog(box, node, el) {
       if (r) done++;
     }
     if (done) status('画像の左右の余白を詰めました');
+  }
+}
+
+// 左右に並ぶ画像（上端がそろっている画像）の高さが、わずかに（0.3 cm 未満）違うとき、
+// 「ボックスいっぱいに広げる（cover）」の画像のボックスの高さを、隣の（cover でない）画像に合わせる。
+// cover の画像は、ボックスの高さを変えても隙間ができないため（トリミングの範囲の縦横比が少し違うだけで、高さがずれるのを防ぐ）
+async function snapCoverHeights(paths) {
+  const fitOf = (b) => b.node?.fit ?? b.inherited?.fit ?? 'contain';
+  const peersOf = (b) => curSlide().boxes.filter((x) => x.kind === 'image' && x.path !== b.path && x.src && Math.abs(x.rect.y - b.rect.y) < 0.01 && Math.abs(x.rect.h - b.rect.h) > 0.005 && Math.abs(x.rect.h - b.rect.h) < 0.3);
+  for (const p0 of paths) {
+    const b = findBox(p0);
+    if (!b || b.kind !== 'image' || !b.src) continue;
+    // 合わせる組：[基準（cover でない）, 合わせる（cover）]
+    let pair = null;
+    if (fitOf(b) === 'cover') {
+      const a = peersOf(b).find((x) => fitOf(x) !== 'cover');
+      if (a) pair = [a, b];
+    } else {
+      const c = peersOf(b).find((x) => fitOf(x) === 'cover');
+      if (c) pair = [b, c];
+    }
+    if (!pair) continue;
+    const plan = alignPlan(pair[0], pair[1], 'h');
+    if (!plan || plan.none) continue;
+    S.mergeHist = true;
+    try {
+      let r = plan.run();
+      if (r && r.then) r = await r;
+      if (r && r.file) await fileChanged(r.file);
+    } finally {
+      S.mergeHist = false;
+    }
   }
 }
 
