@@ -7647,12 +7647,14 @@ function syncSupport() {
   if (sbs.length) {
     const key = `sb:${sbs.join('|')}`;
     if (!S.support || S.support.path !== key || S.support.stale) buildSbSupport(sbs, key);
-    return positionSupport();
+    positionSupport();
+    return keepSupportClear();
   }
   const one = S.layer === 'main' && S.selected ? findBox(S.selected) : null;
   if (one && one.src && one.kind === 'arrow') {
     if (!S.support || S.support.path !== one.path || S.support.stale) buildLineSupport(one);
-    return positionSupport();
+    positionSupport();
+    return keepSupportClear();
   }
   if (!one || !one.src || !isLeaf(one)) return closeSupport();
   if (!S.support || S.support.path !== one.path || S.support.stale) buildSupport(one);
@@ -7663,6 +7665,7 @@ function syncSupport() {
     ri.dataset.v0 = ri.value;
   }
   positionSupport();
+  keepSupportClear();
 }
 // 同じボックスのパネルを作り直すときは、前の位置（ドラッグで動かしたかどうかも）を引き継ぐ
 function supportPos(path) {
@@ -7787,6 +7790,31 @@ function supportTargetScreen() {
   const left = fr.left + offX + box.rect.x * k - win.scrollX;
   const top = fr.top + offY + box.rect.y * k - win.scrollY;
   return { left, top, right: left + box.rect.w * k, bottom: top + box.rect.h * k };
+}
+// 開いている書式パネルが、編集している対象に重なっていれば、対象の外（上・下・右・左のうち、いまの位置に近い所）へ動かす。
+// 選び直したとき・描き直したときに、前の位置のまま開いて重なることがあるため。マウスがパネルの上にある（操作している）ときは動かさない
+function keepSupportClear() {
+  const sp = S.support;
+  if (!sp || sp.el.classList.contains('collapsed') || sp.el.matches(':hover')) return;
+  const B = supportTargetScreen();
+  if (!B) return;
+  const r = sp.el.getBoundingClientRect();
+  const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  if (!hit(r, B)) return;
+  const pw = r.width;
+  const ph = r.height;
+  const m = 10;
+  const clampX = (x) => Math.max(4, Math.min(x, innerWidth - pw - 4));
+  const clampY = (y) => Math.max(4, Math.min(y, innerHeight - ph - 4));
+  const at = ([x, y]) => ({ left: x, top: y, right: x + pw, bottom: y + ph });
+  const fits = ([x, y]) => x >= 4 && y >= 4 && x + pw <= innerWidth - 4 && y + ph <= innerHeight - 4;
+  const cands = [[clampX(r.left), B.top - ph - m], [clampX(r.left), B.bottom + m], [B.right + m, clampY(r.top)], [B.left - pw - m, clampY(r.top)]]
+    .filter((c) => fits(c) && !hit(at(c), B))
+    .sort((a, b) => Math.hypot(a[0] - r.left, a[1] - r.top) - Math.hypot(b[0] - r.left, b[1] - r.top));
+  if (!cands.length) return;
+  sp.el.style.left = `${Math.round(cands[0][0])}px`;
+  sp.el.style.top = `${Math.round(cands[0][1])}px`;
+  sp.moved = true;
 }
 // 畳んだパネル（鉛筆）を開いたとき、編集している対象に重なれば、広げる向きを変える（右下 → 右上 → 左下 → 左上）。
 // マウスが乗っている鉛筆（anchor）は、パネルの中に残す（パネルがマウスの下から逃げて閉じないように）
