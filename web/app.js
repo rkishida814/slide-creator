@@ -722,19 +722,16 @@ function setupFrame() {
       const r0 = selectionViewRect();
       const kind = resizeKind();
       if (!r0 || !kind) return;
-      // 画像と文字だけを選んだとき：幅だけを同じ割合で変え、画像の高さは新しい幅に入る高さに合わせ直す（下の画像は上に詰める）。
-      // 縦も別々に縮めると、それぞれの高さだけが変わり、位置がそろわない
-      const imgsOnly = kind === 'split' && (S.sel || []).map(findBox).every((b) => b && (b.kind === 'image' || b.kind === 'text'));
-      const d0 = { resize: { kind, r0, plans: null, imgsOnly }, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
+      const d0 = { resize: { kind, r0, plans: null }, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
       drag = d0;
       if (kind === 'split') {
-        const mk = () => (d0.resize.plans = { cols: resizePlan(S.sel, 'cols'), rows: imgsOnly ? null : resizePlan(S.sel, 'rows') });
+        const mk = () => (d0.resize.plans = { cols: resizePlan(S.sel, 'cols'), rows: resizePlan(S.sel, 'rows') });
         mk();
         // 広げられる空きが入れ子の中にあるときは、同じ向きの分割をまとめてから計り直す
-        if (!(d0.resize.plans.cols?.fmax > 1) || (!imgsOnly && !(d0.resize.plans.rows?.fmax > 1))) {
+        if (!(d0.resize.plans.cols?.fmax > 1) || !(d0.resize.plans.rows?.fmax > 1)) {
           d0.resize.pending = true;
           S.carryDrag = d0;
-          const dirs = (imgsOnly ? ['cols'] : ['cols', 'rows']).filter((k) => !(d0.resize.plans[k]?.fmax > 1));
+          const dirs = ['cols', 'rows'].filter((k) => !(d0.resize.plans[k]?.fmax > 1));
           flattenForSel(S.sel, dirs).then((ns) => {
             if (ns) {
               d0.resize.r0 = selectionViewRect() || d0.resize.r0;
@@ -2931,7 +2928,7 @@ function resizeFactor(rs, p0, p) {
   let fmax = Infinity;
   if (rs.kind === 'split') {
     // 縦と横の両方で広げられる分だけ
-    for (const k of rs.imgsOnly ? ['cols'] : ['cols', 'rows']) fmax = Math.min(fmax, rs.plans[k] ? rs.plans[k].fmax : 1);
+    for (const k of ['cols', 'rows']) fmax = Math.min(fmax, rs.plans[k] ? rs.plans[k].fmax : 1);
   } else {
     const R = curSlide().rect;
     fmax = Math.min((R.x + R.w - r.x) / r.w, (R.y + R.h - r.y) / r.h);
@@ -2958,6 +2955,25 @@ async function applyResize(rs, f) {
   }
   const sel = [...(S.sel || [])];
   const files = new Set();
+  // 選んだボックスの上に重ねたテキストボックス（グラフの中の説明の文字など）：ボックスの中の同じ割合の位置についていかせる（大きさ・文字は変えない）
+  const hostRect = (b) => alignRectOf(b);
+  const riders = [];
+  const selBoxes = sel.map(findBox).filter(Boolean);
+  for (const fb of curSlide().boxes) {
+    if (!fb.free || fb.kind === 'arrow' || !fb.src || sel.includes(fb.path)) continue;
+    const cx = fb.rect.x + fb.rect.w / 2;
+    const cy = fb.rect.y + fb.rect.h / 2;
+    const hi = selBoxes.findIndex((b) => {
+      const R = b.rect;
+      return cx >= R.x && cx <= R.x + R.w && cy >= R.y && cy <= R.y + R.h;
+    });
+    if (hi < 0) continue;
+    const H = hostRect(selBoxes[hi]);
+    riders.push({ path: fb.path, src: fb.src, hi, rx: (fb.rect.x - H.x) / H.w, ry: (fb.rect.y - H.y) / H.h });
+  }
+  // 縮めたときに、組の下に空きを作るしかない（組の中に受け取るボックスが無い）上下の並び：空きを作らず、あとで外側までさかのぼって下を上に詰める。
+  // 空きを作ると、選んだボックスどうしの間が開き、並びがそろわない
+  const later = [];
   for (const plan of [rs.plans.cols, rs.plans.rows]) {
     if (!plan) continue;
     const dir = plan.dir;
@@ -2971,6 +2987,9 @@ async function applyResize(rs, f) {
       const ent = kids.map((k, n) => ({ len: L(k), str: !!(r0 && typeof r0[n] === 'string'), node: seq.items[n] }));
       const delta = (f - 1) * g.sum;
       if (delta < 0 && !g.after && -delta - gap <= pxToUnit(3)) continue; // 空きを作れるほど縮めていない
+      if (dir === 'rows' && delta < 0 && !g.after && i === j && kids[i].kind !== 'split') {
+        later.push({ si: sel.indexOf(kids[i].path), h: kids[i].rect.h * f, g, ent: null });
+      }
       for (let n = i; n <= j; n++) ent[n].len *= f;
       if (g.after) {
         ent[j + 1].len -= delta;
@@ -2981,6 +3000,22 @@ async function applyResize(rs, f) {
         }
       } else if (delta < 0) {
         ent.splice(j + 1, 0, { len: -delta - gap, str: false, node: doc.createNode({}), fresh: true });
+      }
+      const lt = later.find((x) => x.g === g);
+      if (lt && lt.si >= 0) {
+        // あとで下を詰める。詰められなかったときのために、空きを作る書き方を取っておく
+        lt.write = () => {
+          const kept = ent.filter(Boolean);
+          seq.items = kept.map((x) => x.node);
+          const ratio = kept.map((x) => (x.str ? `${round2(x.len)}${u}` : round4(x.len)));
+          if (ratio.every((x) => typeof x === 'string')) {
+            const fi = kept.findIndex((x) => x.fresh);
+            ratio[fi >= 0 ? fi : kept.length - 1] = 1;
+          }
+          setProp(doc, A.src.path, 'ratio', ratio);
+          return A.src.file;
+        };
+        continue;
       }
       const kept = ent.filter(Boolean);
       seq.items = kept.map((x) => x.node);
@@ -2994,18 +3029,36 @@ async function applyResize(rs, f) {
     }
   }
   await Promise.all([...files].map((x) => fileChanged(x)));
-  if (rs.imgsOnly) {
-    // 画像の高さを、新しい幅に入る高さに合わせ直す（上のものから。下の画像は上に詰まる）。⌘Z 1 回で幅の変更と合わせて戻る
-    const imgs = sel.map(findBox).filter((b) => b && b.kind === 'image').sort((a, b) => a.rect.y - b.rect.y).map((b) => b.path);
-    S.mergeHist = true;
-    try {
-      // 「ボックスいっぱいに広げる」の画像は、高さの差にかかわらず、並ぶ画像の高さに合わせる
-      for (const p of imgs) await refitImageHeights([p], true);
-    } finally {
-      S.mergeHist = false;
+  // 下を詰める（上のものから）。詰めると分割の組み方が変わり、選んだボックスの場所（path）も変わるので、選択の何番目かで追う。⌘Z 1 回で戻る
+  S.mergeHist = true;
+  try {
+    later.sort((a, b) => (findBox(S.sel[a.si])?.rect.y ?? 0) - (findBox(S.sel[b.si])?.rect.y ?? 0));
+    for (const lt of later) {
+      const b = findBox(S.sel[lt.si]);
+      let r = b && b.rect.h - lt.h > 0.005 ? fitColumnBelow(b, round2(lt.h)) : null;
+      if (r && r.then) r = await r;
+      if (!r && lt.write) await fileChanged(lt.write());
     }
+    // 重ねた文字を、ボックスについていかせる
+    if (riders.length) {
+      const fs = new Set();
+      for (const rd of riders) {
+        const fb = curSlide().boxes.find((x) => x.free && x.src && x.src.file === rd.src.file && JSON.stringify(x.src.path) === JSON.stringify(rd.src.path));
+        const hb = findBox(S.sel[rd.hi]);
+        if (!fb || !hb) continue;
+        const H = hostRect(hb);
+        const doc = S.files[fb.src.file].doc;
+        setProp(doc, fb.src.path, 'x', round2(H.x + rd.rx * H.w));
+        setProp(doc, fb.src.path, 'y', round2(H.y + rd.ry * H.h));
+        fs.add(fb.src.file);
+      }
+      await Promise.all([...fs].map((x) => fileChanged(x)));
+    }
+  } finally {
+    S.mergeHist = false;
   }
-  setSel(sel.filter((p) => findBox(p)));
+  const sel2 = [...(S.sel || [])];
+  setSel(sel2.filter((p) => findBox(p)));
   applyView();
   renderProps();
 }
