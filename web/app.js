@@ -1388,6 +1388,43 @@ function setupFrame() {
       S.mergeHist = false;
     }
   }
+  // 写真（グラフを除く、全体を収める画像）の周りに余白が出ているもの（列の幅が変わった・余白を変えたなど）を、自動で直す。1 つずつ処理する
+  // ・左右に余白：画像が幅いっぱいに入る高さまでボックスを伸ばす（下の空きから取る）
+  // ・上下に余白：画像の高さまでボックスを縮める（すぐ下のボックスが上に詰まって受け取る）
+  // 同じ段の「ボックスいっぱいに広げる」の画像も、高さを合わせる
+  if (!fitting && !undone && S.layer === 'main') {
+    S.autoFitTried ||= new Set();
+    for (const b of curSlide()?.boxes || []) {
+      if (b.kind !== 'image' || !b.src || b.free || isGraphSrc(String(b.node?.image ?? ''))) continue;
+      const el = curSlide().elements.find((e) => e.path === b.path && e.type === 'image' && !e.background && !e.icon);
+      if (!el || (el.fit && el.fit !== 'contain') || !el.natural) continue;
+      const pad = parseBox(imagePadding(b.node), S.layout.unit);
+      const innerW = b.rect.w - pad.l - pad.r;
+      if (!(innerW > 0)) continue;
+      const sideGap = el.rect.w < innerW - 0.02;
+      const innerH = b.rect.h - pad.t - pad.b;
+      const vertGap = !sideGap && el.rect.h < innerH - 0.02;
+      if (!sideGap && !vertGap) continue; // 余白が無い
+      const [c0, c1, c2, c3] = el.crop || [0, 0, 1, 1];
+      const aspect = ((c2 - c0) * el.natural.w) / ((c3 - c1) * el.natural.h);
+      if (!(aspect > 0)) continue;
+      const need = Math.ceil((innerW / aspect + pad.t + pad.b) * 100) / 100;
+      const d = need - b.rect.h;
+      if (Math.abs(d) < 0.01) continue;
+      const key = `imgw:${b.path}:${b.rect.w.toFixed(2)}x${b.rect.h.toFixed(2)}`;
+      if (S.autoFitTried.has(key)) continue;
+      S.autoFitTried.add(key);
+      S.mergeHist = true;
+      const r = d > 0 ? growDown(b, d) : fitImageBelow(b, true);
+      if (r) {
+        fitting = true;
+        const paths = curSlide().boxes.filter((x) => x.kind === 'image').map((x) => x.path);
+        Promise.resolve(r).then(() => snapCoverHeights(paths, 1));
+        break;
+      }
+      S.mergeHist = false;
+    }
+  }
   // 細い空きのボックス（0.5 cm に満たないもの）を片付ける。ほかの自動の書き換えが済んでから、1 つずつ行う
   if (!fitting && !histQuiet && S.layer === 'main') pruneThinEmpty();
 }
@@ -3055,6 +3092,16 @@ async function applyResize(rs, f) {
       setProp(doc, A.src.path, 'ratio', ratio);
       files.add(A.src.file);
     }
+  }
+  // 写真のまわりの余白（画像の余白）も同じ割合で変える。図をそのまま拡大・縮小したのと同じにする（写真の間のすき間も同じ割合で変わり、
+  // 写真はボックスにぴったり入ったまま。余白だけ元のままだと、写真を入れる範囲の縦横比が変わり、写真のまわりに余りが出る）
+  for (const b of selBoxes) {
+    if (b.kind !== 'image' || !b.src || b.node?.image_padding == null) continue;
+    const ip = b.node.image_padding;
+    const sc = (v) => (typeof v === 'number' ? round2(v * f) : v);
+    const nv = Array.isArray(ip) ? ip.map(sc) : sc(ip);
+    setProp(S.files[b.src.file].doc, b.src.path, 'image_padding', nv);
+    files.add(b.src.file);
   }
   await Promise.all([...files].map((x) => fileChanged(x)));
   // 下を詰める（上のものから）。詰めると分割の組み方が変わり、選んだボックスの場所（path）も変わるので、選択の何番目かで追う。⌘Z 1 回で戻る
