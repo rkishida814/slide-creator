@@ -6207,9 +6207,8 @@ async function openGraphEdit(box) {
   try {
     // プロットの高さを合わせる相手の一覧（同じページのほかのグラフ）
     const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && b.kind === 'image' && isGraphSrc(String(b.node?.image ?? '')));
-    // ページの上での位置の順（上から下、上端がほぼ同じなら左から右）に並べる。名前は、ボックスの文字と、拡張子を外したファイル名
-    const panel = (b) => String(b.node?.text ?? '').trim();
-    const lab2 = (b) => `${panel(b) ? `${panel(b)} ` : ''}${String(b.node.image).split('/').pop().replace(/\.ya?ml$/i, '')}`;
+    // ページの上での位置の順（上から下、上端がほぼ同じなら左から右）に並べる。名前は、拡張子を外したグラフのファイル名
+    const lab2 = (b) => String(b.node.image).split('/').pop().replace(/\.ya?ml$/i, '');
     others.sort((x, y) => (Math.abs(x.rect.y - y.rect.y) > 0.05 ? x.rect.y - y.rect.y : x.rect.x - y.rect.x));
     const plotAs = box.node?.plot_height_as != null ? String(box.node.plot_height_as) : '';
     const plotOpts = [['', '合わせない'], ...others.map((b) => [String(b.node.image), lab2(b)])];
