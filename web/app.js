@@ -9362,6 +9362,7 @@ function plotAlignState(bs) {
   let why = '';
   const shortText = () => short.map((x) => `${round2(x.d)} ${S.layout.unit}`).join('、');
   if (!bs.every(isGraphBox)) why = 'グラフのボックスだけを選んでください';
+  else if (bs.some((b) => S.graphBusy?.has(b.path))) why = 'グラフを描き直している途中です。点線の枠が消えてから押してください';
   else if (ref == null) why = a.node?.graph_fixed != null ? '最初に選んだグラフは、プロットの高さを記録する前に固定したものです。固定をいったん外して入れ直すと記録されます' : '最初に選んだグラフを、まだ描けていません';
   else if (items.some((x) => !x.plan)) why = '図として固定したグラフは描き直さないので、揃えられません（固定を外してから揃えてください）';
   else if (items.every((x) => Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01)) why = 'もう揃っています';
@@ -9374,6 +9375,13 @@ async function runPlotAlign() {
   if (!st.ok) return status(st.why, true);
   if (st.short.length) status(`一部のグラフは、上の画像の余白を 0 にしてもボックスの中に入りきらないので、入るところまでにしました（足りない長さ：${st.shortText()}）。ボックスの高さは、高さを揃えるボタンで変えられます`, true);
   const files = new Set();
+  // 基準（最初に選んだグラフ）は、自分の長さが基準なので、前に揃えられる側として書かれた記録があれば消す
+  // （残っていると、基準が自分の記録に縛られ、入りきらないという知らせが出続けるため）
+  const a = findBox((S.sel || [])[0]);
+  if (a?.node?.plot_height != null) {
+    setProp(S.files[a.src.file].doc, a.src.path, 'plot_height', undefined);
+    files.add(a.src.file);
+  }
   for (const { b } of st.items) {
     const doc = S.files[b.src.file].doc;
     setProp(doc, b.src.path, 'plot_height', `${round2(st.ref)}${S.layout.unit}`);
