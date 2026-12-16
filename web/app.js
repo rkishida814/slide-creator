@@ -540,6 +540,7 @@ html { background: #dfe3e8; }
 .txt { cursor: default; }
 body.hov-edge, body.hov-edge * { cursor: move !important; }
 body.hov-text, body.hov-text * { cursor: text !important; }
+body.tool-on, body.tool-on * { cursor: crosshair !important; caret-color: transparent !important; }
 body.bgedit .txt, body.bgedit .img:not(.bg) { opacity: .25; }
 body { background: transparent !important; overflow: auto; margin: 0; }
 .zoom-space { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -681,6 +682,7 @@ function setupFrame() {
   sec.style.transform = 'none';
   doc.body.classList.toggle('bgedit', S.layer === 'bg');
   if (S.tool) doc.body.style.cursor = 'crosshair';
+  doc.body.classList.toggle('tool-on', !!S.tool);
   S.ppu = sec.getBoundingClientRect().width / S.layout.width; // キャンバスの単位あたりの px
   for (const cls of ['hov', 'sel', 'grpsel', 'drop', 'grab', 'rsz', 'rotk']) {
     const d = doc.createElement('div');
@@ -2806,17 +2808,15 @@ function setTool(t) {
   $('#btn-split-line').classList.toggle('on', S.tool === 'line');
   const d = $('#frame').contentDocument;
   if (d?.body) d.body.style.cursor = S.tool ? 'crosshair' : '';
+  // 道具を選んでいるあいだは、プレビューのどこでも十字のカーソルにし、文字の上の I の字のカーソル・点滅する縦線を出さない
+  d?.body?.classList.toggle('tool-on', !!S.tool);
+  if (S.tool && d?.activeElement && d.activeElement !== d.body) d.activeElement.blur();
   if (!S.tool) showGhost(null);
+  // 線を引く・テキストボックスの道具では、説明の文は出さない（邪魔になるため）
   const msg = {
-    text: 'プレビューでドラッグした範囲にテキストボックスを置きます（Esc でやめる）',
-    arrow: {
-      arrow: 'プレビューで始点から終点までドラッグすると矢印を引きます（Shift を押しながらだと横か縦にまっすぐ。Esc でやめる）',
-      line: 'プレビューで始点から終点までドラッグすると直線を引きます（Shift を押しながらだと横か縦にまっすぐ。Esc でやめる）',
-      curve: 'プレビューでクリックするたびに点を置き、点を通る曲線を引きます。ダブルクリックか Enter で確定（Shift を押しながらだと、前の点から横か縦にまっすぐ。Esc でやめる）',
-    }[S.lineKind],
     line: '分けたいボックスの上を、横か縦にドラッグすると、ドラッグを始めた位置で 2 つに分けます（Esc でやめる）',
   };
-  status(S.tool ? msg[S.tool] : '');
+  status(S.tool ? msg[S.tool] || '' : '');
 }
 // ドラッグ中の形を、プレビューに仮に描く（四角はテキストボックス、線は矢印）
 function showGhost(g) {
@@ -3207,8 +3207,14 @@ function slidePlan(paths, dir) {
     for (const g of groups.values()) {
       const { kids, i, j } = g;
       g.gap = kids.length > 1 ? Math.max(0, S0(kids[1]) - (S0(kids[0]) + L(kids[0]))) : 0;
-      g.before = i > 0 && isEmptySpace(kids[i - 1]) ? kids[i - 1] : null;
-      g.after = j + 1 < kids.length && isEmptySpace(kids[j + 1]) ? kids[j + 1] : null;
+      // 動かす分をやりとりする空き：すぐ隣の空き。無ければ、同じ並びのもっと先の空き（間のボックスは大きさを変えずにずれる。
+      // 下へ押し込むとき、すぐ下が文字や図でも、いちばん下の空きから取る）
+      g.bi = i > 0 && isEmptySpace(kids[i - 1]) ? i - 1 : -1;
+      for (let t = 0; g.bi < 0 && t < i - 1; t++) if (isEmptySpace(kids[t])) g.bi = t;
+      g.ai = j + 1 < kids.length && isEmptySpace(kids[j + 1]) ? j + 1 : -1;
+      for (let t = kids.length - 1; g.ai < 0 && t > j + 1; t--) if (isEmptySpace(kids[t])) g.ai = t;
+      g.before = g.bi >= 0 ? kids[g.bi] : null;
+      g.after = g.ai >= 0 ? kids[g.ai] : null;
       maxPos = Math.min(maxPos, g.after ? L(g.after) + g.gap : 0);
       maxNeg = Math.min(maxNeg, g.before ? L(g.before) + g.gap : 0);
     }
@@ -3309,11 +3315,11 @@ async function applySlide(plan, d) {
     if (!YAML.isSeq(seq)) return status('この分割は、ここでは動かせません（テンプレートの中の分割など）', true);
     const r0 = Array.isArray(A.node?.ratio) && A.node.ratio.length === kids.length ? A.node.ratio : null;
     const ent = kids.map((k, n) => ({ len: L(k), str: !!(r0 && typeof r0[n] === 'string'), node: seq.items[n] }));
-    // 動かす向きの前（d > 0 なら前＝左・上）に空きを足し、後ろの空きを縮める
-    const grow = d > 0 ? g.before : g.after;
-    const shrink = d > 0 ? g.after : g.before;
+    // 動かす向きの後ろ（d > 0 なら上・左）に空きを足し、動かす先の空きを縮める（先の空きは離れていてもよい。間のボックスはずれる）
     const growAt = d > 0 ? i - 1 : j + 1;
-    const shrinkAt = d > 0 ? j + 1 : i - 1;
+    const grow = d > 0 ? (g.bi === i - 1 ? g.before : null) : g.ai === j + 1 ? g.after : null;
+    const shrink = d > 0 ? g.after : g.before;
+    const shrinkAt = d > 0 ? g.ai : g.bi;
     const a = Math.abs(d);
     let add = a;
     if (shrink && L(shrink) - a < pxToUnit(3)) {
@@ -3322,7 +3328,10 @@ async function applySlide(plan, d) {
       add = L(shrink) + gap;
     } else ent[shrinkAt].len -= a;
     let shiftIdx = 0;
-    if (grow) ent[growAt].len += add;
+    // 固定していない yaml のグラフを 1 つ動かすときは、空きを作らず、グラフのボックスを伸ばす（グラフは縦（横）に伸びて描き直される）
+    const live = i === j && kids[i].kind === 'image' && isGraphSrc(String(kids[i].node?.image ?? '')) && kids[i].node?.graph_fixed == null;
+    if (live) ent[i].len += add;
+    else if (grow) ent[growAt].len += add;
     else if (add - gap > pxToUnit(3)) {
       // 反対側に空きが無ければ、空きのボックスを作る
       const e = { len: add - gap, str: false, node: doc.createNode({}), fresh: true };
