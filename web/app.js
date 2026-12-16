@@ -2950,7 +2950,10 @@ function resizePlan(paths, dir) {
     for (const g of groups.values()) {
       const { kids, i, j } = g;
       g.gap = kids.length > 1 ? Math.max(0, S0(kids[1]) - (S0(kids[0]) + L(kids[0]))) : 0;
-      g.after = j + 1 < kids.length && isEmptySpace(kids[j + 1]) ? kids[j + 1] : null;
+      // 広げる分・縮めた分をやりとりする空き：すぐ後ろの空き。無ければ、もっと後ろの空き（いちばん後ろのもの）。間のボックスは大きさを変えずにずれる
+      g.ai = j + 1 < kids.length && isEmptySpace(kids[j + 1]) ? j + 1 : -1;
+      for (let t = kids.length - 1; g.ai < 0 && t > j + 1; t--) if (isEmptySpace(kids[t])) g.ai = t;
+      g.after = g.ai >= 0 ? kids[g.ai] : null;
       g.sum = kids.slice(i, j + 1).reduce((a, b) => a + L(b), 0);
       fmax = Math.min(fmax, g.after ? 1 + (L(g.after) + g.gap) / g.sum : 1);
     }
@@ -3057,11 +3060,12 @@ async function applyResize(rs, f) {
       }
       for (let n = i; n <= j; n++) ent[n].len = newLen(n);
       if (g.after) {
-        ent[j + 1].len -= delta;
-        if (ent[j + 1].len < pxToUnit(3)) {
-          // 空きを使い切った：空きのボックスを消し、間の gap の分も最後のボックスに回す
-          ent[j].len += ent[j + 1].len + gap;
-          ent[j + 1] = null;
+        const a = g.ai;
+        ent[a].len -= delta;
+        if (ent[a].len < pxToUnit(3)) {
+          // 空きを使い切った：空きのボックスを消し、間の gap の分もその前のボックスに回す
+          ent[a - 1].len += ent[a].len + gap;
+          ent[a] = null;
         }
       } else if (delta < 0) {
         ent.splice(j + 1, 0, { len: -delta - gap, str: false, node: doc.createNode({}), fresh: true });
