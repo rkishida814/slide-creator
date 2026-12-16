@@ -2946,6 +2946,15 @@ function resizePlan(paths, dir) {
       groups.set(hit.A.path, g);
     }
     if (!ok || !groups.size) continue;
+    // 外側の分割で縮める（広げる）部分の中にある、内側の同じ向きの分割は外す。外側の部分が変われば、比（数）で分けた内側も
+    // 一緒に変わるので、内側でもう一度変えると二重になり、内側の並びが外側からはみ出す（見出しと写真の段を一緒に選んだときなど）
+    for (const [path, g] of [...groups]) {
+      const r = Array.isArray(g.A.node?.ratio) ? g.A.node.ratio : null;
+      if (r && r.some((v) => typeof v === 'string')) continue; // 長さで書いた内側は一緒に変わらない
+      const outer = [...groups.values()].some((o) => o !== g && o.kids.slice(o.i, o.j + 1).some((kk) => kk.path !== g.A.path ? within(g.A, kk) : true) && g.A.path.startsWith(o.A.path + '.'));
+      if (outer) groups.delete(path);
+    }
+    if (!groups.size) continue;
     let fmax = Infinity;
     for (const g of groups.values()) {
       const { kids, i, j } = g;
