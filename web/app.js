@@ -9111,12 +9111,6 @@ function alignPlan(a, b, kind) {
     if (freeOverlap(b, rect)) return null;
     return { rect, run: () => editMany(b, [[rows ? 'y' : 'x', round2(rows ? rect.y : rect.x)]]) };
   }
-  // 下端・右端をわずかに（細い空きを片付ける長さ未満）合わせるときは、ボックスを動かさず、下端・右端だけを伸ばす（縮める）。
-  // 動かすと、空いた所に細い空きのボックスができ、描き直したあとに自動で片付けられて元の位置に戻ってしまうため
-  if ((kind === 'bottom' || kind === 'right') && Math.abs(d) < toUnit(THIN_EMPTY, S.layout.unit)) {
-    const sp = sizePlan(b, dir, L(b) + d, rows ? { ...r, h: r.h + d } : { ...r, w: r.w + d });
-    if (sp) return sp;
-  }
   return movePlan(b, dir, d, rect);
 }
 // テキストボックスの動かした先が、ほかのテキストボックスと重なるか
@@ -9136,25 +9130,13 @@ function movePlan(b, dir, d, rect) {
   const ahead = d > 0 ? i + 1 : i - 1;
   const k = kids[ahead];
   if (!k) return null;
-  let ok;
   if (k.kind !== 'empty') {
     // すぐ隣がテキストのボックスなら、文字の分より余っている所までは詰めて取れる
     const need = k.kind === 'text' && isLeaf(k) ? (dir === 'rows' ? textNeed(k) : textNeedW(k)) : null;
-    ok = need != null && L(k) - need >= m - 0.005;
-  } else ok = L(k) >= m - 0.005;
-  // すぐ隣で取れなければ、動かす向きの、同じ並びのもっと先の空きのボックスから取る（間のボックスは大きさを変えずにずれる）
-  let take = ahead;
-  if (!ok) {
-    take = -1;
-    if (d > 0) {
-      for (let t = kids.length - 1; t > ahead; t--) if (kids[t].kind === 'empty' && L(kids[t]) >= m - 0.005) { take = t; break; }
-    } else {
-      for (let t = 0; t < ahead; t++) if (kids[t].kind === 'empty' && L(kids[t]) >= m - 0.005) { take = t; break; }
-    }
-    if (take < 0) return null;
-  }
+    if (need == null || L(k) - need < m - 0.005) return null;
+  } else if (L(k) < m - 0.005) return null;
   const lens = kids.map(L);
-  lens[take] = Math.max(0, lens[take] - m);
+  lens[ahead] = Math.max(0, lens[ahead] - m);
   let ins = -1;
   if (d > 0) {
     // 下・右へ動かす：空いた上・左は、空きのボックスにする
