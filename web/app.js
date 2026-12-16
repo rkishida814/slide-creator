@@ -9334,20 +9334,40 @@ function plotHeightOf(b) {
   const top = Math.min(L.mt, r.natural?.t ?? L.mt);
   return convert((L.fh - L.mt - L.mb + top) * r.ptPerPx, 'pt', S.layout.unit);
 }
+// 揃えられる側のグラフで、ボックスの中に入る、有意差の記号のいちばん上から横軸までの長さの上限（記号の上の余白を足さないときの長さ）
+function plotMaxOf(b) {
+  const r = S.graphs.get(graphKey(String(b.node.image), b.path));
+  const L = r?.layout;
+  if (!L || !(r.ptPerPx > 0) || r.fixed) return null;
+  return convert((L.fh - L.mb) * r.ptPerPx, 'pt', S.layout.unit);
+}
 function plotAlignState(bs) {
   const [a, ...rest] = bs;
   const items = rest.map((b) => ({ b, plan: isGraphBox(b) && b.node?.graph_fixed == null ? { rect: b.rect } : null }));
   const ref = plotHeightOf(a);
+  // ボックスの中に入りきらない（基準のほうが長い）グラフ：足りない長さ
+  const short = [];
+  if (ref != null) {
+    for (const x of items) {
+      if (!x.plan) continue;
+      const mx = plotMaxOf(x.b);
+      if (mx != null && ref > mx + 0.01) short.push({ b: x.b, d: ref - mx, stuck: Math.abs((plotHeightOf(x.b) ?? -1) - mx) < 0.01 });
+    }
+  }
   let why = '';
+  const shortText = () => short.map((x) => `${round2(x.d)} ${S.layout.unit}`).join('、');
   if (!bs.every(isGraphBox)) why = 'グラフのボックスだけを選んでください';
   else if (ref == null) why = a.node?.graph_fixed != null ? '最初に選んだグラフは、プロットの高さを記録する前に固定したものです。固定をいったん外して入れ直すと記録されます' : '最初に選んだグラフを、まだ描けていません';
   else if (items.some((x) => !x.plan)) why = '図として固定したグラフは描き直さないので、揃えられません（固定を外してから揃えてください）';
   else if (items.every((x) => Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01)) why = 'もう揃っています';
-  return { ok: !why, items, ref, why };
+  else if (short.length && items.every((x) => short.some((s) => s.b === x.b && s.stuck) || Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01))
+    why = `ボックスの中に入りきらないので揃えられません（足りない長さ：${shortText()}）。ボックスの大きさは変えません。ボックスの高さは、高さを揃えるボタンで変えられます`;
+  return { ok: !why, items, ref, why, short, shortText };
 }
 async function runPlotAlign() {
   const st = plotAlignState((S.sel || []).map(findBox).filter(Boolean));
   if (!st.ok) return status(st.why, true);
+  if (st.short.length) status(`一部のグラフは、ボックスの中に入りきらないので、入るところまでにしました（足りない長さ：${st.shortText()}）。ボックスの高さは、高さを揃えるボタンで変えられます`, true);
   const files = new Set();
   for (const { b } of st.items) {
     setProp(S.files[b.src.file].doc, b.src.path, 'plot_height', `${round2(st.ref)}${S.layout.unit}`);
