@@ -1420,7 +1420,12 @@ function pruneThinEmpty() {
     kids.forEach((b, j) => {
       if (k == null && typeof ratio[j] === 'number' && ratio[j] > 0) k = L(b) / ratio[j];
     });
-    const j = kids[i - 1]?.kind === 'empty' ? i - 1 : kids[i + 1]?.kind === 'empty' ? i + 1 : i > 0 ? i - 1 : i + 1;
+    // 受け取る隣：空きを先に。無ければ、写真（縦横比の決まった画像）の入っていないほう（グラフ・文字は広がっても形に合わせて描き直される。
+    // 写真の入った列が広がると、画像は高さで大きさが決まり、左右に余白が出る）。どちらも同じなら前のほう
+    const hasPhoto = (b) => [b, ...slide.boxes.filter((x) => x !== b && within(x, b))].some((x) => x.kind === 'image' && !isGraphSrc(String(x.node?.image ?? '')));
+    const prev = kids[i - 1];
+    const next = kids[i + 1];
+    const j = prev?.kind === 'empty' ? i - 1 : next?.kind === 'empty' ? i + 1 : prev && next && hasPhoto(prev) && !hasPhoto(next) ? i + 1 : i > 0 ? i - 1 : i + 1;
     const add = L(kids[i]) + toUnit(p.node.gap ?? 0, u);
     const r2 = [...ratio];
     if (typeof r2[j] === 'string' || !k) r2[j] = `${round2(L(kids[j]) + add)}${u}`;
