@@ -6207,10 +6207,10 @@ async function openGraphEdit(box) {
   try {
     // プロットの高さを合わせる相手の一覧（同じページのほかのグラフ）
     const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && b.kind === 'image' && isGraphSrc(String(b.node?.image ?? '')));
-    // 名前はパネルの記号（(b) など）と、拡張子を外したファイル名。パネルの記号の順（無ければファイル名の順）に並べる
+    // ページの上での位置の順（上から下、上端がほぼ同じなら左から右）に並べる。名前は、ボックスの文字と、拡張子を外したファイル名
     const panel = (b) => String(b.node?.text ?? '').trim();
     const lab2 = (b) => `${panel(b) ? `${panel(b)} ` : ''}${String(b.node.image).split('/').pop().replace(/\.ya?ml$/i, '')}`;
-    others.sort((x, y) => (panel(x) || '\uffff').localeCompare(panel(y) || '\uffff') || lab2(x).localeCompare(lab2(y)));
+    others.sort((x, y) => (Math.abs(x.rect.y - y.rect.y) > 0.05 ? x.rect.y - y.rect.y : x.rect.x - y.rect.x));
     const plotAs = box.node?.plot_height_as != null ? String(box.node.plot_height_as) : '';
     const plotOpts = [['', '合わせない'], ...others.map((b) => [String(b.node.image), lab2(b)])];
     if (plotAs && !plotOpts.some(([v]) => v === plotAs)) plotOpts.push([plotAs, `${plotAs.split('/').pop()}（このページに無い）`]);
