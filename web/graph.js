@@ -198,7 +198,7 @@ async function renderAll(all, busy, tell) {
 
 // ---- 編集：graph-app の画面そのものを大きなダイアログに開き、ふつうに直してもらう。
 // 「完了」で、いまの状態を graph.yaml の文字にして返す（{ yaml, doc }）。「やめる」なら null
-export function editGraph(doc, { width, height, title, shareLabel, fixed = false } = {}) {
+export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixed = false } = {}) {
   const page = CHART_PAGE[doc?.chart];
   if (!page) return Promise.reject(new Error(`chart が分かりません（${doc?.chart}）`));
   return new Promise((resolve, reject) => {
@@ -239,7 +239,7 @@ export function editGraph(doc, { width, height, title, shareLabel, fixed = false
         try {
           // 起動時の非同期の初期化（パレット・プリセットの読込）を少し待ってから流し込む
           await new Promise((r) => setTimeout(r, 300));
-          const r = await ask({ type: 'graph-edit-load', doc, opts: { width, height } });
+          const r = await ask({ type: 'graph-edit-load', doc, opts: { width, height, ptPerPx } });
           const errs = (r.issues || []).filter((i) => i.level === 'error');
           if (errs.length) throw new Error(errs.map((i) => i.msg).join(' / '));
           msg.textContent = '図の要素をクリックすると、右の欄で直せます';

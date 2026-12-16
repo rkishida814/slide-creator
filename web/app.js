@@ -6134,12 +6134,18 @@ async function openGraphEdit(box) {
   const want = S.graphs.get(graphKey(src, box.path))?.want;
   const fw = graphFigWidth(doc);
   const fh = want?.w > 0 ? Math.round((fw * want.h) / want.w) : undefined;
+  // 図の 1px がスライドの何 pt か（graph-app の文字の大きさの欄に、スライドでの大きさを書き添えるため）。
+  // 描いた大きさ（want）があればそれから、固定したグラフ（描いていない）は図の幅がボックスの幅になる倍率で
+  const gel = curSlide().elements.find((x) => x.path === box.path && x.type === 'image');
+  const gc = gel && (gel.cell || gel.rect);
+  const boxPt = gc?.w > 0 ? convert(gc.w, S.layout.unit, 'pt') : 0;
+  const ptPerPx = boxPt > 0 ? boxPt / (want?.w > 0 ? want.w : fw) : undefined;
   // 同じ組のほかのグラフ（YAML ごとに 1 つ）。完了したとき、文字・線の設定を写す
   const g = S.graphGroupOf?.get(box.path);
   const peerSrcs = g ? [...new Set((curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map((b) => String(b.node?.image || '')).filter((x) => x && x !== src))] : [];
   let r;
   try {
-    r = await editGraph(doc, { width: fw, height: fh, title: src, fixed: box.node?.graph_fixed != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
+    r = await editGraph(doc, { width: fw, height: fh, ptPerPx, title: src, fixed: box.node?.graph_fixed != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
   } catch (e) {
     return status(`グラフを編集できません：${e.message}`, true);
   }
