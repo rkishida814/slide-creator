@@ -210,9 +210,11 @@ async function loadImage(src) {
 }
 
 // グラフ（graph-app の YAML）を、置いたボックスの大きさで graph-app に描かせる。
-// 倍率 graph_scale（graph-app の 1px をスライドの何 pt にするか。既定 0.25＝目盛の文字 24px が 6pt）は、どのグラフも同じ。
+// 倍率 graph_scale（graph-app の 1px をスライドの何 pt にするか。既定 0.5＝文字の大きさ 28 が 14 pt）は、どのグラフも同じ。
 // 同じ列・行に並ぶグラフは、軸の線までの余白をそろえて描かせる（graph.js）
 let graphJob = null;
+// graph-app の 1px をスライドの 0.5 pt にする（文字の大きさ 28 が 14 pt）
+const GRAPH_SCALE_DEFAULT = 0.5;
 function prepareGraphs(resolved) {
   const run = async () => {
     const lay = layoutDoc(resolved, LAYOUT_ENV);
@@ -271,22 +273,12 @@ function prepareGraphs(resolved) {
     //   ほかの名前 … 同じ名前のグラフどうしで 1 つの組
     const groupOf = graphGroups(items, pt);
     for (const it of items) it.group = groupOf.get(it);
-    // 倍率（graph-app の 1px をスライドの何 pt にするか）：グラフの幅が、YAML の図の幅（fig-width）の px になるようにする。
-    // こうすると、graph-app の数値（文字の大きさ・線の太さ・マーカーの大きさ）は、graph-app で 1 枚の画像にしたときと同じ意味になる。
-    // 高さはボックスの形に合わせる。組の中では文字・線の大きさをそろえるため、倍率を 1 つにする（組の中の倍率の真ん中の値）
-    const ks = new Map();
+    // 倍率（graph-app の 1px をスライドの何 pt にするか）：文書全体で 1 つ（graph_scale。書かなければ GRAPH_SCALE_DEFAULT）。
+    // ボックスの大きさ・図の幅（fig-width）によらず、graph-app の文字の大きさ・線の太さの数値が同じなら、スライドでも同じ大きさになる。
+    // グラフはボックスの大きさ ÷ 倍率 の px で描く（ボックスが広ければ、文字は同じ大きさのまま、図が広く描かれる）。
+    // 以前は「図の幅がボックスの幅になる」倍率をグラフ（組）ごとに決めていて、図の幅・ボックスの幅が違うと、同じ数値の文字が違う大きさになった
     for (const it of items) {
-      const fw = graphFigWidth(it.doc);
-      if (!ks.has(it.group)) ks.set(it.group, []);
-      ks.get(it.group).push(pt(it.c.w) / fw);
-    }
-    const scales = new Map();
-    for (const [g, arr] of ks) {
-      const a = [...arr].sort((x, y) => x - y);
-      scales.set(g, a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2);
-    }
-    for (const it of items) {
-      const sc = fixedScale || scales.get(it.group);
+      const sc = fixedScale || GRAPH_SCALE_DEFAULT;
       Object.assign(it, { x: pt(it.c.x) / sc, y: pt(it.c.y) / sc, w: pt(it.c.w) / sc, h: pt(it.c.h) / sc, ptPerPx: sc });
     }
     S.graphGroupOf = new Map(items.map((it) => [it.path, it.group]));
@@ -6129,11 +6121,11 @@ async function openGraphEdit(box) {
   } catch (e) {
     return status(`${src} を読めません：${e.message}`, true);
   }
-  // 編集画面の図の幅は YAML の図の幅（fig-width）のまま。graph-app は図の幅によらず同じ大きさで画面に出すので、
-  // 幅を変えると文字の大きさ・線の太さの数値の見え方が変わってしまう。高さだけボックスの形に合わせる
+  // 編集画面は、スライドに描いているのと同じ大きさ（ボックスの大きさ ÷ 倍率）で開く。文字の大きさ・線の太さの数値は、
+  // スライドと同じ割合で見える（graph-app の画面は、図の 1px を画面の 1px で表示する）。まだ描いていなければ YAML の図の幅で開く
   const want = S.graphs.get(graphKey(src, box.path))?.want;
-  const fw = graphFigWidth(doc);
-  const fh = want?.w > 0 ? Math.round((fw * want.h) / want.w) : undefined;
+  const fw = want?.w > 0 ? Math.round(want.w) : graphFigWidth(doc);
+  const fh = want?.w > 0 ? Math.round(want.h) : undefined;
   // 同じ組のほかのグラフ（YAML ごとに 1 つ）。完了したとき、文字・線の設定を写す
   const g = S.graphGroupOf?.get(box.path);
   const peerSrcs = g ? [...new Set((curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map((b) => String(b.node?.image || '')).filter((x) => x && x !== src))] : [];
@@ -6182,10 +6174,10 @@ async function openGraphEdit(box) {
   status(`${src} を保存しました${copied.length ? `。${copied.join('、')} にも文字・線の設定を写しました` : ''}${failed.length ? `。写せなかったもの：${failed.join('、')}` : ''}${others ? `。同じ YAML を使っているほかの ${others} 個のボックスも変わります` : ''}。YAML の書き換えは ⌘Z では戻りません`, failed.length > 0);
 }
 
-// 同じ組のグラフで共通にする設定（文字・線・図の幅）。図の幅も同じにすると、倍率が同じになり文字の大きさがそろう。
+// 同じ組のグラフで共通にする設定（文字・線）。スライドでの倍率は文書全体で 1 つなので、図の幅は写さない。
 // 種類（chart）が違うグラフには、どの種類にもある項目だけ写す。元のグラフに無い項目（既定値のまま）は、写す先からも消す
 // xlabel-font-size・xlabel-font は、どの種類でも横軸名（graph-app で 4 種類の意味をそろえた。棒グラフ・箱ひげ図の群の名前は group-font-size）
-const GRAPH_SHARE_COMMON = ['fig-width', 'font-size', 'axis-width', 'axis-font', 'label-font-size', 'label-font', 'xlabel-font-size', 'xlabel-font', 'ylabel-label-offset', 'ylabel-axis-offset'];
+const GRAPH_SHARE_COMMON = ['font-size', 'axis-width', 'axis-font', 'label-font-size', 'label-font', 'xlabel-font-size', 'xlabel-font', 'ylabel-label-offset', 'ylabel-axis-offset'];
 const GRAPH_SHARE_KIND = {
   scatter: ['marker-size', 'marker-edge-width', 'line-width', 'errbar-width', 'xlabel-label-offset', 'sig-scale', 'sig-gap'],
   bar: ['group-font-size', 'sglabel-font-size', 'xlabel-offset', 'sglabel-offset', 'xtitle-offset', 'bar-edge-lw', 'eb-linewidth', 'cap-size', 'dot-size', 'dot-stroke-lw', 'bar-width', 'sig-scale', 'sig-gap', 'y2label-font-size', 'y2label-axis-offset'],
