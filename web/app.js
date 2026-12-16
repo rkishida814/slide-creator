@@ -253,17 +253,10 @@ function prepareGraphs(resolved) {
         items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, plotAs: gnode.plot_height_as != null ? String(gnode.plot_height_as) : null });
       }
     }
-    // 固定したグラフ（graph_fixed：保存した PNG）は、graph-app に描かせず、その PNG を使う。
-    // ただし、同じ組に固定していないグラフがあれば、一緒に描き直して軸の位置・プロットの高さをそろえ、固定の PNG もその図で書き換える
-    // （固定した図と描き直した図が並ぶと、そろえる相手がいなくなり、軸やプロットの高さがずれるため。固定の印はそのまま）
-    {
-      const g0 = graphGroups(items, pt);
-      const live = new Set(items.filter((it) => !it.fixedName).map((it) => g0.get(it)));
-      for (const it of items) if (it.fixedName && it.doc && live.has(g0.get(it))) it.refix = it.fixedName;
-    }
+    // 固定したグラフ（graph_fixed：保存した PNG）は、graph-app に描かせず、その PNG を使う（描き直さない）
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
-      if (!it.fixedName || it.refix) continue;
+      if (!it.fixedName) continue;
       const fx = it.fixedName;
       const key = it.key;
       await loadImage(fx);
@@ -337,29 +330,12 @@ function prepareGraphs(resolved) {
           S.imageErrors.set(k, 'グラフを描けませんでした');
           continue;
         }
-        S.graphs.set(k, it.refix ? { ...r, fixed: it.refix } : r);
+        S.graphs.set(k, r);
         S.imageURLs.set(k, r.url);
         S.imageSizes.set(k, { w: r.w, h: r.h });
         S.imageErrors.delete(k);
       }
       if (!r) continue;
-      // 一緒に描き直した固定のグラフ：固定の PNG を今の図で書き換える（同じ図なら書かない）
-      if (it.refix && S.source?.writable && r.blob && S.refixWritten?.get(it.refix) !== r.url) {
-        try {
-          let png = r.blob;
-          try {
-            png = await pngWithText(r.blob, 'graph-yaml', it.text);
-          } catch {
-            /* 入れられなければ、画像だけ保存する */
-          }
-          await S.source.writeFile(it.refix, png);
-          (S.refixWritten ||= new Map()).set(it.refix, r.url);
-          S.imageSizes.delete(it.refix);
-          S.imageURLs.delete(it.refix);
-        } catch (e) {
-          errs.push(`${it.refix}（固定の画像を書き換えられません：${e.message}）`);
-        }
-      }
       if (r.layout && r.layout.fh > r.want.h + 1) tall.push(it.src.split('/').pop());
       if (r.plotShort > 0.5) shortPlot.push(`${it.src.split('/').pop()}（${round2((r.plotShort * it.ptPerPx * 2.54) / 72)} cm）`);
     }
@@ -1427,43 +1403,6 @@ function setupFrame() {
       S.mergeHist = true;
       if (fitImageBelow(b, true)) {
         fitting = true;
-        break;
-      }
-      S.mergeHist = false;
-    }
-  }
-  // 写真（グラフを除く、全体を収める画像）の周りに余白が出ているもの（列の幅が変わった・余白を変えたなど）を、自動で直す。1 つずつ処理する
-  // ・左右に余白：画像が幅いっぱいに入る高さまでボックスを伸ばす（下の空きから取る）
-  // ・上下に余白：画像の高さまでボックスを縮める（すぐ下のボックスが上に詰まって受け取る）
-  // 同じ段の「ボックスいっぱいに広げる」の画像も、高さを合わせる
-  if (!fitting && !undone && S.layer === 'main') {
-    S.autoFitTried ||= new Set();
-    for (const b of curSlide()?.boxes || []) {
-      if (b.kind !== 'image' || !b.src || b.free || isGraphSrc(String(b.node?.image ?? ''))) continue;
-      const el = curSlide().elements.find((e) => e.path === b.path && e.type === 'image' && !e.background && !e.icon);
-      if (!el || (el.fit && el.fit !== 'contain') || !el.natural) continue;
-      const pad = parseBox(imagePadding(b.node), S.layout.unit);
-      const innerW = b.rect.w - pad.l - pad.r;
-      if (!(innerW > 0)) continue;
-      const sideGap = el.rect.w < innerW - 0.02;
-      const innerH = b.rect.h - pad.t - pad.b;
-      const vertGap = !sideGap && el.rect.h < innerH - 0.02;
-      if (!sideGap && !vertGap) continue; // 余白が無い
-      const [c0, c1, c2, c3] = el.crop || [0, 0, 1, 1];
-      const aspect = ((c2 - c0) * el.natural.w) / ((c3 - c1) * el.natural.h);
-      if (!(aspect > 0)) continue;
-      const need = Math.ceil((innerW / aspect + pad.t + pad.b) * 100) / 100;
-      const d = need - b.rect.h;
-      if (Math.abs(d) < 0.01) continue;
-      const key = `imgw:${b.path}:${b.rect.w.toFixed(2)}x${b.rect.h.toFixed(2)}`;
-      if (S.autoFitTried.has(key)) continue;
-      S.autoFitTried.add(key);
-      S.mergeHist = true;
-      const r = d > 0 ? growDown(b, d) : fitImageBelow(b, true);
-      if (r) {
-        fitting = true;
-        const paths = curSlide().boxes.filter((x) => x.kind === 'image').map((x) => x.path);
-        Promise.resolve(r).then(() => snapCoverHeights(paths, 1));
         break;
       }
       S.mergeHist = false;
@@ -6269,19 +6208,7 @@ const GRAPH_SHARE_KIND = {
   box: ['group-font-size', 'sglabel-font-size', 'xlabel-offset', 'sglabel-offset', 'xtitle-offset', 'bar-edge-lw', 'eb-linewidth', 'cap-size', 'dot-size', 'dot-stroke-lw', 'bar-width', 'sig-scale', 'sig-gap', 'dbox-lw', 'y2label-font-size', 'y2label-axis-offset'],
   stacked: ['xlabel-label-offset'],
 };
-// 棒グラフ・箱ひげ図の古い書き方（xlabel-font-size が群の名前、xtitle-font-size が横軸名）を、今の書き方に直す（graph-app の読み替えと同じ）
-function normGraphVals(g) {
-  const v = g?.style?.vals;
-  if (!v || !['bar', 'box'].includes(g.chart) || v['group-font-size'] !== undefined) return;
-  if (v['xlabel-font-size'] === undefined && v['xtitle-font-size'] === undefined) return;
-  if (v['xlabel-font-size'] !== undefined) v['group-font-size'] = v['xlabel-font-size'];
-  if (v['xtitle-font-size'] !== undefined) v['xlabel-font-size'] = v['xtitle-font-size'];
-  else delete v['xlabel-font-size'];
-  delete v['xtitle-font-size'];
-}
 function copyGraphStyle(from, to) {
-  normGraphVals(from);
-  normGraphVals(to);
   const same = from?.chart === to?.chart || (['bar', 'box'].includes(from?.chart) && ['bar', 'box'].includes(to?.chart));
   const keys = [...GRAPH_SHARE_COMMON, ...(same ? GRAPH_SHARE_KIND[from.chart] || [] : [])];
   const fv = from?.style?.vals || {};
