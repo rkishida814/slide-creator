@@ -341,7 +341,7 @@ function prepareGraphs(resolved) {
       if (r.plotShort > 0.5) shortPlot.push(`${it.src.split('/').pop()}（${round2((r.plotShort * it.ptPerPx * 2.54) / 72)} cm）`);
     }
     S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}`
-      : shortPlot.length ? `プロットの高さを揃えきれません。ボックスの高さがこれだけ足りません：${shortPlot.join('、')}`
+      : shortPlot.length ? `プロットの高さを揃えきれません（ボックスの大きさは変えないため）。ボックスの高さがこれだけ足りません：${shortPlot.join('、')}`
       : tall.length ? `縦軸名がプロットより長く、ボックスに収めるために縮めたグラフがあります（軸がそろわないことがあります）：${tall.join('、')}` : '';
     return errs.length > 0 || JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
   };
@@ -9330,7 +9330,9 @@ function plotHeightOf(b) {
   const r = S.graphs.get(graphKey(String(b.node.image), b.path));
   const L = r?.layout;
   if (!L || !(r.ptPerPx > 0) || r.fixed) return null;
-  return convert((L.fh - L.mt - L.mb) * r.ptPerPx, 'pt', S.layout.unit);
+  // 有意差の記号などを含めた高さ：プロットの高さ＋上の余白のうち記号などが入る分（natural.t。そろえるために足した余白は含めない）
+  const top = Math.min(L.mt, r.natural?.t ?? L.mt);
+  return convert((L.fh - L.mt - L.mb + top) * r.ptPerPx, 'pt', S.layout.unit);
 }
 function plotAlignState(bs) {
   const [a, ...rest] = bs;
@@ -9515,7 +9517,7 @@ const ALIGN_ICONS = {
   pairV: '<circle cx="12" cy="2.5" r="1.8" fill="currentColor"/><circle cx="12" cy="8" r="1.8" fill="currentColor"/><circle cx="12" cy="16" r="1.8" fill="currentColor"/><circle cx="12" cy="21.5" r="1.8" fill="currentColor"/>',
 };
 const ALIGN_TITLES = {
-  plotH: 'プロット（軸で囲まれた部分）の高さを、最初に選んだグラフに揃える（グラフだけ。図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
+  plotH: 'グラフの、有意差の記号などを含めたプロットの高さ（記号のいちばん上から横軸まで）を、最初に選んだグラフに揃える。ボックスの大きさは変えない（グラフだけ。図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
   distH: '左右に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   distV: '上下に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   pairH: '左右の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',

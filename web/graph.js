@@ -169,9 +169,10 @@ async function renderAll(all, busy, tell) {
   // プロット（軸で囲まれた部分）の高さを、ボックスに記録した値（plot_height。「プロットの高さを揃える」ボタンで書く）にする。
   // 上の余白を変えて合わせる。上の余白は、目盛の数値・有意差の線などが入る分より狭くはできないので、
   // ボックスが低くて入りきらないときは、入るところまでにして、足りない長さ（px）を返す
+  // 記録した高さは、有意差の記号などを含めた高さ（記号などの分＝natural.t ＋ プロット）。上の余白を、その高さが記録した値になるように広げる
   for (const it of items) {
     if (!(it.plotPx > 0)) continue;
-    const need = it.h - B.get(it) - it.plotPx;
+    const need = it.h - B.get(it) - it.plotPx + (it.natural?.t ?? 0);
     const minT = Math.max(T.get(it), it.natural?.t ?? 0);
     T.set(it, Math.max(minT, need));
     it.plotShort = need < minT ? minT - need : 0;
@@ -198,7 +199,7 @@ async function renderAll(all, busy, tell) {
       });
       imgCache.set(k, { blob, url: img.src, w: img.naturalWidth, h: img.naturalHeight, layout: r.layout });
     }
-    res.set(it.key ?? it.src, { ...imgCache.get(k), want: { w: Math.round(it.w), h: Math.round(it.h) }, plotShort: it.plotShort || 0 });
+    res.set(it.key ?? it.src, { ...imgCache.get(k), want: { w: Math.round(it.w), h: Math.round(it.h) }, plotShort: it.plotShort || 0, natural: it.natural });
     } catch (err) {
       fail(it, err);
     }
