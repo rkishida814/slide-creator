@@ -109,7 +109,7 @@ function dataURLToBlob(u) {
 }
 
 // 描いた結果の控え：同じ中身・同じ大きさ・同じ余白なら描き直さない
-const natCache = new Map(); // key(中身+大きさ) → natural
+const natCache = new Map(); // key(中身+大きさ+プロットの高さの指定の有無) → natural
 const imgCache = new Map(); // key(中身+大きさ+余白) → { blob, url, w, h, layout }
 
 /**
@@ -132,7 +132,10 @@ export async function renderGraphs(all, { onBusy } = {}) {
 async function renderAll(all, busy, tell) {
   const errors = [];
   const fail = (it, err) => { it.error = true; errors.push(`${it.src.split('/').pop()}（${err.message || err}）`); };
-  const keyOf = (it) => `${it.text}\u0000${Math.round(it.w)}x${Math.round(it.h)}`;
+  // keepPlot：ボックスにプロットの高さを記録した（「プロットの高さを揃える」を押した）グラフだけ、graph-app に、
+  // 縦軸名のためにプロットを縮めずに描かせる。押していないグラフは、graph-app のふだんの描き方のまま
+  const keepOf = (it) => it.plotPx > 0;
+  const keyOf = (it, keep = keepOf(it)) => `${it.text}\u0000${Math.round(it.w)}x${Math.round(it.h)}\u0000${keep ? 'keep' : ''}`;
   for (const it of all) if (!natCache.has(keyOf(it))) busy.add(it.key ?? it.src);
   if (busy.size) tell();
   // 1. 余白の下限なしで描いたときの余白（natural）を聞く
@@ -140,11 +143,18 @@ async function renderAll(all, busy, tell) {
     const k = keyOf(it);
     try {
       if (!natCache.has(k)) {
-        const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), format: 'none' });
+        const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), format: 'none', keepPlot: keepOf(it) });
         if (r.issues?.some((i) => i.level === 'error')) throw new Error(r.issues.filter((i) => i.level === 'error').map((i) => i.msg).join(' / '));
         natCache.set(k, r.natural);
       }
       it.natural = natCache.get(k);
+      // 押していないグラフは、押したあとに描くときの余白（naturalKeep）も聞いておく（揃えるときに、入る長さを見積もるため。描き方は変えない）
+      const kk = keyOf(it, true);
+      if (!keepOf(it) && !natCache.has(kk)) {
+        const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), format: 'none', keepPlot: true });
+        natCache.set(kk, r.natural);
+      }
+      it.naturalKeep = natCache.get(kk);
     } catch (err) {
       fail(it, err);
     }
@@ -189,7 +199,7 @@ async function renderAll(all, busy, tell) {
     const k = `${keyOf(it)}\u0000${JSON.stringify(margins)}\u0000${ratioOf(it) ?? ''}`;
     try {
     if (!imgCache.has(k)) {
-      const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), margins, format: 'png', pixelRatio: ratioOf(it) });
+      const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), margins, format: 'png', pixelRatio: ratioOf(it), keepPlot: keepOf(it) });
       const blob = dataURLToBlob(r.image);
       const img = await new Promise((ok, ng) => {
         const im = new Image();
@@ -199,7 +209,7 @@ async function renderAll(all, busy, tell) {
       });
       imgCache.set(k, { blob, url: img.src, w: img.naturalWidth, h: img.naturalHeight, layout: r.layout });
     }
-    res.set(it.key ?? it.src, { ...imgCache.get(k), want: { w: Math.round(it.w), h: Math.round(it.h) }, plotShort: it.plotShort || 0, natural: it.natural });
+    res.set(it.key ?? it.src, { ...imgCache.get(k), want: { w: Math.round(it.w), h: Math.round(it.h) }, plotShort: it.plotShort || 0, natural: it.natural, naturalKeep: it.naturalKeep });
     } catch (err) {
       fail(it, err);
     }

@@ -9344,7 +9344,10 @@ function plotMaxOf(b, withPad = false) {
   const r = S.graphs.get(graphKey(String(b.node.image), b.path));
   const L = r?.layout;
   if (!L || !(r.ptPerPx > 0) || r.fixed) return null;
-  return convert((L.fh - L.mb) * r.ptPerPx, 'pt', S.layout.unit) + (withPad ? imgPadTop(b) : 0);
+  // 押したあとは、縦軸名のためにプロットを縮めずに描く（graph.js の keepPlot）。下の余白から、縦軸名のために足していた分を除いて見積もる
+  const nb = r.natural?.b, kb = r.naturalKeep?.b;
+  const mb = nb != null && kb != null ? Math.max(kb, L.mb - Math.max(0, nb - kb)) : L.mb;
+  return convert((L.fh - mb) * r.ptPerPx, 'pt', S.layout.unit) + (withPad ? imgPadTop(b) : 0);
 }
 function plotAlignState(bs) {
   const [a, ...rest] = bs;
