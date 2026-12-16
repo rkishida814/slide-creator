@@ -6184,14 +6184,27 @@ async function openGraphEdit(box) {
 
 // 同じ組のグラフで共通にする設定（文字・線・図の幅）。図の幅も同じにすると、倍率が同じになり文字の大きさがそろう。
 // 種類（chart）が違うグラフには、どの種類にもある項目だけ写す。元のグラフに無い項目（既定値のまま）は、写す先からも消す
-const GRAPH_SHARE_COMMON = ['fig-width', 'font-size', 'axis-width', 'axis-font', 'label-font-size', 'label-font', 'ylabel-label-offset', 'ylabel-axis-offset'];
+// xlabel-font-size・xlabel-font は、どの種類でも横軸名（graph-app で 4 種類の意味をそろえた。棒グラフ・箱ひげ図の群の名前は group-font-size）
+const GRAPH_SHARE_COMMON = ['fig-width', 'font-size', 'axis-width', 'axis-font', 'label-font-size', 'label-font', 'xlabel-font-size', 'xlabel-font', 'ylabel-label-offset', 'ylabel-axis-offset'];
 const GRAPH_SHARE_KIND = {
-  scatter: ['marker-size', 'marker-edge-width', 'line-width', 'errbar-width', 'xlabel-font-size', 'xlabel-font', 'xlabel-label-offset', 'sig-scale', 'sig-gap'],
-  bar: ['xlabel-font-size', 'sglabel-font-size', 'xtitle-font-size', 'xlabel-font', 'xlabel-offset', 'sglabel-offset', 'xtitle-offset', 'bar-edge-lw', 'eb-linewidth', 'cap-size', 'dot-size', 'dot-stroke-lw', 'bar-width', 'sig-scale', 'sig-gap', 'y2label-font-size', 'y2label-axis-offset'],
-  box: ['xlabel-font-size', 'sglabel-font-size', 'xtitle-font-size', 'xlabel-font', 'xlabel-offset', 'sglabel-offset', 'xtitle-offset', 'bar-edge-lw', 'eb-linewidth', 'cap-size', 'dot-size', 'dot-stroke-lw', 'bar-width', 'sig-scale', 'sig-gap', 'dbox-lw', 'y2label-font-size', 'y2label-axis-offset'],
+  scatter: ['marker-size', 'marker-edge-width', 'line-width', 'errbar-width', 'xlabel-label-offset', 'sig-scale', 'sig-gap'],
+  bar: ['group-font-size', 'sglabel-font-size', 'xlabel-offset', 'sglabel-offset', 'xtitle-offset', 'bar-edge-lw', 'eb-linewidth', 'cap-size', 'dot-size', 'dot-stroke-lw', 'bar-width', 'sig-scale', 'sig-gap', 'y2label-font-size', 'y2label-axis-offset'],
+  box: ['group-font-size', 'sglabel-font-size', 'xlabel-offset', 'sglabel-offset', 'xtitle-offset', 'bar-edge-lw', 'eb-linewidth', 'cap-size', 'dot-size', 'dot-stroke-lw', 'bar-width', 'sig-scale', 'sig-gap', 'dbox-lw', 'y2label-font-size', 'y2label-axis-offset'],
   stacked: ['xlabel-label-offset'],
 };
+// 棒グラフ・箱ひげ図の古い書き方（xlabel-font-size が群の名前、xtitle-font-size が横軸名）を、今の書き方に直す（graph-app の読み替えと同じ）
+function normGraphVals(g) {
+  const v = g?.style?.vals;
+  if (!v || !['bar', 'box'].includes(g.chart) || v['group-font-size'] !== undefined) return;
+  if (v['xlabel-font-size'] === undefined && v['xtitle-font-size'] === undefined) return;
+  if (v['xlabel-font-size'] !== undefined) v['group-font-size'] = v['xlabel-font-size'];
+  if (v['xtitle-font-size'] !== undefined) v['xlabel-font-size'] = v['xtitle-font-size'];
+  else delete v['xlabel-font-size'];
+  delete v['xtitle-font-size'];
+}
 function copyGraphStyle(from, to) {
+  normGraphVals(from);
+  normGraphVals(to);
   const same = from?.chart === to?.chart || (['bar', 'box'].includes(from?.chart) && ['bar', 'box'].includes(to?.chart));
   const keys = [...GRAPH_SHARE_COMMON, ...(same ? GRAPH_SHARE_KIND[from.chart] || [] : [])];
   const fv = from?.style?.vals || {};
