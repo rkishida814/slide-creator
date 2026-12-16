@@ -219,6 +219,7 @@ function prepareGraphs(resolved) {
   const run = async () => {
     const lay = layoutDoc(resolved, LAYOUT_ENV);
     const fixedScale = Number(resolved.graph_scale) > 0 ? Number(resolved.graph_scale) : null;
+    S.graphScale = fixedScale || GRAPH_SCALE_DEFAULT; // 編集画面を開く大きさの計算にも使う
     const pt = (v) => convert(v, lay.unit, 'pt');
     const before = JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url]));
     const items = [];
@@ -6123,7 +6124,14 @@ async function openGraphEdit(box) {
   }
   // 編集画面は、スライドに描いているのと同じ大きさ（ボックスの大きさ ÷ 倍率）で開く。文字の大きさ・線の太さの数値は、
   // スライドと同じ割合で見える（graph-app の画面は、図の 1px を画面の 1px で表示する）。まだ描いていなければ YAML の図の幅で開く
-  const want = S.graphs.get(graphKey(src, box.path))?.want;
+  // 固定したグラフ（描いていないので大きさの記録が無い）も、ボックスの大きさから同じように計算する
+  let want = S.graphs.get(graphKey(src, box.path))?.want;
+  if (!(want?.w > 0)) {
+    const e = curSlide().elements.find((x) => x.path === box.path && x.type === 'image');
+    const c = e && (e.cell || e.rect);
+    const sc = S.graphScale || GRAPH_SCALE_DEFAULT;
+    if (c?.w > 0 && c?.h > 0) want = { w: convert(c.w, S.layout.unit, 'pt') / sc, h: convert(c.h, S.layout.unit, 'pt') / sc };
+  }
   const fw = want?.w > 0 ? Math.round(want.w) : graphFigWidth(doc);
   const fh = want?.w > 0 ? Math.round(want.h) : undefined;
   // 同じ組のほかのグラフ（YAML ごとに 1 つ）。完了したとき、文字・線の設定を写す
