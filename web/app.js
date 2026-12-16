@@ -9334,12 +9334,17 @@ function plotHeightOf(b) {
   const top = Math.min(L.mt, r.natural?.t ?? L.mt);
   return convert((L.fh - L.mt - L.mb + top) * r.ptPerPx, 'pt', S.layout.unit);
 }
-// 揃えられる側のグラフで、ボックスの中に入る、有意差の記号のいちばん上から横軸までの長さの上限（記号の上の余白を足さないときの長さ）
-function plotMaxOf(b) {
+// ボックスの上の画像の余白（長さ）。揃えるとき、足りない長さはここから取る（ボックスの大きさは変えない）
+function imgPadTop(b) {
+  return parseBox(imagePadding(b.node), S.layout.unit).t;
+}
+// 揃えられる側のグラフで、ボックスの中に入る、有意差の記号のいちばん上から横軸までの長さの上限（記号の上の余白を足さないときの長さ）。
+// 上の画像の余白を 0 まで小さくすれば、その分も使える（withPad）
+function plotMaxOf(b, withPad = false) {
   const r = S.graphs.get(graphKey(String(b.node.image), b.path));
   const L = r?.layout;
   if (!L || !(r.ptPerPx > 0) || r.fixed) return null;
-  return convert((L.fh - L.mb) * r.ptPerPx, 'pt', S.layout.unit);
+  return convert((L.fh - L.mb) * r.ptPerPx, 'pt', S.layout.unit) + (withPad ? imgPadTop(b) : 0);
 }
 function plotAlignState(bs) {
   const [a, ...rest] = bs;
@@ -9350,7 +9355,7 @@ function plotAlignState(bs) {
   if (ref != null) {
     for (const x of items) {
       if (!x.plan) continue;
-      const mx = plotMaxOf(x.b);
+      const mx = plotMaxOf(x.b, true);
       if (mx != null && ref > mx + 0.01) short.push({ b: x.b, d: ref - mx, stuck: Math.abs((plotHeightOf(x.b) ?? -1) - mx) < 0.01 });
     }
   }
@@ -9361,16 +9366,24 @@ function plotAlignState(bs) {
   else if (items.some((x) => !x.plan)) why = '図として固定したグラフは描き直さないので、揃えられません（固定を外してから揃えてください）';
   else if (items.every((x) => Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01)) why = 'もう揃っています';
   else if (short.length && items.every((x) => short.some((s) => s.b === x.b && s.stuck) || Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01))
-    why = `ボックスの中に入りきらないので揃えられません（足りない長さ：${shortText()}）。ボックスの大きさは変えません。ボックスの高さは、高さを揃えるボタンで変えられます`;
+    why = `ボックスの中に入りきらないので揃えられません（上の画像の余白を 0 にしても、足りない長さ：${shortText()}）。ボックスの大きさは変えません。ボックスの高さは、高さを揃えるボタンで変えられます`;
   return { ok: !why, items, ref, why, short, shortText };
 }
 async function runPlotAlign() {
   const st = plotAlignState((S.sel || []).map(findBox).filter(Boolean));
   if (!st.ok) return status(st.why, true);
-  if (st.short.length) status(`一部のグラフは、ボックスの中に入りきらないので、入るところまでにしました（足りない長さ：${st.shortText()}）。ボックスの高さは、高さを揃えるボタンで変えられます`, true);
+  if (st.short.length) status(`一部のグラフは、上の画像の余白を 0 にしてもボックスの中に入りきらないので、入るところまでにしました（足りない長さ：${st.shortText()}）。ボックスの高さは、高さを揃えるボタンで変えられます`, true);
   const files = new Set();
   for (const { b } of st.items) {
-    setProp(S.files[b.src.file].doc, b.src.path, 'plot_height', `${round2(st.ref)}${S.layout.unit}`);
+    const doc = S.files[b.src.file].doc;
+    setProp(doc, b.src.path, 'plot_height', `${round2(st.ref)}${S.layout.unit}`);
+    // ボックスの中に入りきらない分は、上の画像の余白を小さくして取る（ボックスの大きさは変えない。左右・下の余白は変えない）
+    const mx = plotMaxOf(b);
+    if (mx != null && st.ref > mx + 0.005) {
+      const ip = parseBox(imagePadding(b.node), S.layout.unit);
+      const t = Math.max(0, round2(ip.t - (st.ref - mx)));
+      setProp(doc, b.src.path, 'image_padding', [t, round2(ip.r), round2(ip.b), round2(ip.l)]);
+    }
     files.add(b.src.file);
   }
   await Promise.all([...files].map((f) => fileChanged(f)));
