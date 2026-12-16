@@ -1393,8 +1393,8 @@ function setupFrame() {
 }
 
 // 上下（左右）の分割の中の、並ぶ向きの長さが THIN_EMPTY に満たない空きのボックスを消す（いくつもの処理が、余りや縮めた残りとして作るため）。
-// 消した長さは、隣が空きのボックスならそこに足し、なければ前（上・左）のボックスに、それも無ければ後ろのボックスに足す
-// （前に足すと、ほかのボックスの位置は変わらない）。分割の中が 1 つになれば、分割をやめてその中身にする。
+// 消した長さは、同じ並びの中のほかの空きのボックスに足す（隣を先に）。空きでないボックスの大きさは変えない。
+// 同じ並びにほかの空きが無ければ、消さずに残す。分割の中が 1 つになれば、分割をやめてその中身にする。
 // きっかけになった変更と合わせて 1 回として記録する（⌘Z 1 回で戻る）。1 回に 1 つだけ消す（描き直して、また次を探す）
 const THIN_EMPTY = '0.5cm';
 function pruneThinEmpty() {
@@ -1420,12 +1420,11 @@ function pruneThinEmpty() {
     kids.forEach((b, j) => {
       if (k == null && typeof ratio[j] === 'number' && ratio[j] > 0) k = L(b) / ratio[j];
     });
-    // 受け取る隣：空きを先に。無ければ、写真（縦横比の決まった画像）の入っていないほう（グラフ・文字は広がっても形に合わせて描き直される。
-    // 写真の入った列が広がると、画像は高さで大きさが決まり、左右に余白が出る）。どちらも同じなら前のほう
-    const hasPhoto = (b) => [b, ...slide.boxes.filter((x) => x !== b && within(x, b))].some((x) => x.kind === 'image' && !isGraphSrc(String(x.node?.image ?? '')));
-    const prev = kids[i - 1];
-    const next = kids[i + 1];
-    const j = prev?.kind === 'empty' ? i - 1 : next?.kind === 'empty' ? i + 1 : prev && next && hasPhoto(prev) && !hasPhoto(next) ? i + 1 : i > 0 ? i - 1 : i + 1;
+    // 消した長さは、同じ並びの中の空きのボックスが受け取る（隣を先に。無ければいちばん後ろの空き、それも無ければいちばん前の空き）。
+    // 空きでないボックスの大きさは変えない（間にあるボックスはずれるだけ）。並びにほかの空きが無ければ、消さずに残す
+    const emp = kids.map((b, t) => (t !== i && b.kind === 'empty' ? t : -1)).filter((t) => t >= 0);
+    if (!emp.length) continue;
+    const j = emp.includes(i - 1) ? i - 1 : emp.includes(i + 1) ? i + 1 : emp.filter((t) => t > i).pop() ?? emp[0];
     const add = L(kids[i]) + toUnit(p.node.gap ?? 0, u);
     const r2 = [...ratio];
     if (typeof r2[j] === 'string' || !k) r2[j] = `${round2(L(kids[j]) + add)}${u}`;
