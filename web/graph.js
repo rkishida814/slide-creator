@@ -166,18 +166,12 @@ async function renderAll(all, busy, tell) {
   const R = groupMax((it) => it.x + it.w, 'r');
   const T = groupMax((it) => it.y, 't');
   const B = groupMax((it) => it.y + it.h, 'b');
-  // プロット（軸で囲まれた部分）の高さを、利用者が選んだグラフ（ボックスの plot_height_as）に合わせる。
-  // 下の余白を 2 つで広いほうにそろえ、上の余白を変えてプロットの高さを合わせる。上の余白は、目盛の数値・有意差の線などが入る分より
-  // 狭くはできないので、合わせる先のほうが高くてボックスに入りきらないときは、入るところまでにして、足りない長さ（px）を返す
+  // プロット（軸で囲まれた部分）の高さを、ボックスに記録した値（plot_height。「プロットの高さを揃える」ボタンで書く）にする。
+  // 上の余白を変えて合わせる。上の余白は、目盛の数値・有意差の線などが入る分より狭くはできないので、
+  // ボックスが低くて入りきらないときは、入るところまでにして、足りない長さ（px）を返す
   for (const it of items) {
-    if (!it.plotAs) continue;
-    const ref = items.find((o) => o !== it && o.slide === it.slide && o.src === it.plotAs);
-    if (!ref) continue;
-    const bb = Math.max(B.get(it), B.get(ref));
-    B.set(it, bb);
-    B.set(ref, bb);
-    const refPlot = ref.h - T.get(ref) - bb;
-    const need = it.h - bb - refPlot;
+    if (!(it.plotPx > 0)) continue;
+    const need = it.h - B.get(it) - it.plotPx;
     const minT = Math.max(T.get(it), it.natural?.t ?? 0);
     T.set(it, Math.max(minT, need));
     it.plotShort = need < minT ? minT - need : 0;
@@ -214,23 +208,15 @@ async function renderAll(all, busy, tell) {
 
 // ---- 編集：graph-app の画面そのものを大きなダイアログに開き、ふつうに直してもらう。
 // 「完了」で、いまの状態を graph.yaml の文字にして返す（{ yaml, doc }）。「やめる」なら null
-export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixed = false, plotOpts = null, plotAs = '' } = {}) {
+export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixed = false } = {}) {
   const page = CHART_PAGE[doc?.chart];
   if (!page) return Promise.reject(new Error(`chart が分かりません（${doc?.chart}）`));
   return new Promise((resolve, reject) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'graph-edit';
-    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><button type="button" class="ge-crop" title="編集をやめて（直したところは保存しない）、トリミングの画面を開く">トリミングに切り替え</button><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><div class="ge-opts"><label class="ge-share" hidden><input type="checkbox" checked> <span></span></label><label class="ge-fix" title="入れておくと、「完了（YAML に保存）」を押したとき、直した内容で描いた図を PNG に保存し、スライドではその PNG を使う（graph-app で描き直さないので、すぐ表示される）"><input type="checkbox"> 図として固定</label><label class="ge-plot" hidden>プロットの高さ <select></select></label></div><iframe class="ge-frame"></iframe>`;
+    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><button type="button" class="ge-crop" title="編集をやめて（直したところは保存しない）、トリミングの画面を開く">トリミングに切り替え</button><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><div class="ge-opts"><label class="ge-share" hidden><input type="checkbox" checked> <span></span></label><label class="ge-fix" title="入れておくと、「完了（YAML に保存）」を押したとき、直した内容で描いた図を PNG に保存し、スライドではその PNG を使う（graph-app で描き直さないので、すぐ表示される）"><input type="checkbox"> 図として固定</label></div><iframe class="ge-frame"></iframe>`;
     dlg.querySelector('.ge-title').textContent = title || '';
     const fixChk = dlg.querySelector('.ge-fix input');
-    // プロット（軸で囲まれた部分）の高さを、同じページのほかのグラフに合わせる（相手を選ぶ。plotOpts：[[値, 名前], …]）
-    const plotLab = dlg.querySelector('.ge-plot');
-    const plotSel = plotLab.querySelector('select');
-    if (plotOpts && plotOpts.length) {
-      plotLab.hidden = false;
-      plotLab.title = '選んだグラフと同じプロット（軸で囲まれた部分）の高さで、スライドに描く';
-      for (const [v, t] of plotOpts) plotSel.append(new Option(t, v, false, v === plotAs));
-    }
     fixChk.checked = !!fixed;
     const share = dlg.querySelector('.ge-share');
     if (shareLabel) {
@@ -291,7 +277,7 @@ export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixe
       msg.textContent = '保存しています…';
       try {
         const r = await ask({ type: 'graph-edit-capture' });
-        finish({ yaml: r.yaml, doc: r.doc, share: !!shareLabel && share.querySelector('input').checked, fix: fixChk.checked, plotAs: plotOpts && plotOpts.length ? plotSel.value : plotAs });
+        finish({ yaml: r.yaml, doc: r.doc, share: !!shareLabel && share.querySelector('input').checked, fix: fixChk.checked });
       } catch (err) {
         ok.disabled = false;
         msg.textContent = `保存できません：${err.message}`;

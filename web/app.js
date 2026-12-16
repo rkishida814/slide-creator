@@ -250,7 +250,7 @@ function prepareGraphs(resolved) {
           }
         }
         const groupName = gnode.graph_group != null ? String(gnode.graph_group) : null;
-        items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, plotAs: gnode.plot_height_as != null ? String(gnode.plot_height_as) : null });
+        items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, plotH: gnode.plot_height != null ? toUnit(gnode.plot_height, lay.unit) : null });
       }
     }
     // 固定したグラフ（graph_fixed：保存した PNG）は、graph-app に描かせず、その PNG を使う（描き直さない）
@@ -303,6 +303,7 @@ function prepareGraphs(resolved) {
     for (const it of items) {
       const sc = fixedScale || scales.get(it.group);
       Object.assign(it, { x: pt(it.c.x) / sc, y: pt(it.c.y) / sc, w: pt(it.c.w) / sc, h: pt(it.c.h) / sc, ptPerPx: sc });
+      if (it.plotH > 0) it.plotPx = pt(it.plotH) / sc; // 記録したプロットの高さ（graph-app の px）
     }
     S.graphGroupOf = new Map(items.map((it) => [it.path, it.group]));
     // 前と同じ中身・大きさで描けなかったときは、繰り返し頼まない（graph-app に届かないときなど）
@@ -330,7 +331,7 @@ function prepareGraphs(resolved) {
           S.imageErrors.set(k, 'グラフを描けませんでした');
           continue;
         }
-        S.graphs.set(k, r);
+        S.graphs.set(k, { ...r, ptPerPx: it.ptPerPx });
         S.imageURLs.set(k, r.url);
         S.imageSizes.set(k, { w: r.w, h: r.h });
         S.imageErrors.delete(k);
@@ -340,7 +341,7 @@ function prepareGraphs(resolved) {
       if (r.plotShort > 0.5) shortPlot.push(`${it.src.split('/').pop()}（${round2((r.plotShort * it.ptPerPx * 2.54) / 72)} cm）`);
     }
     S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}`
-      : shortPlot.length ? `プロットの高さを、選んだグラフに合わせきれません。ボックスがこれだけ足りません：${shortPlot.join('、')}`
+      : shortPlot.length ? `プロットの高さを揃えきれません。ボックスの高さがこれだけ足りません：${shortPlot.join('、')}`
       : tall.length ? `縦軸名がプロットより長く、ボックスに収めるために縮めたグラフがあります（軸がそろわないことがあります）：${tall.join('、')}` : '';
     return errs.length > 0 || JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
   };
@@ -1938,7 +1939,7 @@ async function refitImageHeights(paths, snapAny = false) {
     }
   }
   // 並ぶ「ボックスいっぱいに広げる」の画像の高さも、隣の画像に合わせる
-  await snapCoverHeights(paths, snapAny ? Infinity : 0.3);
+  await snapCoverHeights(paths, snapAny ? Infinity : 0.02);
 }
 
 // 画像のボックスに要る高さ（画像と余白）。画像が無ければ null
@@ -3004,10 +3005,14 @@ async function applyResize(rs, f) {
     });
     if (hi < 0) continue;
     const H = hostRect(selBoxes[hi]);
-    // 横は、ボックスの左右の真ん中に置いた文字（見出しなど）は真ん中の位置で、ほかは左端で追う（大きさは変えないので、
-    // 真ん中の文字を左端で追うと真ん中からずれ、左にそろえた文字を真ん中で追うと左端がばらつく）。縦は上端で追う
-    const mid = Math.abs(cx - (H.x + H.w / 2)) < H.w * 0.08;
-    riders.push({ path: fb.path, src: fb.src, hi, mid, rx: ((mid ? cx : fb.rect.x) - H.x) / H.w, ry: (fb.rect.y - H.y) / H.h });
+    // テキストボックスは大きさを変えないので、どの点を、下のボックスの中の同じ割合の位置（相対位置）に移すかで結果が変わる。
+    // 文字のそろえ方の点を移す（横：左そろえは左端、中央は真ん中、右そろえは右端。縦：上・中央・下）。文字が、縮めたあとも
+    // ボックスの中の同じ割合の位置にそろって見えるように
+    const al = fb.node?.align ?? fb.inherited?.align ?? 'left';
+    const va = fb.node?.valign ?? fb.inherited?.valign ?? 'top';
+    const kx = al === 'center' ? 0.5 : al === 'right' ? 1 : 0;
+    const ky = va === 'middle' ? 0.5 : va === 'bottom' ? 1 : 0;
+    riders.push({ path: fb.path, src: fb.src, hi, kx, ky, rx: (fb.rect.x + kx * fb.rect.w - H.x) / H.w, ry: (fb.rect.y + ky * fb.rect.h - H.y) / H.h });
   }
   // 縮めたときに、組の下に空きを作るしかない（組の中に受け取るボックスが無い）上下の並び：空きを作らず、あとで外側までさかのぼって下を上に詰める。
   // 空きを作ると、選んだボックスどうしの間が開き、並びがそろわない
@@ -3117,8 +3122,8 @@ async function applyResize(rs, f) {
         if (!fb || !hb) continue;
         const H = hostRect(hb);
         const doc = S.files[fb.src.file].doc;
-        setProp(doc, fb.src.path, 'x', round2(H.x + rd.rx * H.w - (rd.mid ? fb.rect.w / 2 : 0)));
-        setProp(doc, fb.src.path, 'y', round2(H.y + rd.ry * H.h));
+        setProp(doc, fb.src.path, 'x', round2(H.x + rd.rx * H.w - rd.kx * fb.rect.w));
+        setProp(doc, fb.src.path, 'y', round2(H.y + rd.ry * H.h - rd.ky * fb.rect.h));
         fs.add(fb.src.file);
       }
       await Promise.all([...fs].map((x) => fileChanged(x)));
@@ -6040,7 +6045,7 @@ function withImage(v, fn) {
 async function setGraphFixed(box, on) {
   const src = String(box.node?.image || '');
   if (!on) {
-    await edit(box, 'graph_fixed', undefined);
+    await editMany(box, [['graph_fixed', undefined], ['graph_fixed_plot', undefined]]);
     return status('固定を外しました。graph-app で描き直します（保存した PNG のファイルは消していません）');
   }
   if (!S.source?.writable) return status('固定は、フォルダを開いているときだけできます（PNG のファイルを保存するため）', true);
@@ -6065,7 +6070,9 @@ async function setGraphFixed(box, on) {
   }
   S.imageSizes.delete(name);
   S.imageURLs.delete(name);
-  await edit(box, 'graph_fixed', name);
+  // 固定した図のプロット（軸で囲まれた部分）の高さも記録する（「プロットの高さを揃える」の揃える先にするため）
+  const ph = plotHeightOf(box);
+  await editMany(box, [['graph_fixed', name], ['graph_fixed_plot', ph != null ? `${round2(ph)}${S.layout.unit}` : undefined]]);
   status(`グラフを固定しました（${name.split('/').pop()} に保存）。graph-app に描かせないので、すぐ表示されます。ボックスの大きさを変えても描き直さず、同じ組の軸の位置合わせもしません`);
 }
 
@@ -6144,15 +6151,7 @@ async function openGraphEdit(box) {
   const peerSrcs = g ? [...new Set((curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map((b) => String(b.node?.image || '')).filter((x) => x && x !== src))] : [];
   let r;
   try {
-    // プロットの高さを合わせる相手の一覧（同じページのほかのグラフ）
-    const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && b.kind === 'image' && isGraphSrc(String(b.node?.image ?? '')));
-    // ページの上での位置の順（上から下、上端がほぼ同じなら左から右）に並べる。名前は、拡張子を外したグラフのファイル名
-    const lab2 = (b) => String(b.node.image).split('/').pop().replace(/\.ya?ml$/i, '');
-    others.sort((x, y) => (Math.abs(x.rect.y - y.rect.y) > 0.05 ? x.rect.y - y.rect.y : x.rect.x - y.rect.x));
-    const plotAs = box.node?.plot_height_as != null ? String(box.node.plot_height_as) : '';
-    const plotOpts = [['', '合わせない'], ...others.map((b) => [String(b.node.image), lab2(b)])];
-    if (plotAs && !plotOpts.some(([v]) => v === plotAs)) plotOpts.push([plotAs, `${plotAs.split('/').pop()}（このページに無い）`]);
-    r = await editGraph(doc, { width: fw, height: fh, ptPerPx, plotOpts, plotAs, title: src, fixed: box.node?.graph_fixed != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
+    r = await editGraph(doc, { width: fw, height: fh, ptPerPx, title: src, fixed: box.node?.graph_fixed != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
   } catch (e) {
     return status(`グラフを編集できません：${e.message}`, true);
   }
@@ -6182,10 +6181,8 @@ async function openGraphEdit(box) {
   const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && String(b.node?.image || '') === src).length;
   S.mergeHist = false;
   // 直した内容を反映するため、固定を外す。以前の版が書いた graph_auto は使わないので消す
-  const unset = [['graph_fixed', undefined], ['graph_auto', undefined]].filter(([k]) => box.node?.[k] !== undefined);
-  // 編集画面で選んだ「プロットの高さ」（合わせる相手）
-  const curAs = box.node?.plot_height_as != null ? String(box.node.plot_height_as) : '';
-  if (r.plotAs != null && r.plotAs !== curAs) unset.push(['plot_height_as', r.plotAs === '' ? undefined : r.plotAs]);
+  const unset = [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_auto', undefined]].filter(([k]) => box.node?.[k] !== undefined);
+
   if (unset.length) await editMany(box, unset);
   else await rebuild();
   // 編集画面で「図として固定」が入っていたとき：描き直し終わるのを待って、その図で固定する
@@ -6557,34 +6554,39 @@ async function cropDialog(box, node, el) {
   }
 }
 
-// 左右に並ぶ画像（上端がそろっている画像）の高さが、わずかに（0.3 cm 未満）違うとき、
-// 「ボックスいっぱいに広げる（cover）」の画像のボックスの高さを、隣の（cover でない）画像に合わせる。
-// cover の画像は、ボックスの高さを変えても隙間ができないため（トリミングの範囲の縦横比が少し違うだけで、高さがずれるのを防ぐ）
-async function snapCoverHeights(paths, maxDiff = 0.3) {
+// 並ぶ画像の大きさがわずかに違うとき、「ボックスいっぱいに広げる（cover）」の画像のボックスを、隣の（cover でない）画像に合わせる。
+// 左右に並ぶ（上端がそろっている）画像は高さを、上下に並ぶ（左端がそろっている）画像は幅を合わせる。
+// cover の画像は、ボックスの大きさを変えても隙間ができないため（ほかの画像の較正に合わせて拡大縮小したときの、較正のわずかなずれで、大きさがずれるのを防ぐ）。
+// 「わずか」は、画像の大きさに対する差の割合が maxRel（既定 2%）未満のとき
+async function snapCoverHeights(paths, maxRel = 0.02) {
   const fitOf = (b) => b.node?.fit ?? b.inherited?.fit ?? 'contain';
-  const peersOf = (b) => curSlide().boxes.filter((x) => x.kind === 'image' && x.path !== b.path && x.src && Math.abs(x.rect.y - b.rect.y) < 0.01 && Math.abs(x.rect.h - b.rect.h) > 0.005 && Math.abs(x.rect.h - b.rect.h) < maxDiff);
+  const near = (u, v) => Math.abs(u - v) > 0.005 && Math.abs(u - v) < maxRel * Math.max(u, v);
+  const peersOf = (b, ax) =>
+    curSlide().boxes.filter((x) => x.kind === 'image' && x.path !== b.path && x.src && (ax === 'h' ? Math.abs(x.rect.y - b.rect.y) < 0.01 && near(x.rect.h, b.rect.h) : Math.abs(x.rect.x - b.rect.x) < 0.01 && near(x.rect.w, b.rect.w)));
   for (const p0 of paths) {
-    const b = findBox(p0);
-    if (!b || b.kind !== 'image' || !b.src) continue;
-    // 合わせる組：[基準（cover でない）, 合わせる（cover）]
-    let pair = null;
-    if (fitOf(b) === 'cover') {
-      const a = peersOf(b).find((x) => fitOf(x) !== 'cover');
-      if (a) pair = [a, b];
-    } else {
-      const c = peersOf(b).find((x) => fitOf(x) === 'cover');
-      if (c) pair = [b, c];
-    }
-    if (!pair) continue;
-    const plan = alignPlan(pair[0], pair[1], 'h');
-    if (!plan || plan.none) continue;
-    S.mergeHist = true;
-    try {
-      let r = plan.run();
-      if (r && r.then) r = await r;
-      if (r && r.file) await fileChanged(r.file);
-    } finally {
-      S.mergeHist = false;
+    for (const ax of ['h', 'w']) {
+      const b = findBox(p0);
+      if (!b || b.kind !== 'image' || !b.src) continue;
+      // 合わせる組：[基準（cover でない）, 合わせる（cover）]
+      let pair = null;
+      if (fitOf(b) === 'cover') {
+        const a = peersOf(b, ax).find((x) => fitOf(x) !== 'cover');
+        if (a) pair = [a, b];
+      } else {
+        const c = peersOf(b, ax).find((x) => fitOf(x) === 'cover');
+        if (c) pair = [b, c];
+      }
+      if (!pair) continue;
+      const plan = alignPlan(pair[0], pair[1], ax);
+      if (!plan || plan.none) continue;
+      S.mergeHist = true;
+      try {
+        let r = plan.run();
+        if (r && r.then) r = await r;
+        if (r && r.file) await fileChanged(r.file);
+      } finally {
+        S.mergeHist = false;
+      }
     }
   }
 }
@@ -9315,7 +9317,41 @@ function alignState() {
     const ok = items.every((x) => x.plan) && items.some((x) => !x.plan.none);
     out[kind] = { ok, items };
   }
+  out.plotH = plotAlignState(bs);
   return Object.assign(out, distState());
+}
+// ---- プロットの高さを揃える：最初に選んだグラフのプロット（軸で囲まれた部分）の高さを、ほかのグラフのボックスに記録する（plot_height）。
+// 描くときは、その高さになるように上の余白を決める（graph.js）。図として固定したグラフは描き直さないので、揃えられる側にはなれない。
+// 揃える先が固定したグラフなら、固定したときに記録したプロットの高さ（graph_fixed_plot）を使う
+const isGraphBox = (b) => !!(b && b.kind === 'image' && !b.free && isGraphSrc(String(b.node?.image ?? '')));
+function plotHeightOf(b) {
+  if (!isGraphBox(b)) return null;
+  if (b.node?.graph_fixed != null) return b.node.graph_fixed_plot != null ? toUnit(b.node.graph_fixed_plot, S.layout.unit) : null;
+  const r = S.graphs.get(graphKey(String(b.node.image), b.path));
+  const L = r?.layout;
+  if (!L || !(r.ptPerPx > 0) || r.fixed) return null;
+  return convert((L.fh - L.mt - L.mb) * r.ptPerPx, 'pt', S.layout.unit);
+}
+function plotAlignState(bs) {
+  const [a, ...rest] = bs;
+  const items = rest.map((b) => ({ b, plan: isGraphBox(b) && b.node?.graph_fixed == null ? { rect: b.rect } : null }));
+  const ref = plotHeightOf(a);
+  let why = '';
+  if (!bs.every(isGraphBox)) why = 'グラフのボックスだけを選んでください';
+  else if (ref == null) why = a.node?.graph_fixed != null ? '最初に選んだグラフは、プロットの高さを記録する前に固定したものです。固定をいったん外して入れ直すと記録されます' : '最初に選んだグラフを、まだ描けていません';
+  else if (items.some((x) => !x.plan)) why = '図として固定したグラフは描き直さないので、揃えられません（固定を外してから揃えてください）';
+  else if (items.every((x) => Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01)) why = 'もう揃っています';
+  return { ok: !why, items, ref, why };
+}
+async function runPlotAlign() {
+  const st = plotAlignState((S.sel || []).map(findBox).filter(Boolean));
+  if (!st.ok) return status(st.why, true);
+  const files = new Set();
+  for (const { b } of st.items) {
+    setProp(S.files[b.src.file].doc, b.src.path, 'plot_height', `${round2(st.ref)}${S.layout.unit}`);
+    files.add(b.src.file);
+  }
+  await Promise.all([...files].map((f) => fileChanged(f)));
 }
 // ---- 等間隔に並べる（distH・distV）と、ペアの間隔を合わせる（pairH・pairV）
 // 等間隔：3 個以上。並ぶ向きの位置の順に並べ、隣どうしの縁と縁の間を、いまの平均にそろえる。最初に選んだものは動かさない
@@ -9425,6 +9461,7 @@ async function runDist(kind) {
 // 揃える。1 つずつ（パスの後ろのものから）行い、⌘Z 1 回で全部戻るように 1 回として記録する
 async function runAlign(kind) {
   if (DIST_KINDS.includes(kind)) return runDist(kind);
+  if (kind === 'plotH') return runPlotAlign();
   const bs = (S.sel || []).map(findBox).filter(Boolean);
   if (bs.length < 2) return;
   if (arrowAlignSel()) return runArrowAlign(kind);
@@ -9469,6 +9506,8 @@ const ALIGN_ICONS = {
   h: '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M12 7v10"/><path d="M9.5 9.5L12 7l2.5 2.5"/><path d="M9.5 14.5L12 17l2.5-2.5"/>',
   w: '<rect x="3" y="6" width="18" height="12" rx="1"/><path d="M7 12h10"/><path d="M9.5 9.5L7 12l2.5 2.5"/><path d="M14.5 9.5L17 12l-2.5 2.5"/>',
   center: '<path d="M12 3v6"/><path d="M12 15v6"/><path d="M3 12h6"/><path d="M15 12h6"/><circle cx="12" cy="12" r="2.5"/>',
+  // プロットの高さ：L 字の軸と、縦の両矢印
+  plotH: '<path d="M5 3v16h16"/><path d="M13 6v10"/><path d="M10.5 8.5L13 6l2.5 2.5"/><path d="M10.5 13.5L13 16l2.5-2.5"/>',
   // 等間隔：等しい間隔の 3 つの点。ペア：同じ間隔の 2 つの点の組を 2 つ
   distH: '<circle cx="4" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="20" cy="12" r="2.2" fill="currentColor"/>',
   distV: '<circle cx="12" cy="4" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="20" r="2.2" fill="currentColor"/>',
@@ -9476,6 +9515,7 @@ const ALIGN_ICONS = {
   pairV: '<circle cx="12" cy="2.5" r="1.8" fill="currentColor"/><circle cx="12" cy="8" r="1.8" fill="currentColor"/><circle cx="12" cy="16" r="1.8" fill="currentColor"/><circle cx="12" cy="21.5" r="1.8" fill="currentColor"/>',
 };
 const ALIGN_TITLES = {
+  plotH: 'プロット（軸で囲まれた部分）の高さを、最初に選んだグラフに揃える（グラフだけ。図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
   distH: '左右に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   distV: '上下に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   pairH: '左右の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',
@@ -9513,7 +9553,7 @@ function alignBar() {
   mid.append(h('span', 'ab-dot'), mk('center'));
   cross.append(h('span'), mk('top'), h('span'), mk('left'), mid, mk('right'), h('span'), mk('bottom'), h('span'));
   const sizes = h('div', 'ab-sizes');
-  sizes.append(mk('h'), mk('w'));
+  sizes.append(mk('h'), mk('w'), mk('plotH'));
   // 等間隔（横・縦）と、ペアの間隔（横・縦）
   const dist = h('div', 'ab-dist');
   dist.append(mk('distH'), mk('pairH'), mk('distV'), mk('pairV'));
@@ -9556,7 +9596,8 @@ function syncAlignBar() {
     b.disabled = !st?.ok;
     // 押せない理由を、マウスを乗せたときの説明に出す
     let why = '';
-    if (st && !st.ok) {
+    if (st && !st.ok && st.why) why = st.why;
+    else if (st && !st.ok) {
       if (st.items?.some((x) => !x.plan)) why = '動かすと、ほかのボックスと重なります（分割の中では、動く先のすぐ隣に、空きのボックスか、文字の分より余ったテキストのボックスが十分にありません。最初に選んだものは動かしません）';
       else if (st.items?.length) why = 'もう揃っています（または、その向きに動かしても揃いません）';
     }
