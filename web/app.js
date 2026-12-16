@@ -229,41 +229,63 @@ function prepareGraphs(resolved) {
         // 固定したグラフ（graph_fixed：保存した PNG）は、graph-app に描かせず、その PNG を使う
         // ただし、固定の PNG が今の画像のもの（<画像の名前>.fixed.png・.fixed-2.png …）でなければ使わない
         // （画像を替えたのに固定の印だけ残っていると、前のグラフを出し続けてしまうため）
-        if (gnode.graph_fixed && fixedMatches(String(gnode.graph_fixed), e.src)) {
-          const fx = String(gnode.graph_fixed);
-          const key = e.key || graphKey(e.src, e.path);
-          await loadImage(fx);
-          const sz = S.imageSizes.get(fx);
-          if (sz) {
-            const prev = S.graphs.get(key);
-            const blob = prev?.fixed === fx && prev.url === S.imageURLs.get(fx) ? prev.blob : await S.source.readBlob(fx);
-            for (const k of [key, e.src]) {
-              S.graphs.set(k, { blob, url: S.imageURLs.get(fx), w: sz.w, h: sz.h, want: null, fixed: fx });
-              S.imageURLs.set(k, S.imageURLs.get(fx));
-              S.imageSizes.set(k, sz);
-              S.imageErrors.delete(k);
-            }
-            continue;
-          }
-          errs.push(`${fx}（固定したグラフの画像を読めません。graph-app で描きます）`);
-        }
-        let text;
+        const fixedName = gnode.graph_fixed && fixedMatches(String(gnode.graph_fixed), e.src) ? String(gnode.graph_fixed) : null;
+        // 固定したグラフは、YAML を読めなくても固定の PNG を使う（一緒に描き直すことはしない）
+        let text = null;
         try {
           text = await S.source.readText(e.src);
         } catch {
-          errs.push(`${e.src}（フォルダにありません）`);
-          continue;
+          if (!fixedName) {
+            errs.push(`${e.src}（フォルダにありません）`);
+            continue;
+          }
         }
-        let doc;
+        let doc = null;
         try {
-          doc = YAML.parse(text);
+          if (text != null) doc = YAML.parse(text);
         } catch (err) {
-          errs.push(`${e.src}（YAML として読めません）`);
-          continue;
+          if (!fixedName) {
+            errs.push(`${e.src}（YAML として読めません）`);
+            continue;
+          }
         }
         const groupName = gnode.graph_group != null ? String(gnode.graph_group) : null;
-        items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName });
+        items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, plotAs: gnode.plot_height_as != null ? String(gnode.plot_height_as) : null });
       }
+    }
+    // 固定したグラフ（graph_fixed：保存した PNG）は、graph-app に描かせず、その PNG を使う。
+    // ただし、同じ組に固定していないグラフがあれば、一緒に描き直して軸の位置・プロットの高さをそろえ、固定の PNG もその図で書き換える
+    // （固定した図と描き直した図が並ぶと、そろえる相手がいなくなり、軸やプロットの高さがずれるため。固定の印はそのまま）
+    {
+      const g0 = graphGroups(items, pt);
+      const live = new Set(items.filter((it) => !it.fixedName).map((it) => g0.get(it)));
+      for (const it of items) if (it.fixedName && it.doc && live.has(g0.get(it))) it.refix = it.fixedName;
+    }
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i];
+      if (!it.fixedName || it.refix) continue;
+      const fx = it.fixedName;
+      const key = it.key;
+      await loadImage(fx);
+      const sz = S.imageSizes.get(fx);
+      if (sz) {
+        const prev = S.graphs.get(key);
+        const blob = prev?.fixed === fx && prev.url === S.imageURLs.get(fx) ? prev.blob : await S.source.readBlob(fx);
+        for (const k of [key, it.src]) {
+          S.graphs.set(k, { blob, url: S.imageURLs.get(fx), w: sz.w, h: sz.h, want: null, fixed: fx });
+          S.imageURLs.set(k, S.imageURLs.get(fx));
+          S.imageSizes.set(k, sz);
+          S.imageErrors.delete(k);
+        }
+        items.splice(i, 1);
+        continue;
+      }
+      if (!it.doc) {
+        items.splice(i, 1);
+        errs.push(`${fx}（固定したグラフの画像も YAML も読めません）`);
+        continue;
+      }
+      errs.push(`${fx}（固定したグラフの画像を読めません。graph-app で描きます）`);
     }
     // そろえる組（ボックスの graph_group）。組の中だけで、倍率（文字・線の大きさ）と軸の位置をそろえる。
     //   書いていない … 自動：同じスライドで、ボックスの端（左・右・上・下）が同じグラフどうしを 1 つの組にする（つながったものも同じ組）
@@ -304,6 +326,7 @@ function prepareGraphs(resolved) {
     errs.push(...errors);
     S.graphFailSig = errs.length ? sig : null;
     const tall = [];
+    const shortPlot = [];
     for (const it of items) {
       const r = res.get(it.key);
       // ボックスごとの鍵に加えて、YAML の場所でも引けるようにしておく（トリミング画面・画像の選択肢の縮小画像）
@@ -314,15 +337,34 @@ function prepareGraphs(resolved) {
           S.imageErrors.set(k, 'グラフを描けませんでした');
           continue;
         }
-        S.graphs.set(k, r);
+        S.graphs.set(k, it.refix ? { ...r, fixed: it.refix } : r);
         S.imageURLs.set(k, r.url);
         S.imageSizes.set(k, { w: r.w, h: r.h });
         S.imageErrors.delete(k);
       }
       if (!r) continue;
+      // 一緒に描き直した固定のグラフ：固定の PNG を今の図で書き換える（同じ図なら書かない）
+      if (it.refix && S.source?.writable && r.blob && S.refixWritten?.get(it.refix) !== r.url) {
+        try {
+          let png = r.blob;
+          try {
+            png = await pngWithText(r.blob, 'graph-yaml', it.text);
+          } catch {
+            /* 入れられなければ、画像だけ保存する */
+          }
+          await S.source.writeFile(it.refix, png);
+          (S.refixWritten ||= new Map()).set(it.refix, r.url);
+          S.imageSizes.delete(it.refix);
+          S.imageURLs.delete(it.refix);
+        } catch (e) {
+          errs.push(`${it.refix}（固定の画像を書き換えられません：${e.message}）`);
+        }
+      }
       if (r.layout && r.layout.fh > r.want.h + 1) tall.push(it.src.split('/').pop());
+      if (r.plotShort > 0.5) shortPlot.push(`${it.src.split('/').pop()}（${round2((r.plotShort * it.ptPerPx * 2.54) / 72)} cm）`);
     }
     S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}`
+      : shortPlot.length ? `プロットの高さを、選んだグラフに合わせきれません。ボックスがこれだけ足りません：${shortPlot.join('、')}`
       : tall.length ? `縦軸名がプロットより長く、ボックスに収めるために縮めたグラフがあります（軸がそろわないことがあります）：${tall.join('、')}` : '';
     return errs.length > 0 || JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
   };
@@ -6264,6 +6306,13 @@ function graphGroupRow(box, node) {
   wrap.append(checkEl('図として固定', fixed, (x) => setGraphFixed(box, x)));
   if (fixed) wrap.append(h('div', 'note', `図（${String(node.graph_fixed).split('/').pop()}）を使っています。graph-app で描き直さないので、すぐ表示されます。ボックスの大きさを変えても描き直さず、軸の位置合わせもしません`));
   wrap.append(row('そろえる組', sel, note));
+  // プロット（軸で囲まれた部分）の高さを、同じページのほかのグラフに合わせる（トリミングの「他画像と同じ…」と同じく、相手を選ぶ）
+  const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && b.kind === 'image' && isGraphSrc(String(b.node?.image ?? '')));
+  const lab2 = (b) => `${String(b.node?.text ?? '').trim() ? `${String(b.node.text).trim()} ` : ''}${String(b.node.image).split('/').pop()}`;
+  const curAs = node.plot_height_as != null ? String(node.plot_height_as) : '';
+  const asOpts = [['', '合わせない'], ...others.map((b) => [String(b.node.image), lab2(b)])];
+  if (curAs && !asOpts.some(([v]) => v === curAs)) asOpts.push([curAs, `${curAs.split('/').pop()}（このページに無い）`]);
+  wrap.append(row('プロットの高さ', selectEl(asOpts, curAs, (v) => edit(box, 'plot_height_as', v === '' ? undefined : v)), '選んだグラフと同じプロットの高さにする'));
   const acts = h('div', 'actions');
   acts.append(btn('graph-app で編集…', () => openGraphEdit(box)));
   wrap.append(acts);

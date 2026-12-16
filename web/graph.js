@@ -164,27 +164,23 @@ async function renderAll(all, busy, tell) {
   };
   const L = groupMax((it) => it.x, 'l');
   const R = groupMax((it) => it.x + it.w, 'r');
-  // 上下の余白：上端（下端）が同じグラフどうしでそろえる。加えて、同じ列（左端と右端が同じ）に縦に並ぶグラフは、
-  // プロット（軸で囲まれた部分）の高さが同じになるようにする（下の余白をいちばん広いものに合わせ、
-  // プロットの高さをいちばん低いものに合わせて上の余白を広げる）。有意差の線や、ボックスの中の画像の余白の違いで、
-  // 縦に並べたグラフのプロットの高さが変わらないように
-  const sameGroup = (a, o) => (o.group ?? o.slide) === (a.group ?? a.slide);
-  const colPeers = (it) => items.filter((o) => sameGroup(it, o) && Math.abs(it.x - o.x) < EPS && Math.abs(it.x + it.w - (o.x + o.w)) < EPS);
-  const B = new Map();
+  const T = groupMax((it) => it.y, 't');
+  const B = groupMax((it) => it.y + it.h, 'b');
+  // プロット（軸で囲まれた部分）の高さを、利用者が選んだグラフ（ボックスの plot_height_as）に合わせる。
+  // 下の余白を 2 つで広いほうにそろえ、上の余白を変えてプロットの高さを合わせる。上の余白は、目盛の数値・有意差の線などが入る分より
+  // 狭くはできないので、合わせる先のほうが高くてボックスに入りきらないときは、入るところまでにして、足りない長さ（px）を返す
   for (const it of items) {
-    const peers = items.filter((o) => sameGroup(it, o) && (Math.abs(o.y + o.h - (it.y + it.h)) < EPS || colPeers(it).includes(o)));
-    B.set(it, Math.max(...peers.map((o) => o.natural?.b ?? 0)));
-  }
-  const T0 = groupMax((it) => it.y, 't');
-  const T = new Map();
-  for (const it of items) {
-    const col = colPeers(it);
-    if (col.length < 2) {
-      T.set(it, T0.get(it));
-      continue;
-    }
-    const plotH = Math.min(...col.map((o) => o.h - Math.max(T0.get(o), o.natural?.t ?? 0) - B.get(o)));
-    T.set(it, Math.max(T0.get(it), it.h - B.get(it) - plotH));
+    if (!it.plotAs) continue;
+    const ref = items.find((o) => o !== it && o.slide === it.slide && o.src === it.plotAs);
+    if (!ref) continue;
+    const bb = Math.max(B.get(it), B.get(ref));
+    B.set(it, bb);
+    B.set(ref, bb);
+    const refPlot = ref.h - T.get(ref) - bb;
+    const need = it.h - bb - refPlot;
+    const minT = Math.max(T.get(it), it.natural?.t ?? 0);
+    T.set(it, Math.max(minT, need));
+    it.plotShort = need < minT ? minT - need : 0;
   }
   // 3. その余白で描く（描き直しが要るものを、描いている印に加える）
   const marginsOf = (it) => ({ l: L.get(it), r: R.get(it), t: T.get(it), b: B.get(it) });
@@ -208,7 +204,7 @@ async function renderAll(all, busy, tell) {
       });
       imgCache.set(k, { blob, url: img.src, w: img.naturalWidth, h: img.naturalHeight, layout: r.layout });
     }
-    res.set(it.key ?? it.src, { ...imgCache.get(k), want: { w: Math.round(it.w), h: Math.round(it.h) } });
+    res.set(it.key ?? it.src, { ...imgCache.get(k), want: { w: Math.round(it.w), h: Math.round(it.h) }, plotShort: it.plotShort || 0 });
     } catch (err) {
       fail(it, err);
     }
