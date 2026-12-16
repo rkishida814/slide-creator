@@ -6205,7 +6205,13 @@ async function openGraphEdit(box) {
   const peerSrcs = g ? [...new Set((curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map((b) => String(b.node?.image || '')).filter((x) => x && x !== src))] : [];
   let r;
   try {
-    r = await editGraph(doc, { width: fw, height: fh, ptPerPx, title: src, fixed: box.node?.graph_fixed != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
+    // プロットの高さを合わせる相手の一覧（同じページのほかのグラフ）
+    const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && b.kind === 'image' && isGraphSrc(String(b.node?.image ?? '')));
+    const lab2 = (b) => `${String(b.node?.text ?? '').trim() ? `${String(b.node.text).trim()} ` : ''}${String(b.node.image).split('/').pop()}`;
+    const plotAs = box.node?.plot_height_as != null ? String(box.node.plot_height_as) : '';
+    const plotOpts = [['', '合わせない'], ...others.map((b) => [String(b.node.image), lab2(b)])];
+    if (plotAs && !plotOpts.some(([v]) => v === plotAs)) plotOpts.push([plotAs, `${plotAs.split('/').pop()}（このページに無い）`]);
+    r = await editGraph(doc, { width: fw, height: fh, ptPerPx, plotOpts, plotAs, title: src, fixed: box.node?.graph_fixed != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
   } catch (e) {
     return status(`グラフを編集できません：${e.message}`, true);
   }
@@ -6236,6 +6242,9 @@ async function openGraphEdit(box) {
   S.mergeHist = false;
   // 直した内容を反映するため、固定を外す。以前の版が書いた graph_auto は使わないので消す
   const unset = [['graph_fixed', undefined], ['graph_auto', undefined]].filter(([k]) => box.node?.[k] !== undefined);
+  // 編集画面で選んだ「プロットの高さ」（合わせる相手）
+  const curAs = box.node?.plot_height_as != null ? String(box.node.plot_height_as) : '';
+  if (r.plotAs != null && r.plotAs !== curAs) unset.push(['plot_height_as', r.plotAs === '' ? undefined : r.plotAs]);
   if (unset.length) await editMany(box, unset);
   else await rebuild();
   // 編集画面で「図として固定」が入っていたとき：描き直し終わるのを待って、その図で固定する
@@ -6306,13 +6315,6 @@ function graphGroupRow(box, node) {
   wrap.append(checkEl('図として固定', fixed, (x) => setGraphFixed(box, x)));
   if (fixed) wrap.append(h('div', 'note', `図（${String(node.graph_fixed).split('/').pop()}）を使っています。graph-app で描き直さないので、すぐ表示されます。ボックスの大きさを変えても描き直さず、軸の位置合わせもしません`));
   wrap.append(row('そろえる組', sel, note));
-  // プロット（軸で囲まれた部分）の高さを、同じページのほかのグラフに合わせる（トリミングの「他画像と同じ…」と同じく、相手を選ぶ）
-  const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && b.kind === 'image' && isGraphSrc(String(b.node?.image ?? '')));
-  const lab2 = (b) => `${String(b.node?.text ?? '').trim() ? `${String(b.node.text).trim()} ` : ''}${String(b.node.image).split('/').pop()}`;
-  const curAs = node.plot_height_as != null ? String(node.plot_height_as) : '';
-  const asOpts = [['', '合わせない'], ...others.map((b) => [String(b.node.image), lab2(b)])];
-  if (curAs && !asOpts.some(([v]) => v === curAs)) asOpts.push([curAs, `${curAs.split('/').pop()}（このページに無い）`]);
-  wrap.append(row('プロットの高さ', selectEl(asOpts, curAs, (v) => edit(box, 'plot_height_as', v === '' ? undefined : v)), '選んだグラフと同じプロットの高さにする'));
   const acts = h('div', 'actions');
   acts.append(btn('graph-app で編集…', () => openGraphEdit(box)));
   wrap.append(acts);
