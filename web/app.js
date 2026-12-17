@@ -1386,6 +1386,68 @@ function setupFrame() {
       break;
     }
   }
+  // 分割の中の画像（切らずに全体を収めるもの・グラフ除く）の幅（内側の幅）が変わったとき、
+  // 操作の種類（境界線ドラッグ・幅の欄・揃えるボタン・余白変更・空き削除など）によらず、
+  // 高さを画像が幅いっぱいに入る高さへ自動で合わせ直し（伸ばす・縮める）、隣の cover 画像の高さも揃える。
+  // これにより左右・上下の仕様外の余白（余り）が生じないようにする。⌘Z 1 回で元の操作とまとめて戻る
+  const curSlideObj = curSlide();
+  const curSlideId = curSlideObj?.id ?? null;
+  const imgInnerW = (b) => {
+    const pad = parseBox(imagePadding(b.node), S.layout.unit);
+    return b.rect.w - pad.l - pad.r;
+  };
+  const isAutoHeightImg = (b) => {
+    if (b.kind !== 'image' || !b.src || b.free || b.node?.split_target === 'image') return false;
+    if (isGraphSrc(String(b.node?.image ?? ''))) return false;
+    const el = curSlideObj?.elements.find((e) => e.path === b.path && e.type === 'image');
+    if (!el || (el.fit && el.fit !== 'contain') || !el.natural) return false;
+    const c = sizeCtrl(b, 'rows');
+    for (let x = b; c && x && x.path !== c.child.path; x = x.parent ? findBox(x.parent) : null) if (x !== b && x.kind === 'grid') return false;
+    return true;
+  };
+  const snapshotImgW = () => {
+    const map = new Map();
+    for (const b of curSlideObj?.boxes || []) if (isAutoHeightImg(b)) map.set(b.path, imgInnerW(b));
+    S.lastImgW = { slideId: curSlideId, map };
+  };
+  if (histQuiet || !S.lastImgW || S.lastImgW.slideId !== curSlideId) {
+    S.imgRefitSnap = false;
+    snapshotImgW();
+  }
+  if (!fitting && !undone && S.layer === 'main' && S.lastImgW && S.lastImgW.slideId === curSlideId) {
+    S.autoFitTried ||= new Set();
+    const imgs = (curSlideObj?.boxes || []).filter(isAutoHeightImg).sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x);
+    for (const b of imgs) {
+      const prevW = S.lastImgW.map.get(b.path);
+      const innerW = imgInnerW(b);
+      if (prevW == null || Math.abs(innerW - prevW) <= 0.005 || !(innerW > 0)) continue;
+      const el = curSlideObj.elements.find((e) => e.path === b.path && e.type === 'image');
+      const [c0, c1, c2, c3] = el.crop || [0, 0, 1, 1];
+      const aspect = ((c2 - c0) * el.natural.w) / ((c3 - c1) * el.natural.h);
+      if (!(aspect > 0)) continue;
+      const pad = parseBox(imagePadding(b.node), S.layout.unit);
+      const need = Math.ceil((innerW / aspect + pad.t + pad.b) * 100) / 100;
+      const d = need - b.rect.h;
+      if (Math.abs(d) < 0.01) continue;
+      const key = `imgw:${b.path}:${innerW.toFixed(2)}`;
+      if (S.autoFitTried.has(key)) continue;
+      S.autoFitTried.add(key);
+      S.mergeHist = true;
+      const r = d > 0 ? growDown(b, d) : fitImageBelow(b, true);
+      if (r) {
+        S.imgRefitSnap = true;
+        fitting = true;
+        break;
+      }
+      S.mergeHist = false;
+    }
+    if (!fitting && S.imgRefitSnap) {
+      S.imgRefitSnap = false;
+      const paths = imgs.map((b) => b.path);
+      snapshotImgW();
+      if (paths.length) snapCoverHeights(paths, Infinity);
+    }
+  }
   // 上揃えの画像のボックスで、画像の下に余白が残っているもの（置いた・大きさが変わったなど）を、画像の高さまで詰める。1 つずつ処理する
   // （グラフは除く。同じボックスを同じ高さで 2 度は試さない。詰められなかったときに繰り返さないため）
   if (!fitting && !undone && S.layer === 'main') {
@@ -1417,6 +1479,7 @@ function setupFrame() {
       S.mergeHist = false;
     }
   }
+  if (!fitting && S.layer === 'main') snapshotImgW();
   // 細い空きのボックス（0.5 cm に満たないもの）を片付ける。ほかの自動の書き換えが済んでから、1 つずつ行う
   if (!fitting && !histQuiet && S.layer === 'main') pruneThinEmpty();
 }
