@@ -250,7 +250,7 @@ function prepareGraphs(resolved) {
           }
         }
         const groupName = gnode.graph_group != null ? String(gnode.graph_group) : null;
-        items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, plotH: gnode.plot_height != null ? toUnit(gnode.plot_height, lay.unit) : null });
+        items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, plotH: gnode.plot_height != null ? toUnit(gnode.plot_height, lay.unit) : null, plotW: gnode.plot_width != null ? toUnit(gnode.plot_width, lay.unit) : null });
       }
     }
     // 固定したグラフ（graph_fixed：保存した PNG）は、graph-app に描かせず、その PNG を使う（描き直さない）
@@ -304,6 +304,7 @@ function prepareGraphs(resolved) {
       const sc = fixedScale || scales.get(it.group);
       Object.assign(it, { x: pt(it.c.x) / sc, y: pt(it.c.y) / sc, w: pt(it.c.w) / sc, h: pt(it.c.h) / sc, ptPerPx: sc });
       if (it.plotH > 0) it.plotPx = pt(it.plotH) / sc; // 記録したプロットの高さ（graph-app の px）
+      if (it.plotW > 0) it.plotWPx = pt(it.plotW) / sc; // 記録したプロットの幅（graph-app の px）
     }
     S.graphGroupOf = new Map(items.map((it) => [it.path, it.group]));
     // 前と同じ中身・大きさで描けなかったときは、繰り返し頼まない（graph-app に届かないときなど）
@@ -321,6 +322,7 @@ function prepareGraphs(resolved) {
     S.graphFailSig = errs.length ? sig : null;
     const tall = [];
     const shortPlot = [];
+    const limitPlot = [];
     for (const it of items) {
       const r = res.get(it.key);
       // ボックスごとの鍵に加えて、YAML の場所でも引けるようにしておく（トリミング画面・画像の選択肢の縮小画像）
@@ -337,11 +339,17 @@ function prepareGraphs(resolved) {
         S.imageErrors.delete(k);
       }
       if (!r) continue;
-      if (r.layout && r.layout.fh > r.want.h + 1) tall.push(it.src.split('/').pop());
-      if (r.plotShort > 0.5) shortPlot.push(`${it.src.split('/').pop()}（${round2((r.plotShort * it.ptPerPx * 2.54) / 72)} cm）`);
+      const fn = it.src.split('/').pop();
+      const toCm = (px) => round2((px * it.ptPerPx * 2.54) / 72);
+      if (r.layout && r.layout.fh > r.want.h + 1) tall.push(fn);
+      if (r.plotShort > 0.5) shortPlot.push(`${fn}（高さ −${toCm(r.plotShort)} cm）`);
+      if (r.plotWShort > 0.5) shortPlot.push(`${fn}（幅 −${toCm(r.plotWShort)} cm）`);
+      if (r.plotTall > 0.5) limitPlot.push(`${fn}（高さ ＋${toCm(r.plotTall)} cm）`);
+      if (r.plotWWide > 0.5) limitPlot.push(`${fn}（幅 ＋${toCm(r.plotWWide)} cm）`);
     }
     S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}`
-      : shortPlot.length ? `プロットの高さを、ボックスの中に入る高さ（縦軸名が図に収まる高さ）までにとどめました（ボックスの大きさは変えないため）。揃える長さまで足りない分：${shortPlot.join('、')}`
+      : shortPlot.length ? `プロットの大きさをボックスの中に入る限界までにとどめました（ボックスの大きさは変えないため）。足りない分：${shortPlot.join('、')}`
+      : limitPlot.length ? `軸ラベルが図の端で切れない限界までで止めました（軸ラベルの位置や余白は変えないため）。縮めきれなかった分：${limitPlot.join('、')}`
       : tall.length ? `縦軸名がプロットより長く、ボックスに収めるために縮めたグラフがあります（軸がそろわないことがあります）：${tall.join('、')}` : '';
     return errs.length > 0 || JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
   };
@@ -6070,9 +6078,14 @@ async function setGraphFixed(box, on) {
   }
   S.imageSizes.delete(name);
   S.imageURLs.delete(name);
-  // 固定した図のプロット（軸で囲まれた部分）の高さも記録する（「プロットの高さを揃える」の揃える先にするため）
+  // 固定した図のプロット（軸で囲まれた部分）の高さ・幅も記録する（「プロットの高さ・幅を揃える」の揃える先にするため）
   const ph = plotHeightOf(box);
-  await editMany(box, [['graph_fixed', name], ['graph_fixed_plot', ph != null ? `${round2(ph)}${S.layout.unit}` : undefined]]);
+  const pw = plotWidthOf(box);
+  await editMany(box, [
+    ['graph_fixed', name],
+    ['graph_fixed_plot', ph != null ? `${round2(ph)}${S.layout.unit}` : undefined],
+    ['graph_fixed_plot_w', pw != null ? `${round2(pw)}${S.layout.unit}` : undefined],
+  ]);
   status(`グラフを固定しました（${name.split('/').pop()} に保存）。graph-app に描かせないので、すぐ表示されます。ボックスの大きさを変えても描き直さず、同じ組の軸の位置合わせもしません`);
 }
 
@@ -6151,7 +6164,7 @@ async function openGraphEdit(box) {
   const peerSrcs = g ? [...new Set((curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map((b) => String(b.node?.image || '')).filter((x) => x && x !== src))] : [];
   let r;
   try {
-    r = await editGraph(doc, { width: fw, height: fh, ptPerPx, title: src, fixed: box.node?.graph_fixed != null, plotAligned: box.node?.plot_height != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
+    r = await editGraph(doc, { width: fw, height: fh, ptPerPx, title: src, fixed: box.node?.graph_fixed != null, plotAligned: box.node?.plot_height != null || box.node?.plot_width != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
   } catch (e) {
     return status(`グラフを編集できません：${e.message}`, true);
   }
@@ -6181,8 +6194,8 @@ async function openGraphEdit(box) {
   const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && String(b.node?.image || '') === src).length;
   S.mergeHist = false;
   // 直した内容を反映するため、固定を外す。以前の版が書いた graph_auto は使わないので消す
-  // 「ボックスいっぱいに合わせる」で閉じたときは、プロットの高さの記録（plot_height）も消す
-  const unset = [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_auto', undefined], ...(r.fitBox ? [['plot_height', undefined]] : [])].filter(([k]) => box.node?.[k] !== undefined);
+  // 「ボックスいっぱいに合わせる」で閉じたときは、プロットの高さ・幅の記録（plot_height・plot_width）も消す
+  const unset = [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_fixed_plot_w', undefined], ['graph_auto', undefined], ...(r.fitBox ? [['plot_height', undefined], ['plot_width', undefined]] : [])].filter(([k]) => box.node?.[k] !== undefined);
 
   if (unset.length) await editMany(box, unset);
   else await rebuild();
@@ -9319,11 +9332,13 @@ function alignState() {
     out[kind] = { ok, items };
   }
   out.plotH = plotAlignState(bs);
+  out.plotW = plotWAlignState(bs);
   return Object.assign(out, distState());
 }
-// ---- プロットの高さを揃える：最初に選んだグラフのプロット（軸で囲まれた部分）の高さを、ほかのグラフのボックスに記録する（plot_height）。
-// 描くときは、その高さになるように上の余白を決める（graph.js）。図として固定したグラフは描き直さないので、揃えられる側にはなれない。
-// 揃える先が固定したグラフなら、固定したときに記録したプロットの高さ（graph_fixed_plot）を使う
+// ---- プロットの高さ・幅を揃える：最初に選んだグラフのプロット（軸で囲まれた部分）の高さ・幅を、ほかのグラフのボックスに記録する（plot_height・plot_width）。
+// 描くときは、高さは上の余白のみ、幅は右の余白のみを変えて揃える（graph.js）。下の余白（横軸ラベル側）・左の余白（縦軸ラベル側）・軸ラベルは一切変えない。
+// 図として固定したグラフは描き直さないので、揃えられる側にはなれない。
+// 揃える先が固定したグラフなら、固定したときに記録したプロットの高さ・幅（graph_fixed_plot・graph_fixed_plot_w）を使う
 const isGraphBox = (b) => !!(b && b.kind === 'image' && !b.free && isGraphSrc(String(b.node?.image ?? '')));
 function plotHeightOf(b) {
   if (!isGraphBox(b)) return null;
@@ -9335,62 +9350,117 @@ function plotHeightOf(b) {
   const top = Math.min(L.mt, r.natural?.t ?? L.mt);
   return convert((L.fh - L.mt - L.mb + top) * r.ptPerPx, 'pt', S.layout.unit);
 }
-// ボックスの上の画像の余白（長さ）。揃えるとき、足りない長さはここから取る（ボックスの大きさは変えない）
+function plotWidthOf(b) {
+  if (!isGraphBox(b)) return null;
+  if (b.node?.graph_fixed != null) return b.node.graph_fixed_plot_w != null ? toUnit(b.node.graph_fixed_plot_w, S.layout.unit) : null;
+  const r = S.graphs.get(graphKey(String(b.node.image), b.path));
+  const L = r?.layout;
+  if (!L || !(r.ptPerPx > 0) || r.fixed) return null;
+  return convert((L.fw - L.ml - L.mr) * r.ptPerPx, 'pt', S.layout.unit);
+}
+// ボックスの上・右の画像の余白（長さ）。伸ばして入りきらない分はここから取る（ボックスの大きさは変えない）
 function imgPadTop(b) {
   return parseBox(imagePadding(b.node), S.layout.unit).t;
 }
-// 揃えられる側のグラフで、ボックスの中に入る、有意差の記号のいちばん上から横軸までの長さの上限（記号の上の余白を足さないときの長さ）。
-// 上の画像の余白を 0 まで小さくすれば、その分も使える（withPad）
+function imgPadRight(b) {
+  return parseBox(imagePadding(b.node), S.layout.unit).r;
+}
+// 揃えられる側のグラフで、下の余白を変えずにボックスの中に入る高さの上限・下限（有意差の記号のいちばん上から横軸まで）
 function plotMaxOf(b, withPad = false) {
   const r = S.graphs.get(graphKey(String(b.node.image), b.path));
   const L = r?.layout;
   if (!L || !(r.ptPerPx > 0) || r.fixed) return null;
-  // 押したあとは、縦軸名のためにプロットを縮めずに描く（graph.js の keepPlot）。下の余白から、縦軸名のために足していた分を除いて見積もる
-  const nb = r.natural?.b, kb = r.naturalKeep?.b;
-  const mb = nb != null && kb != null ? Math.max(kb, L.mb - Math.max(0, nb - kb)) : L.mb;
+  const mb = L.mb;
   const padPx = withPad ? convert(imgPadTop(b), S.layout.unit, 'pt') / r.ptPerPx : 0;
   const fh = L.fh + padPx;
-  const nt = r.naturalKeep?.t ?? r.natural?.t ?? 0;
-  const half = r.naturalKeep?.yHalf ?? r.natural?.yHalf ?? 0;
-  let maxH = fh - mb;
-  if (half > 0) {
-    const slack = Math.max(0, fh - 2 * (half + 2));
-    const minM = Math.max(nt + mb, 2 * mb - slack, 2 * nt - slack);
-    maxH = fh - minM + nt;
-  }
-  return convert(maxH * r.ptPerPx, 'pt', S.layout.unit);
+  const nt = r.natural?.t ?? 0;
+  const half = r.natural?.yHalf ?? 0;
+  const tSafe = Math.max(nt, fh - mb - 20);
+  const tLo = Math.min(tSafe, Math.max(nt, half > 0 ? Math.ceil(2 * (half + 2) - fh + mb) : 0));
+  return convert((fh - tLo - mb + nt) * r.ptPerPx, 'pt', S.layout.unit);
+}
+function plotMinOf(b) {
+  const r = S.graphs.get(graphKey(String(b.node.image), b.path));
+  const L = r?.layout;
+  if (!L || !(r.ptPerPx > 0) || r.fixed) return null;
+  const mb = L.mb;
+  const fh = L.fh;
+  const nt = r.natural?.t ?? 0;
+  const half = r.natural?.yHalf ?? 0;
+  const tSafe = Math.max(nt, fh - mb - 20);
+  const tLo = Math.min(tSafe, Math.max(nt, half > 0 ? Math.ceil(2 * (half + 2) - fh + mb) : 0));
+  const tHi = Math.min(tSafe, half > 0 ? Math.floor(fh + mb - 2 * (half + 2)) : tSafe);
+  const tCap = Math.max(tLo, tHi);
+  return convert((fh - tCap - mb + nt) * r.ptPerPx, 'pt', S.layout.unit);
+}
+// 揃えられる側のグラフで、左の余白を変えずにボックスの中に入る幅の上限・下限
+function plotWMaxOf(b, withPad = false) {
+  const r = S.graphs.get(graphKey(String(b.node.image), b.path));
+  const L = r?.layout;
+  if (!L || !(r.ptPerPx > 0) || r.fixed) return null;
+  const ml = L.ml;
+  const padPx = withPad ? convert(imgPadRight(b), S.layout.unit, 'pt') / r.ptPerPx : 0;
+  const fw = L.fw + padPx;
+  const nr = r.natural?.r ?? 0;
+  const xHalf = r.natural?.xHalf ?? 0;
+  const rSafe = Math.max(nr, fw - ml - 20);
+  const rLo = Math.min(rSafe, Math.max(nr, xHalf > 0 ? Math.ceil(2 * (xHalf + 2) - fw + ml) : 0));
+  return convert((fw - ml - rLo) * r.ptPerPx, 'pt', S.layout.unit);
+}
+function plotWMinOf(b) {
+  const r = S.graphs.get(graphKey(String(b.node.image), b.path));
+  const L = r?.layout;
+  if (!L || !(r.ptPerPx > 0) || r.fixed) return null;
+  const ml = L.ml;
+  const fw = L.fw;
+  const nr = r.natural?.r ?? 0;
+  const xHalf = r.natural?.xHalf ?? 0;
+  const rSafe = Math.max(nr, fw - ml - 20);
+  const rLo = Math.min(rSafe, Math.max(nr, xHalf > 0 ? Math.ceil(2 * (xHalf + 2) - fw + ml) : 0));
+  const rHi = Math.min(rSafe, xHalf > 0 ? Math.floor(fw + ml - 2 * (xHalf + 2)) : rSafe);
+  const rCap = Math.max(rLo, rHi);
+  return convert((fw - ml - rCap) * r.ptPerPx, 'pt', S.layout.unit);
 }
 function plotAlignState(bs) {
   const [a, ...rest] = bs;
   const items = rest.map((b) => ({ b, plan: isGraphBox(b) && b.node?.graph_fixed == null ? { rect: b.rect } : null }));
   const ref = plotHeightOf(a);
-  // ボックスの中に入りきらない（基準のほうが長い）グラフ：足りない長さ
-  const short = [];
+  const short = []; // ボックスに入りきらない（伸ばしきれない）
+  const limit = []; // 縦軸名が図の下端で切れない限界で止まる（縮めきれない）
   if (ref != null) {
     for (const x of items) {
       if (!x.plan) continue;
+      const cur = plotHeightOf(x.b) ?? -1;
       const mx = plotMaxOf(x.b, true);
-      if (mx != null && ref > mx + 0.01) short.push({ b: x.b, d: ref - mx, stuck: Math.abs((plotHeightOf(x.b) ?? -1) - mx) < 0.01 });
+      const mn = plotMinOf(x.b);
+      if (mx != null && ref > mx + 0.01) short.push({ b: x.b, d: ref - mx, stuck: Math.abs(cur - mx) < 0.01 });
+      else if (mn != null && ref < mn - 0.01) limit.push({ b: x.b, d: mn - ref, stuck: Math.abs(cur - mn) < 0.01 });
     }
   }
   let why = '';
-  const shortText = () => short.map((x) => `${round2(x.d)} ${S.layout.unit}`).join('、');
+  const fmt = (arr) => arr.map((x) => `${round2(x.d)} ${S.layout.unit}`).join('、');
+  const shortText = () => fmt(short);
+  const limitText = () => fmt(limit);
   if (!bs.every(isGraphBox)) why = 'グラフのボックスだけを選んでください';
   else if (bs.some((b) => S.graphBusy?.has(b.path))) why = 'グラフを描き直している途中です。点線の枠が消えてから押してください';
   else if (ref == null) why = a.node?.graph_fixed != null ? '最初に選んだグラフは、プロットの高さを記録する前に固定したものです。固定をいったん外して入れ直すと記録されます' : '最初に選んだグラフを、まだ描けていません';
   else if (items.some((x) => !x.plan)) why = '図として固定したグラフは描き直さないので、揃えられません（固定を外してから揃えてください）';
   else if (items.every((x) => Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01)) why = 'もう揃っています';
-  else if (short.length && items.every((x) => short.some((s) => s.b === x.b && s.stuck) || Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01))
-    why = `ボックスの中に入りきらないので揃えられません（上の画像の余白を 0 にしても、足りない長さ：${shortText()}）。ボックスの大きさは変えません。ボックスの高さは、高さを揃えるボタンで変えられます`;
-  return { ok: !why, items, ref, why, short, shortText };
+  else if ((short.length || limit.length) && items.every((x) => short.some((s) => s.b === x.b && s.stuck) || limit.some((l) => l.b === x.b && l.stuck) || Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01)) {
+    const parts = [];
+    if (short.length) parts.push(`ボックスの中に入りきらない（上の画像の余白を 0 にしても足りない長さ：${shortText()}。ボックスの高さは高さを揃えるボタンで変えられます）`);
+    if (limit.length) parts.push(`縦軸名が図の下端で切れるためこれ以上縮められない（縮めきれない長さ：${limitText()}。文字サイズや改行で調整してください）`);
+    why = `これ以上揃えられません：${parts.join('／')}`;
+  }
+  return { ok: !why, items, ref, why, short, limit, shortText, limitText };
 }
 async function runPlotAlign() {
   const st = plotAlignState((S.sel || []).map(findBox).filter(Boolean));
   if (!st.ok) return status(st.why, true);
   if (st.short.length) status(`一部のグラフは、上の画像の余白を 0 にしてもボックスの中に入りきらないので、入るところまでにしました（足りない長さ：${st.shortText()}）。ボックスの高さは、高さを揃えるボタンで変えられます`, true);
+  else if (st.limit.length) status(`一部のグラフは、縦軸名が図の下端で切れない限界までで止めました（縮めきれない長さ：${st.limitText()}）。軸ラベルや下の余白は変更しません`, true);
   const files = new Set();
   // 基準（最初に選んだグラフ）は、自分の長さが基準なので、前に揃えられる側として書かれた記録があれば消す
-  // （残っていると、基準が自分の記録に縛られ、入りきらないという知らせが出続けるため）
   const a = findBox((S.sel || [])[0]);
   if (a?.node?.plot_height != null) {
     setProp(S.files[a.src.file].doc, a.src.path, 'plot_height', undefined);
@@ -9405,6 +9475,64 @@ async function runPlotAlign() {
       const ip = parseBox(imagePadding(b.node), S.layout.unit);
       const t = Math.max(0, round2(ip.t - (st.ref - mx)));
       setProp(doc, b.src.path, 'image_padding', [t, round2(ip.r), round2(ip.b), round2(ip.l)]);
+    }
+    files.add(b.src.file);
+  }
+  await Promise.all([...files].map((f) => fileChanged(f)));
+}
+function plotWAlignState(bs) {
+  const [a, ...rest] = bs;
+  const items = rest.map((b) => ({ b, plan: isGraphBox(b) && b.node?.graph_fixed == null ? { rect: b.rect } : null }));
+  const ref = plotWidthOf(a);
+  const short = []; // ボックスに入りきらない（伸ばしきれない）
+  const limit = []; // 横軸名が図の左端で切れない限界で止まる（縮めきれない）
+  if (ref != null) {
+    for (const x of items) {
+      if (!x.plan) continue;
+      const cur = plotWidthOf(x.b) ?? -1;
+      const mx = plotWMaxOf(x.b, true);
+      const mn = plotWMinOf(x.b);
+      if (mx != null && ref > mx + 0.01) short.push({ b: x.b, d: ref - mx, stuck: Math.abs(cur - mx) < 0.01 });
+      else if (mn != null && ref < mn - 0.01) limit.push({ b: x.b, d: mn - ref, stuck: Math.abs(cur - mn) < 0.01 });
+    }
+  }
+  let why = '';
+  const fmt = (arr) => arr.map((x) => `${round2(x.d)} ${S.layout.unit}`).join('、');
+  const shortText = () => fmt(short);
+  const limitText = () => fmt(limit);
+  if (!bs.every(isGraphBox)) why = 'グラフのボックスだけを選んでください';
+  else if (bs.some((b) => S.graphBusy?.has(b.path))) why = 'グラフを描き直している途中です。点線の枠が消えてから押してください';
+  else if (ref == null) why = a.node?.graph_fixed != null ? '最初に選んだグラフは、プロットの幅を記録する前に固定したものです。固定をいったん外して入れ直すと記録されます' : '最初に選んだグラフを、まだ描けていません';
+  else if (items.some((x) => !x.plan)) why = '図として固定したグラフは描き直さないので、揃えられません（固定を外してから揃えてください）';
+  else if (items.every((x) => Math.abs((plotWidthOf(x.b) ?? -1) - ref) < 0.01)) why = 'もう揃っています';
+  else if ((short.length || limit.length) && items.every((x) => short.some((s) => s.b === x.b && s.stuck) || limit.some((l) => l.b === x.b && l.stuck) || Math.abs((plotWidthOf(x.b) ?? -1) - ref) < 0.01)) {
+    const parts = [];
+    if (short.length) parts.push(`ボックスの中に入りきらない（右の画像の余白を 0 にしても足りない長さ：${shortText()}。ボックスの幅は幅を揃えるボタンで変えられます）`);
+    if (limit.length) parts.push(`横軸名が図の左端で切れるためこれ以上縮められない（縮めきれない長さ：${limitText()}。文字サイズや改行で調整してください）`);
+    why = `これ以上揃えられません：${parts.join('／')}`;
+  }
+  return { ok: !why, items, ref, why, short, limit, shortText, limitText };
+}
+async function runPlotWAlign() {
+  const st = plotWAlignState((S.sel || []).map(findBox).filter(Boolean));
+  if (!st.ok) return status(st.why, true);
+  if (st.short.length) status(`一部のグラフは、右の画像の余白を 0 にしてもボックスの中に入りきらないので、入るところまでにしました（足りない長さ：${st.shortText()}）。ボックスの幅は、幅を揃えるボタンで変えられます`, true);
+  else if (st.limit.length) status(`一部のグラフは、横軸名が図の左端で切れない限界までで止めました（縮めきれない長さ：${st.limitText()}）。軸ラベルや左の余白は変更しません`, true);
+  const files = new Set();
+  const a = findBox((S.sel || [])[0]);
+  if (a?.node?.plot_width != null) {
+    setProp(S.files[a.src.file].doc, a.src.path, 'plot_width', undefined);
+    files.add(a.src.file);
+  }
+  for (const { b } of st.items) {
+    const doc = S.files[b.src.file].doc;
+    setProp(doc, b.src.path, 'plot_width', `${round2(st.ref)}${S.layout.unit}`);
+    // ボックスの中に入りきらない分は、右の画像の余白を小さくして取る（ボックスの大きさは変えない。上下・左の余白は変えない）
+    const mx = plotWMaxOf(b);
+    if (mx != null && st.ref > mx + 0.005) {
+      const ip = parseBox(imagePadding(b.node), S.layout.unit);
+      const r = Math.max(0, round2(ip.r - (st.ref - mx)));
+      setProp(doc, b.src.path, 'image_padding', [round2(ip.t), r, round2(ip.b), round2(ip.l)]);
     }
     files.add(b.src.file);
   }
@@ -9519,6 +9647,7 @@ async function runDist(kind) {
 async function runAlign(kind) {
   if (DIST_KINDS.includes(kind)) return runDist(kind);
   if (kind === 'plotH') return runPlotAlign();
+  if (kind === 'plotW') return runPlotWAlign();
   const bs = (S.sel || []).map(findBox).filter(Boolean);
   if (bs.length < 2) return;
   if (arrowAlignSel()) return runArrowAlign(kind);
@@ -9563,8 +9692,9 @@ const ALIGN_ICONS = {
   h: '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M12 7v10"/><path d="M9.5 9.5L12 7l2.5 2.5"/><path d="M9.5 14.5L12 17l2.5-2.5"/>',
   w: '<rect x="3" y="6" width="18" height="12" rx="1"/><path d="M7 12h10"/><path d="M9.5 9.5L7 12l2.5 2.5"/><path d="M14.5 9.5L17 12l-2.5 2.5"/>',
   center: '<path d="M12 3v6"/><path d="M12 15v6"/><path d="M3 12h6"/><path d="M15 12h6"/><circle cx="12" cy="12" r="2.5"/>',
-  // プロットの高さ：L 字の軸と、縦の両矢印
+  // プロットの高さ：L 字の軸と、縦の両矢印。プロットの幅：L 字の軸と、横の両矢印
   plotH: '<path d="M5 3v16h16"/><path d="M13 6v10"/><path d="M10.5 8.5L13 6l2.5 2.5"/><path d="M10.5 13.5L13 16l2.5-2.5"/>',
+  plotW: '<path d="M5 3v16h16"/><path d="M8 11h10"/><path d="M10.5 8.5L8 11l2.5 2.5"/><path d="M15.5 8.5L18 11l-2.5 2.5"/>',
   // 等間隔：等しい間隔の 3 つの点。ペア：同じ間隔の 2 つの点の組を 2 つ
   distH: '<circle cx="4" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="20" cy="12" r="2.2" fill="currentColor"/>',
   distV: '<circle cx="12" cy="4" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="20" r="2.2" fill="currentColor"/>',
@@ -9572,7 +9702,8 @@ const ALIGN_ICONS = {
   pairV: '<circle cx="12" cy="2.5" r="1.8" fill="currentColor"/><circle cx="12" cy="8" r="1.8" fill="currentColor"/><circle cx="12" cy="16" r="1.8" fill="currentColor"/><circle cx="12" cy="21.5" r="1.8" fill="currentColor"/>',
 };
 const ALIGN_TITLES = {
-  plotH: 'グラフの、有意差の記号などを含めたプロットの高さ（記号のいちばん上から横軸まで）を、最初に選んだグラフに揃える。ボックスの大きさは変えない（グラフだけ。図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
+  plotH: 'グラフの、有意差の記号などを含めたプロットの高さ（記号のいちばん上から横軸まで）を、最初に選んだグラフに揃える。縦軸の長さのみ増減し、軸ラベルや下の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
+  plotW: 'グラフのプロットの幅（横軸の長さ）を、最初に選んだグラフに揃える。横軸の長さのみ増減し、軸ラベルや左の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
   distH: '左右に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   distV: '上下に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   pairH: '左右の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',
@@ -9610,7 +9741,7 @@ function alignBar() {
   mid.append(h('span', 'ab-dot'), mk('center'));
   cross.append(h('span'), mk('top'), h('span'), mk('left'), mid, mk('right'), h('span'), mk('bottom'), h('span'));
   const sizes = h('div', 'ab-sizes');
-  sizes.append(mk('h'), mk('w'), mk('plotH'));
+  sizes.append(mk('h'), mk('w'), mk('plotH'), mk('plotW'));
   // 等間隔（横・縦）と、ペアの間隔（横・縦）
   const dist = h('div', 'ab-dist');
   dist.append(mk('distH'), mk('pairH'), mk('distV'), mk('pairV'));

@@ -109,7 +109,7 @@ function dataURLToBlob(u) {
 }
 
 // 描いた結果の控え：同じ中身・同じ大きさ・同じ余白なら描き直さない
-const natCache = new Map(); // key(中身+大きさ+プロットの高さの指定の有無) → natural
+const natCache = new Map(); // key(中身+大きさ) → natural
 const imgCache = new Map(); // key(中身+大きさ+余白) → { blob, url, w, h, layout }
 
 /**
@@ -132,10 +132,7 @@ export async function renderGraphs(all, { onBusy } = {}) {
 async function renderAll(all, busy, tell) {
   const errors = [];
   const fail = (it, err) => { it.error = true; errors.push(`${it.src.split('/').pop()}（${err.message || err}）`); };
-  // keepPlot：ボックスにプロットの高さを記録した（「プロットの高さを揃える」を押した）グラフだけ、graph-app に、
-  // 縦軸名のためにプロットを縮めずに描かせる。押していないグラフは、graph-app のふだんの描き方のまま
-  const keepOf = (it) => it.plotPx > 0;
-  const keyOf = (it, keep = keepOf(it)) => `${it.text}\u0000${Math.round(it.w)}x${Math.round(it.h)}\u0000${keep ? 'keep' : ''}`;
+  const keyOf = (it) => `${it.text}\u0000${Math.round(it.w)}x${Math.round(it.h)}`;
   for (const it of all) if (!natCache.has(keyOf(it))) busy.add(it.key ?? it.src);
   if (busy.size) tell();
   // 1. 余白の下限なしで描いたときの余白（natural）を聞く
@@ -143,18 +140,11 @@ async function renderAll(all, busy, tell) {
     const k = keyOf(it);
     try {
       if (!natCache.has(k)) {
-        const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), format: 'none', keepPlot: keepOf(it) });
+        const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), format: 'none' });
         if (r.issues?.some((i) => i.level === 'error')) throw new Error(r.issues.filter((i) => i.level === 'error').map((i) => i.msg).join(' / '));
         natCache.set(k, r.natural);
       }
       it.natural = natCache.get(k);
-      // 押していないグラフは、押したあとに描くときの余白（naturalKeep）も聞いておく（揃えるときに、入る長さを見積もるため。描き方は変えない）
-      const kk = keyOf(it, true);
-      if (!keepOf(it) && !natCache.has(kk)) {
-        const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), format: 'none', keepPlot: true });
-        natCache.set(kk, r.natural);
-      }
-      it.naturalKeep = natCache.get(kk);
     } catch (err) {
       fail(it, err);
     }
@@ -176,39 +166,44 @@ async function renderAll(all, busy, tell) {
   const R = groupMax((it) => it.x + it.w, 'r');
   const T = groupMax((it) => it.y, 't');
   const B = groupMax((it) => it.y + it.h, 'b');
-  // プロット（軸で囲まれた部分）の高さを、ボックスに記録した値（plot_height。「プロットの高さを揃える」ボタンで書く）にする。
-  // 上の余白を変えて合わせる。上の余白は、目盛の数値・有意差の線などが入る分より狭くはできないので、
-  // ボックスが低くて入りきらないときは、入るところまでにして、足りない長さ（px）を返す
-  // 記録した高さは、有意差の記号などを含めた高さ（記号などの分＝natural.t ＋ プロット）。上の余白を、その高さが記録した値になるように広げる
-  // 縦軸名はプロットの縦の真ん中に置く（graph-app）。縦軸名が図の上端・下端からはみ出さないように、プロットの上下の余白を決める。
-  //   ・プロットの高さは、記録した値を目指す。ボックスに入らなければ、入るところまで（ボックスいっぱい）にとどめる
-  //   ・縦軸名がプロットより長いときは、プロットの上下に余白を設けて、縦軸名が図に収まる位置・高さにする
-  //   ・下の余白はできるだけ狭く（横軸の位置を、ほかのグラフとそろえたままにするため）
-  // 図の高さ h、上の余白 T、下の余白 B（軸で囲まれた部分の上端・下端まで）、プロット ph = h - T - B。
-  // 縦軸名（長さの半分 half）が収まる条件：|T - B| ≦ slack（slack = h - 2(half + 2)）
+  // プロットの高さ・幅を、ボックスに記録した値（plot_height・plot_width）に揃える。
+  // 変えるのは軸の長さのみ：高さは上の余白 T のみ、幅は右の余白 R のみを増減する。
+  // 下の余白 B（横軸ラベル側のスペース）や左の余白 L（縦軸ラベル側のスペース）、軸ラベルには一切波及させない。
+  //   ・伸ばす側がボックスに入らないときは、入るところまで（ボックスいっぱい）にとどめ、足りない長さを返す
+  //   ・縮める側で軸名が図の端からはみ出すときは、ラベルや反対側の余白には波及させず、切れない限界で止めて返す
   for (const it of items) {
-    if (!(it.plotPx > 0)) continue;
-    const h = Math.round(it.h);
-    const nt = it.natural?.t ?? 0;
-    const half = it.natural?.yHalf ?? 0;
-    const tgt = it.plotPx - nt; // 目指す、軸で囲まれた部分の高さ
-    const tMin = Math.max(T.get(it), nt);
-    const bMin = B.get(it);
-    let t, b;
-    if (half > 0) {
-      const slack = Math.max(0, h - 2 * (half + 2));
-      // 上下の余白の合計 M（＝h - ph）の下限。小さいほどプロットが高い
-      const M = Math.max(h - tgt, tMin + bMin, 2 * bMin - slack, 2 * tMin - slack);
-      b = Math.max(bMin, (M - slack) / 2);
-      t = M - b;
-    } else {
-      b = bMin;
-      t = Math.max(tMin, h - b - tgt);
+    if (it.plotPx > 0) {
+      const h = Math.round(it.h);
+      const nt = it.natural?.t ?? 0;
+      const half = it.natural?.yHalf ?? 0;
+      const tgt = it.plotPx - nt; // 目指す、軸で囲まれた部分の高さ
+      const b = B.get(it); // 下の余白は変更しない
+      const tBase = Math.max(T.get(it), nt);
+      const tSafe = Math.max(tBase, h - b - 20);
+      const tLo = Math.min(tSafe, Math.max(tBase, half > 0 ? Math.ceil(2 * (half + 2) - h + b) : 0));
+      const tHi = Math.min(tSafe, half > 0 ? Math.floor(h + b - 2 * (half + 2)) : tSafe);
+      const tWant = h - b - tgt;
+      const tCap = Math.max(tLo, tHi);
+      const t = tWant < tLo ? tLo : tWant > tCap ? tCap : tWant;
+      T.set(it, t);
+      it.plotShort = tLo - tWant > 0.5 ? tLo - tWant : 0;
+      it.plotTall = tWant - t > 0.5 ? tWant - t : 0;
     }
-    T.set(it, t);
-    B.set(it, b);
-    const ph = h - t - b;
-    it.plotShort = tgt - ph > 0.5 ? tgt - ph : 0;
+    if (it.plotWPx > 0) {
+      const w = Math.round(it.w);
+      const xHalf = it.natural?.xHalf ?? 0;
+      const l = L.get(it); // 左の余白は変更しない
+      const rBase = R.get(it);
+      const rSafe = Math.max(rBase, w - l - 20);
+      const rLo = Math.min(rSafe, Math.max(rBase, xHalf > 0 ? Math.ceil(2 * (xHalf + 2) - w + l) : 0));
+      const rHi = Math.min(rSafe, xHalf > 0 ? Math.floor(w + l - 2 * (xHalf + 2)) : rSafe);
+      const rWant = w - l - it.plotWPx;
+      const rCap = Math.max(rLo, rHi);
+      const r = rWant < rLo ? rLo : rWant > rCap ? rCap : rWant;
+      R.set(it, r);
+      it.plotWShort = rLo - rWant > 0.5 ? rLo - rWant : 0;
+      it.plotWWide = rWant - r > 0.5 ? rWant - r : 0;
+    }
   }
   // 3. その余白で描く（描き直しが要るものを、描いている印に加える）
   const marginsOf = (it) => ({ l: L.get(it), r: R.get(it), t: T.get(it), b: B.get(it) });
@@ -222,7 +217,7 @@ async function renderAll(all, busy, tell) {
     const k = `${keyOf(it)}\u0000${JSON.stringify(margins)}\u0000${ratioOf(it) ?? ''}`;
     try {
     if (!imgCache.has(k)) {
-      const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), margins, format: 'png', pixelRatio: ratioOf(it), keepPlot: keepOf(it) });
+      const r = await call(it.doc, { width: Math.round(it.w), height: Math.round(it.h), margins, format: 'png', pixelRatio: ratioOf(it) });
       const blob = dataURLToBlob(r.image);
       const img = await new Promise((ok, ng) => {
         const im = new Image();
@@ -232,7 +227,15 @@ async function renderAll(all, busy, tell) {
       });
       imgCache.set(k, { blob, url: img.src, w: img.naturalWidth, h: img.naturalHeight, layout: r.layout });
     }
-    res.set(it.key ?? it.src, { ...imgCache.get(k), want: { w: Math.round(it.w), h: Math.round(it.h) }, plotShort: it.plotShort || 0, natural: it.natural, naturalKeep: it.naturalKeep });
+    res.set(it.key ?? it.src, {
+      ...imgCache.get(k),
+      want: { w: Math.round(it.w), h: Math.round(it.h) },
+      plotShort: it.plotShort || 0,
+      plotTall: it.plotTall || 0,
+      plotWShort: it.plotWShort || 0,
+      plotWWide: it.plotWWide || 0,
+      natural: it.natural,
+    });
     } catch (err) {
       fail(it, err);
     }
@@ -307,12 +310,12 @@ export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixe
       e.preventDefault();
       if (confirm('編集をやめますか？（直したところは保存しません）')) finish(null);
     });
-    // 「ボックスいっぱいに合わせる」：「完了」と同じく保存し、プロットの高さの記録を消して、ボックスいっぱいに描く
+    // 「ボックスいっぱいに合わせる」：「完了」と同じく保存し、プロットの高さ・幅の記録を消して、ボックスいっぱいに描く
     const fitBtn = dlg.querySelector('.ge-fitbox');
     fitBtn.disabled = !plotAligned;
     fitBtn.title = plotAligned
-      ? '「プロットの高さを揃える」で揃えたプロットの高さをやめ、ボックスいっぱいに描く（直したところも保存する）'
-      : 'このグラフは「プロットの高さを揃える」で揃えていないので、もうボックスいっぱいに描いています';
+      ? 'プロットの高さ・幅を揃えた記録をやめ、ボックスいっぱいに描く（直したところも保存する）'
+      : 'このグラフはプロットの高さ・幅を揃えていないので、もうボックスいっぱいに描いています';
     const save = async (fitBox) => {
       ok.disabled = true;
       fitBtn.disabled = true;
