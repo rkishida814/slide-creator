@@ -180,10 +180,17 @@ async function renderAll(all, busy, tell) {
   // 上の余白を変えて合わせる。上の余白は、目盛の数値・有意差の線などが入る分より狭くはできないので、
   // ボックスが低くて入りきらないときは、入るところまでにして、足りない長さ（px）を返す
   // 記録した高さは、有意差の記号などを含めた高さ（記号などの分＝natural.t ＋ プロット）。上の余白を、その高さが記録した値になるように広げる
+  // 縦軸名はプロットの縦の真ん中に置く（graph-app）。プロットを縮めて、縦軸名がプロットより長くなったときは、
+  // 縦軸名が図の下端からはみ出さない分だけ、下の余白を広げてプロットを上げる（プロットの高さは変えない）
   for (const it of items) {
     if (!(it.plotPx > 0)) continue;
-    const need = it.h - B.get(it) - it.plotPx + (it.natural?.t ?? 0);
-    const minT = Math.max(T.get(it), it.natural?.t ?? 0);
+    const nt = it.natural?.t ?? 0;
+    const half = it.natural?.yHalf ?? 0;
+    const ph = it.plotPx - nt; // 軸で囲まれた部分の高さ
+    const b = Math.max(B.get(it), half > 0 ? Math.ceil(half + 2 - ph / 2) : 0);
+    B.set(it, b);
+    const need = it.h - b - it.plotPx + nt;
+    const minT = Math.max(T.get(it), nt);
     T.set(it, Math.max(minT, need));
     it.plotShort = need < minT ? minT - need : 0;
   }
@@ -219,13 +226,14 @@ async function renderAll(all, busy, tell) {
 
 // ---- 編集：graph-app の画面そのものを大きなダイアログに開き、ふつうに直してもらう。
 // 「完了」で、いまの状態を graph.yaml の文字にして返す（{ yaml, doc }）。「やめる」なら null
-export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixed = false } = {}) {
+// plotAligned：ボックスにプロットの高さの記録（plot_height。「プロットの高さを揃える」で書いたもの）があるか
+export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixed = false, plotAligned = false } = {}) {
   const page = CHART_PAGE[doc?.chart];
   if (!page) return Promise.reject(new Error(`chart が分かりません（${doc?.chart}）`));
   return new Promise((resolve, reject) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'graph-edit';
-    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><button type="button" class="ge-crop" title="編集をやめて（直したところは保存しない）、トリミングの画面を開く">トリミングに切り替え</button><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><div class="ge-opts"><label class="ge-share" hidden><input type="checkbox" checked> <span></span></label><label class="ge-fix" title="入れておくと、「完了（YAML に保存）」を押したとき、直した内容で描いた図を PNG に保存し、スライドではその PNG を使う（graph-app で描き直さないので、すぐ表示される）"><input type="checkbox"> 図として固定</label></div><iframe class="ge-frame"></iframe>`;
+    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><button type="button" class="ge-crop" title="編集をやめて（直したところは保存しない）、トリミングの画面を開く">トリミングに切り替え</button><button type="button" class="ge-fitbox">ボックスいっぱいに合わせる</button><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><div class="ge-opts"><label class="ge-share" hidden><input type="checkbox" checked> <span></span></label><label class="ge-fix" title="入れておくと、「完了（YAML に保存）」を押したとき、直した内容で描いた図を PNG に保存し、スライドではその PNG を使う（graph-app で描き直さないので、すぐ表示される）"><input type="checkbox"> 図として固定</label></div><iframe class="ge-frame"></iframe>`;
     dlg.querySelector('.ge-title').textContent = title || '';
     const fixChk = dlg.querySelector('.ge-fix input');
     fixChk.checked = !!fixed;
@@ -283,17 +291,27 @@ export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixe
       e.preventDefault();
       if (confirm('編集をやめますか？（直したところは保存しません）')) finish(null);
     });
-    ok.onclick = async () => {
+    // 「ボックスいっぱいに合わせる」：「完了」と同じく保存し、プロットの高さの記録を消して、ボックスいっぱいに描く
+    const fitBtn = dlg.querySelector('.ge-fitbox');
+    fitBtn.disabled = !plotAligned;
+    fitBtn.title = plotAligned
+      ? '「プロットの高さを揃える」で揃えたプロットの高さをやめ、ボックスいっぱいに描く（直したところも保存する）'
+      : 'このグラフは「プロットの高さを揃える」で揃えていないので、もうボックスいっぱいに描いています';
+    const save = async (fitBox) => {
       ok.disabled = true;
+      fitBtn.disabled = true;
       msg.textContent = '保存しています…';
       try {
         const r = await ask({ type: 'graph-edit-capture' });
-        finish({ yaml: r.yaml, doc: r.doc, share: !!shareLabel && share.querySelector('input').checked, fix: fixChk.checked });
+        finish({ yaml: r.yaml, doc: r.doc, share: !!shareLabel && share.querySelector('input').checked, fix: fixChk.checked, fitBox });
       } catch (err) {
         ok.disabled = false;
+        fitBtn.disabled = !plotAligned;
         msg.textContent = `保存できません：${err.message}`;
       }
     };
+    ok.onclick = () => save(false);
+    fitBtn.onclick = () => save(true);
     fr.src = `${graphOrigin()}/${page}.html?embed=1`;
     dlg.showModal();
   });

@@ -341,7 +341,7 @@ function prepareGraphs(resolved) {
       if (r.plotShort > 0.5) shortPlot.push(`${it.src.split('/').pop()}（${round2((r.plotShort * it.ptPerPx * 2.54) / 72)} cm）`);
     }
     S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}`
-      : shortPlot.length ? `プロットの高さを揃えきれません（ボックスの大きさは変えないため）。ボックスの高さがこれだけ足りません：${shortPlot.join('、')}`
+      : shortPlot.length ? `プロットの高さを、ボックスいっぱいまでにとどめました（ボックスの大きさは変えないため）。揃える長さまで足りない分：${shortPlot.join('、')}`
       : tall.length ? `縦軸名がプロットより長く、ボックスに収めるために縮めたグラフがあります（軸がそろわないことがあります）：${tall.join('、')}` : '';
     return errs.length > 0 || JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
   };
@@ -6151,7 +6151,7 @@ async function openGraphEdit(box) {
   const peerSrcs = g ? [...new Set((curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map((b) => String(b.node?.image || '')).filter((x) => x && x !== src))] : [];
   let r;
   try {
-    r = await editGraph(doc, { width: fw, height: fh, ptPerPx, title: src, fixed: box.node?.graph_fixed != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
+    r = await editGraph(doc, { width: fw, height: fh, ptPerPx, title: src, fixed: box.node?.graph_fixed != null, plotAligned: box.node?.plot_height != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
   } catch (e) {
     return status(`グラフを編集できません：${e.message}`, true);
   }
@@ -6181,7 +6181,8 @@ async function openGraphEdit(box) {
   const others = (curSlide()?.boxes || []).filter((b) => b.path !== box.path && String(b.node?.image || '') === src).length;
   S.mergeHist = false;
   // 直した内容を反映するため、固定を外す。以前の版が書いた graph_auto は使わないので消す
-  const unset = [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_auto', undefined]].filter(([k]) => box.node?.[k] !== undefined);
+  // 「ボックスいっぱいに合わせる」で閉じたときは、プロットの高さの記録（plot_height）も消す
+  const unset = [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_auto', undefined], ...(r.fitBox ? [['plot_height', undefined]] : [])].filter(([k]) => box.node?.[k] !== undefined);
 
   if (unset.length) await editMany(box, unset);
   else await rebuild();
