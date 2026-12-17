@@ -341,7 +341,7 @@ function prepareGraphs(resolved) {
       if (r.plotShort > 0.5) shortPlot.push(`${it.src.split('/').pop()}（${round2((r.plotShort * it.ptPerPx * 2.54) / 72)} cm）`);
     }
     S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}`
-      : shortPlot.length ? `プロットの高さを、ボックスいっぱいまでにとどめました（ボックスの大きさは変えないため）。揃える長さまで足りない分：${shortPlot.join('、')}`
+      : shortPlot.length ? `プロットの高さを、ボックスの中に入る高さ（縦軸名が図に収まる高さ）までにとどめました（ボックスの大きさは変えないため）。揃える長さまで足りない分：${shortPlot.join('、')}`
       : tall.length ? `縦軸名がプロットより長く、ボックスに収めるために縮めたグラフがあります（軸がそろわないことがあります）：${tall.join('、')}` : '';
     return errs.length > 0 || JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
   };
@@ -9348,7 +9348,17 @@ function plotMaxOf(b, withPad = false) {
   // 押したあとは、縦軸名のためにプロットを縮めずに描く（graph.js の keepPlot）。下の余白から、縦軸名のために足していた分を除いて見積もる
   const nb = r.natural?.b, kb = r.naturalKeep?.b;
   const mb = nb != null && kb != null ? Math.max(kb, L.mb - Math.max(0, nb - kb)) : L.mb;
-  return convert((L.fh - mb) * r.ptPerPx, 'pt', S.layout.unit) + (withPad ? imgPadTop(b) : 0);
+  const padPx = withPad ? convert(imgPadTop(b), S.layout.unit, 'pt') / r.ptPerPx : 0;
+  const fh = L.fh + padPx;
+  const nt = r.naturalKeep?.t ?? r.natural?.t ?? 0;
+  const half = r.naturalKeep?.yHalf ?? r.natural?.yHalf ?? 0;
+  let maxH = fh - mb;
+  if (half > 0) {
+    const slack = Math.max(0, fh - 2 * (half + 2));
+    const minM = Math.max(nt + mb, 2 * mb - slack, 2 * nt - slack);
+    maxH = fh - minM + nt;
+  }
+  return convert(maxH * r.ptPerPx, 'pt', S.layout.unit);
 }
 function plotAlignState(bs) {
   const [a, ...rest] = bs;

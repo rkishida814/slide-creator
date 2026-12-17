@@ -180,19 +180,35 @@ async function renderAll(all, busy, tell) {
   // 上の余白を変えて合わせる。上の余白は、目盛の数値・有意差の線などが入る分より狭くはできないので、
   // ボックスが低くて入りきらないときは、入るところまでにして、足りない長さ（px）を返す
   // 記録した高さは、有意差の記号などを含めた高さ（記号などの分＝natural.t ＋ プロット）。上の余白を、その高さが記録した値になるように広げる
-  // 縦軸名はプロットの縦の真ん中に置く（graph-app）。プロットを縮めて、縦軸名がプロットより長くなったときは、
-  // 縦軸名が図の下端からはみ出さない分だけ、下の余白を広げてプロットを上げる（プロットの高さは変えない）
+  // 縦軸名はプロットの縦の真ん中に置く（graph-app）。縦軸名が図の上端・下端からはみ出さないように、プロットの上下の余白を決める。
+  //   ・プロットの高さは、記録した値を目指す。ボックスに入らなければ、入るところまで（ボックスいっぱい）にとどめる
+  //   ・縦軸名がプロットより長いときは、プロットの上下に余白を設けて、縦軸名が図に収まる位置・高さにする
+  //   ・下の余白はできるだけ狭く（横軸の位置を、ほかのグラフとそろえたままにするため）
+  // 図の高さ h、上の余白 T、下の余白 B（軸で囲まれた部分の上端・下端まで）、プロット ph = h - T - B。
+  // 縦軸名（長さの半分 half）が収まる条件：|T - B| ≦ slack（slack = h - 2(half + 2)）
   for (const it of items) {
     if (!(it.plotPx > 0)) continue;
+    const h = Math.round(it.h);
     const nt = it.natural?.t ?? 0;
     const half = it.natural?.yHalf ?? 0;
-    const ph = it.plotPx - nt; // 軸で囲まれた部分の高さ
-    const b = Math.max(B.get(it), half > 0 ? Math.ceil(half + 2 - ph / 2) : 0);
+    const tgt = it.plotPx - nt; // 目指す、軸で囲まれた部分の高さ
+    const tMin = Math.max(T.get(it), nt);
+    const bMin = B.get(it);
+    let t, b;
+    if (half > 0) {
+      const slack = Math.max(0, h - 2 * (half + 2));
+      // 上下の余白の合計 M（＝h - ph）の下限。小さいほどプロットが高い
+      const M = Math.max(h - tgt, tMin + bMin, 2 * bMin - slack, 2 * tMin - slack);
+      b = Math.max(bMin, (M - slack) / 2);
+      t = M - b;
+    } else {
+      b = bMin;
+      t = Math.max(tMin, h - b - tgt);
+    }
+    T.set(it, t);
     B.set(it, b);
-    const need = it.h - b - it.plotPx + nt;
-    const minT = Math.max(T.get(it), nt);
-    T.set(it, Math.max(minT, need));
-    it.plotShort = need < minT ? minT - need : 0;
+    const ph = h - t - b;
+    it.plotShort = tgt - ph > 0.5 ? tgt - ph : 0;
   }
   // 3. その余白で描く（描き直しが要るものを、描いている印に加える）
   const marginsOf = (it) => ({ l: L.get(it), r: R.get(it), t: T.get(it), b: B.get(it) });
