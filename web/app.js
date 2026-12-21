@@ -1576,10 +1576,11 @@ function fitTextBelow(path, doc, dry = false) {
   if (node.split_below === false || (!dry && !String(node.text ?? '').trim())) return;
   // 上・右・左に生じた余白を別のボックスにする（split_side）。書いている途中の見せ方（dry）は下のときだけ
   const side = SPLIT_SIDES.includes(node.split_side) ? node.split_side : null;
-  // 余白を削除して隣のボックスを詰める（split_mode: close）
-  if (node.split_mode === 'close') {
+  // 余白を削除して隣のボックスを詰める（既定。split_mode: box のときだけ別のボックスにする）
+  if (node.split_mode !== 'box') {
     if (dry) return;
     const sd = side || 'bottom';
+    if (sd === 'bottom' && (box.style?.valign || 'top') !== 'top') return;
     const need = sd === 'right' || sd === 'left' ? textNeedW(box, doc) : textNeed(box, doc);
     if (!need) return;
     // 文字が入りきらないときは、下を押し下げて伸ばす（下のときだけ）
@@ -1700,8 +1701,8 @@ function closeGap(box, side, need) {
       let j = i + step;
       // 隣が中身のあるボックス（画像など）なら、伸ばさずにそのまま寄せる：その先でいちばん近い空きのボックスが、空いた分を受け取る
       // （画像のボックスを伸ばすと、画像は真ん中に置き直されて、ほとんど動かない）。空きが無ければ、隣を伸ばす
-      if (i >= 0 && kids[j] && kids[j].kind !== 'empty') {
-        for (let t = j + step; t >= 0 && t < kids.length; t += step) if (kids[t].kind === 'empty') { j = t; break; }
+      if (i >= 0 && kids[j] && !isEmptySpace(kids[j])) {
+        for (let t = j + step; t >= 0 && t < kids.length; t += step) if (isEmptySpace(kids[t])) { j = t; break; }
       }
       if (i >= 0 && kids[j]) {
         // 外側のボックスを縮めるときは、その中のほかのボックスを切らない分だけにする（同じ段に並ぶほかの列など）。
@@ -3627,6 +3628,16 @@ function edgePos(ed, pos) {
     if (op.side === 'before') return Math.max(ed.at, Math.min(ed.at + shrinkMax, pos));
     return Math.max(ed.at - shrinkMax, Math.min(ed.at, pos));
   }
+  if (op.mode === 'trim') {
+    if (op.side === 'after') {
+      const lo = ed.end ? ed.at : ed.at - shrinkMax;
+      const hi = !ed.end && isEmptySpace(ed.kids[b + 1]) ? ed.at + k(ed.kids[b + 1])[1] : ed.at;
+      return Math.max(lo, Math.min(hi, pos));
+    }
+    const hi = ed.start ? ed.at : ed.at + shrinkMax;
+    const lo = !ed.start && isEmptySpace(ed.kids[a - 1]) ? ed.at - k(ed.kids[a - 1])[1] : ed.at;
+    return Math.max(lo, Math.min(hi, pos));
+  }
   // mode === 'scale'
   if (op.side === 'after') {
     const lo = ed.at - shrinkMax;
@@ -3795,6 +3806,18 @@ function applyEdgeOp(ed, d) {
     for (let j = a; j <= b; j++) items[j].len *= scale;
     if (op.side === 'before') items.splice(a, 0, { orig: null, len: amt });
     else items.splice(b + 1, 0, { orig: null, len: amt });
+    return writeSplitItems(ed.p, ed.kids, items);
+  }
+  if (op.mode === 'trim') {
+    if (op.side === 'after') {
+      const scale = (sum + d) / sum;
+      for (let j = a; j <= b; j++) items[j].len *= scale;
+      items[b + 1].len = Math.max(0, items[b + 1].len - d);
+    } else {
+      const scale = (sum - d) / sum;
+      for (let j = a; j <= b; j++) items[j].len *= scale;
+      items[a - 1].len = Math.max(0, items[a - 1].len + d);
+    }
     return writeSplitItems(ed.p, ed.kids, items);
   }
   // mode === 'scale'
@@ -9206,10 +9229,15 @@ function buildSupport(box) {
         if (b) return setSplitSide(b, v === 'bottom' ? undefined : v);
       });
       sideSel.className = 'support-side';
-      // 余白をどうするか：別のボックスにする（書かない）／削除して隣接するボックスを詰める（split_mode: close）
-      const modeSel = selectEl([['box', '別のボックスにする'], ['close', '削除して隣接するボックスを詰める']], n0.split_mode === 'close' ? 'close' : 'box', (v) => {
+      // 余白をどうするか：テキストは「削除して隣接するボックスを詰める」が既定（split_mode: box で別のボックスにする）。画像は従来どおり別のボックスにするが既定
+      const isImgTgt = hasImg && n0.split_target === 'image';
+      const curMode = isImgTgt ? (n0.split_mode === 'close' ? 'close' : 'box') : (n0.split_mode === 'box' ? 'box' : 'close');
+      const modeSel = selectEl([['close', '削除して隣接するボックスを詰める'], ['box', '別のボックスにする']], curMode, (v) => {
         const b = cur();
-        if (b) return setSplitSide(b, v === 'close' ? 'close' : undefined, 'split_mode');
+        if (!b) return;
+        const imgT = b.node?.image != null && b.node?.split_target === 'image';
+        const val = imgT ? (v === 'close' ? 'close' : undefined) : (v === 'box' ? 'box' : undefined);
+        return setSplitSide(b, val, 'split_mode');
       });
       modeSel.className = 'support-side';
       const tail = [h('span', 'chk-tail', 'に生じた余白を'), modeSel];
@@ -9610,7 +9638,58 @@ function alignState() {
   }
   out.plotH = plotAlignState(bs);
   out.plotW = plotWAlignState(bs);
+  out.pad = padAlignState(bs);
   return Object.assign(out, distState());
+}
+// ---- 余白を揃える：最初に選んだボックスと同じ文字の余白（padding）・画像の余白（image_padding）を、ほかの選んだボックスにも当てる
+function boxPad4(b, key) {
+  const u = S.layout.unit;
+  const raw = key === 'padding' ? (b.node?.padding ?? defaultPadding(b.kind === 'empty' ? 'text' : b.kind)) : imagePadding(b.node || {});
+  const o = parseBox(raw, u);
+  return [o.t, o.r, o.b, o.l].map((x) => Math.round(x * 1000) / 1000);
+}
+function padEq(a, b) {
+  return a.every((v, i) => Math.abs(v - b[i]) < 0.001);
+}
+function padForNode(b, key, v) {
+  const u = S.layout.unit;
+  const defRaw = key === 'padding' ? defaultPadding(b.kind === 'empty' ? 'text' : b.kind) : imagePadding({ ...(b.node || {}), image_padding: undefined });
+  const def = parseBox(defRaw, u);
+  const dv = [def.t, def.r, def.b, def.l].map((x) => Math.round(x * 1000) / 1000);
+  if (padEq(v, dv)) return undefined;
+  return v.every((x) => Math.abs(x - v[0]) < 0.001) ? v[0] : v;
+}
+function padAlignState(bs) {
+  if (bs.length < 2 || bs.some((b) => !b.src || b.kind === 'arrow')) return { ok: false, why: 'ボックスだけを選んでください' };
+  const [a, ...rest] = bs;
+  const tp = boxPad4(a, 'padding');
+  const ip = boxPad4(a, 'image_padding');
+  const diff = rest.some((b) => !padEq(boxPad4(b, 'padding'), tp) || !padEq(boxPad4(b, 'image_padding'), ip));
+  return diff ? { ok: true } : { ok: false, why: '文字・画像の余白はもう揃っています' };
+}
+async function runPadAlign() {
+  const bs = (S.sel || []).map(findBox).filter(Boolean);
+  if (!padAlignState(bs).ok) return;
+  const [a, ...rest] = bs;
+  const tp = boxPad4(a, 'padding');
+  const ip = boxPad4(a, 'image_padding');
+  const files = new Set();
+  for (const b of rest) {
+    const doc = S.files[b.src.file].doc;
+    let ch = false;
+    if (!padEq(boxPad4(b, 'padding'), tp)) {
+      setProp(doc, b.src.path, 'padding', padForNode(b, 'padding', tp));
+      ch = true;
+    }
+    if (!padEq(boxPad4(b, 'image_padding'), ip)) {
+      setProp(doc, b.src.path, 'image_padding', padForNode(b, 'image_padding', ip));
+      ch = true;
+    }
+    if (ch) files.add(b.src.file);
+  }
+  for (const f of files) await fileChanged(f);
+  applyView();
+  renderProps();
 }
 // ---- プロットの高さ・幅を揃える：最初に選んだグラフのプロット（軸で囲まれた部分）の高さ・幅を、ほかのグラフのボックスに記録する（plot_height・plot_width）。
 // 描くときは、高さは上の余白のみ、幅は右の余白のみを変えて揃える（graph.js）。下の余白（横軸ラベル側）・左の余白（縦軸ラベル側）・軸ラベルは一切変えない。
@@ -9925,6 +10004,7 @@ async function runAlign(kind) {
   if (DIST_KINDS.includes(kind)) return runDist(kind);
   if (kind === 'plotH') return runPlotAlign();
   if (kind === 'plotW') return runPlotWAlign();
+  if (kind === 'pad') return runPadAlign();
   const bs = (S.sel || []).map(findBox).filter(Boolean);
   if (bs.length < 2) return;
   if (arrowAlignSel()) return runArrowAlign(kind);
@@ -9972,6 +10052,8 @@ const ALIGN_ICONS = {
   // プロットの高さ：L 字の軸と、縦の両矢印。プロットの幅：L 字の軸と、横の両矢印
   plotH: '<path d="M5 3v16h16"/><path d="M13 6v10"/><path d="M10.5 8.5L13 6l2.5 2.5"/><path d="M10.5 13.5L13 16l2.5-2.5"/>',
   plotW: '<path d="M5 3v16h16"/><path d="M8 11h10"/><path d="M10.5 8.5L8 11l2.5 2.5"/><path d="M15.5 8.5L18 11l-2.5 2.5"/>',
+  // 余白を揃える：外枠と内側の余白枠
+  pad: '<rect x="3" y="3" width="18" height="18" rx="1.5"/><rect x="7" y="7" width="10" height="10" rx="1" stroke-dasharray="2.5 2"/>',
   // 等間隔：等しい間隔の 3 つの点。ペア：同じ間隔の 2 つの点の組を 2 つ
   distH: '<circle cx="4" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="20" cy="12" r="2.2" fill="currentColor"/>',
   distV: '<circle cx="12" cy="4" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="20" r="2.2" fill="currentColor"/>',
@@ -9981,6 +10063,7 @@ const ALIGN_ICONS = {
 const ALIGN_TITLES = {
   plotH: 'グラフの、有意差の記号などを含めたプロットの高さ（記号のいちばん上から横軸まで）を、最初に選んだグラフに揃える。縦軸の長さのみ増減し、軸ラベルや下の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
   plotW: 'グラフのプロットの幅（横軸の長さ）を、最初に選んだグラフに揃える。横軸の長さのみ増減し、軸ラベルや左の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
+  pad: '文字の余白・画像の余白の設定を、最初に選んだボックスと同じ値に統一する',
   distH: '左右に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   distV: '上下に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   pairH: '左右の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',
@@ -10018,7 +10101,7 @@ function alignBar() {
   mid.append(h('span', 'ab-dot'), mk('center'));
   cross.append(h('span'), mk('top'), h('span'), mk('left'), mid, mk('right'), h('span'), mk('bottom'), h('span'));
   const sizes = h('div', 'ab-sizes');
-  sizes.append(mk('h'), mk('w'), mk('plotH'), mk('plotW'));
+  sizes.append(mk('h'), mk('w'), mk('plotH'), mk('plotW'), mk('pad'));
   // 等間隔（横・縦）と、ペアの間隔（横・縦）
   const dist = h('div', 'ab-dist');
   dist.append(mk('distH'), mk('pairH'), mk('distV'), mk('pairV'));
@@ -10032,6 +10115,7 @@ function alignBar() {
     ['scale', '拡大・縮小', '選んだ範囲全体を、現在の比率を保って縦のみ／横のみ拡大・縮小する'],
     ['ratio', '隣で比率', 'ドラッグした境界線のすぐ両隣だけで比率を変える（内側の既定）'],
     ['margin', '余白を作る', 'ドラッグした辺から内側へ新しい空きの行（列）を作り、選んだ範囲を縮める'],
+    ['trim', '余白を詰める', '内側へドラッグすると空きを作らず隣接するボックスを伸ばして詰め、外側へドラッグすると隣の空き（余白）だけを詰める'],
   ];
   for (const [m, label, tip] of EDGE_MODES) {
     const b = h('button', 'ab-edge-btn', label);
