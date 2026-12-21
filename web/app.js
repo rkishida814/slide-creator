@@ -6254,10 +6254,10 @@ function resizeAlong(c, dir, v, extra = [], dry = false) {
         // 描き直しを待てるよう、終わったら true になる Promise を返す
         return Promise.all([...files].map((f) => fileChanged(f))).then(() => true);
       };
-      // 縮めるとき：下（右）のボックスの大きさは変えない（上・左へずれる）。空いた分は、この並びのいちばん下（右）の空きのボックスが受け取る
+      // 縮めるとき：下（右）のボックスの大きさは変えない（上・左へずれる）。空いた分は、この並びのいちばん下（右）の空きのボックス（中がすべて空きの分割枠も含む）が受け取る
       if (delta < 0) {
         let j = -1;
-        for (let t = sibs.length - 1; t > i; t--) if (sibs[t].kind === 'empty') { j = t; break; }
+        for (let t = sibs.length - 1; t > i; t--) if (isEmptySpace(sibs[t])) { j = t; break; }
         if (j >= 0) {
           change(j, -delta);
           return commit();
@@ -6269,10 +6269,10 @@ function resizeAlong(c, dir, v, extra = [], dry = false) {
         addEmpty = q;
         return commit();
       }
-      // 伸ばすとき：下（右）のボックスは押し下げ、その分は、下のほうの空きのボックスから取る。
+      // 伸ばすとき：下（右）のボックスは押し下げ、その分は、下のほうの空きのボックス（中がすべて空きの分割枠も含む）から取る。
       // この並びの空きで足りなければ、この並びごと伸ばし、外側の並びの空きから取る
       if (delta > 0) {
-        const empties = sibs.map((b, j) => [b, j]).filter(([b, j]) => j > i && b.kind === 'empty');
+        const empties = sibs.map((b, j) => [b, j]).filter(([b, j]) => j > i && isEmptySpace(b));
         const room = empties.reduce((a, [b]) => a + L(b), 0);
         if (room >= delta - 1e-6) {
           let need = delta;
@@ -9431,7 +9431,7 @@ function movePlan(b, dir, d, rect) {
   const ahead = d > 0 ? i + 1 : i - 1;
   const k = kids[ahead];
   if (!k) return null;
-  if (k.kind !== 'empty') {
+  if (!isEmptySpace(k)) {
     // すぐ隣がテキストのボックスなら、文字の分より余っている所までは詰めて取れる
     const need = k.kind === 'text' && isLeaf(k) ? (dir === 'rows' ? textNeed(k) : textNeedW(k)) : null;
     if (need == null || L(k) - need < m - 0.005) return null;
@@ -9441,12 +9441,12 @@ function movePlan(b, dir, d, rect) {
   let ins = -1;
   if (d > 0) {
     // 下・右へ動かす：空いた上・左は、空きのボックスにする
-    if (kids[i - 1]?.kind === 'empty') lens[i - 1] += m;
+    if (isEmptySpace(kids[i - 1])) lens[i - 1] += m;
     else ins = i;
   } else {
     // 上・左へ動かす：空いた下・右は詰める（この並びのいちばん下・右の空きのボックスが受け取る）
     let j = -1;
-    for (let t = kids.length - 1; t > i; t--) if (kids[t].kind === 'empty') { j = t; break; }
+    for (let t = kids.length - 1; t > i; t--) if (isEmptySpace(kids[t])) { j = t; break; }
     if (j >= 0) lens[j] += m;
     else ins = kids.length;
   }
