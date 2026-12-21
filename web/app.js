@@ -2244,6 +2244,36 @@ function splitOffEnd(box, dir, len) {
   return fileChanged(file).then(() => true);
 }
 
+// 上下（左右）に分けた中にないボックスの、上（左）の縁を内側へドラッグしたとき：
+// ボックスを上下（左右）に分け、上（左）を新しい空きのボックス（長さ len）、下（右）を元の中身にする
+function splitOffStart(box, dir, len) {
+  if (!box || !box.src || box.free || !isLeaf(box)) return null;
+  const L = dir === 'rows' ? box.rect.h : box.rect.w;
+  if (!(len >= 0.01) || L - len < 0.01) return null;
+  const u = S.layout.unit;
+  const { file, path: ypath, mode } = box.src;
+  const ydoc = S.files[file].doc;
+  let pn = writtenNode(box);
+  if (typeof pn === 'string') pn = { text: pn };
+  const content = Object.fromEntries(Object.entries(pn || {}).filter(([k]) => !FRAME_KEYS.includes(k)));
+  const ratio = [`${round2(len)}${u}`, 1];
+  const children = [{}, content];
+  if (mode === 'direct') {
+    const keep = Object.fromEntries(Object.entries(pn || {}).filter(([k]) => FRAME_KEYS.includes(k)));
+    replaceNode(ydoc, ypath, { ...keep, split: dir, ratio, children });
+  } else {
+    for (const k of CONTENT_KEYS) setProp(ydoc, ypath, k, null);
+    for (const k of Object.keys(content)) if (!CONTENT_KEYS.includes(k)) setProp(ydoc, ypath, k, null);
+    setProp(ydoc, ypath, 'split', dir);
+    setProp(ydoc, ypath, 'ratio', ratio);
+    setProp(ydoc, ypath, 'children', children);
+  }
+  const path = box.path;
+  if (S.inline?.path === path) S.inline.path = `${path}.1`;
+  setSel((S.sel || []).map((x) => (x === path ? `${path}.1` : x)));
+  return fileChanged(file).then(() => true);
+}
+
 function fitBoxHeight(box, need, minRest, dry = false) {
   const u = S.layout.unit;
   const path = box.path;
@@ -3480,7 +3510,7 @@ function splitEdgeAt(e) {
   const { x, y } = canvasPoint(e);
   const tol = pxToUnit(5);
   let best = null;
-  let end = null; // 並びのいちばん下（右）のボックスの下（右）の縁。境界が無いときだけ使う
+  let end = null; // 並びのいちばん上・下（左・右）の縁。境界が無いときだけ使う
   for (const p of slide.boxes) {
     const dir = p.node?.split;
     if (p.kind !== 'split' || !p.src || p.free || (dir !== 'rows' && dir !== 'cols')) continue;
@@ -3494,6 +3524,11 @@ function splitEdgeAt(e) {
       const hit = dir === 'rows' ? Math.abs(y - at) <= tol && x >= R.x && x <= R.x + R.w : Math.abs(x - at) <= tol && y >= R.y && y <= R.y + R.h;
       if (hit && (!best || p.depth > best.p.depth)) best = { p, kids, i, dir, at };
     }
+    // いちばん上（左）の縁：内側へドラッグすると、先頭に新しい空きの行（列）を足す
+    const first = kids[0].rect;
+    const atS = dir === 'rows' ? first.y : first.x;
+    const hitS = dir === 'rows' ? Math.abs(y - atS) <= tol && x >= first.x && x <= first.x + first.w : Math.abs(x - atS) <= tol && y >= first.y && y <= first.y + first.h;
+    if (hitS && (!end || p.depth > end.p.depth)) end = { p, kids, i: 0, dir, at: atS, start: true };
     // いちばん下（右）の縁：ドラッグで縮めると、空いた分が新しい空きのボックスになる（resizeAlong）
     const last = kids[kids.length - 1].rect;
     const atE = dir === 'rows' ? last.y + last.h : last.x + last.w;
@@ -3501,12 +3536,15 @@ function splitEdgeAt(e) {
     if (hitE && (!end || p.depth > end.p.depth)) end = { p, kids, i: kids.length - 1, dir, at: atE, end: true };
   }
   if (best || end) return best || end;
-  // 上下（左右）に分けた中にないボックスの、下（右）の縁：縮めると、ボックスを分けて下（右）を空きにする
+  // 上下（左右）に分けた中にないボックスの上・下（左・右）の縁：内側へドラッグすると、ボックスを分けて空きのボックスを足す
   for (const b of slide.boxes) {
     if (!b.src || b.free || !isLeaf(b)) continue;
     const r = b.rect;
     for (const dir of ['rows', 'cols']) {
       if (sizeCtrl(b, dir)) continue; // 分けた中にあるものは、上の境界・縁で扱う
+      const atS = dir === 'rows' ? r.y : r.x;
+      const hitS = dir === 'rows' ? Math.abs(y - atS) <= tol && x >= r.x && x <= r.x + r.w : Math.abs(x - atS) <= tol && y >= r.y && y <= r.y + r.h;
+      if (hitS) return { p: null, leaf: b, kids: [b], i: 0, dir, at: atS, start: true };
       const at = dir === 'rows' ? r.y + r.h : r.x + r.w;
       const hit = dir === 'rows' ? Math.abs(y - at) <= tol && x >= r.x && x <= r.x + r.w : Math.abs(x - at) <= tol && y >= r.y && y <= r.y + r.h;
       if (hit) return { p: null, leaf: b, kids: [b], i: 0, dir, at, end: true };
@@ -3517,11 +3555,19 @@ function splitEdgeAt(e) {
 // 境界を pos まで動かしたときの位置（両側の部分が細くなりすぎないように止める）
 function edgePos(ed, pos) {
   const k = (b) => (ed.dir === 'rows' ? [b.rect.y, b.rect.h] : [b.rect.x, b.rect.w]);
-  const [s0] = k(ed.kids[ed.i]);
+  const [s0, l0] = k(ed.kids[ed.i]);
   // 空きのボックスは、潰しきれる（0 まで縮める。細く残った空きは、描き直したあとに片付ける）。ほかのボックスは細くなりすぎないように止める
   const m0 = pxToUnit(12);
   // 上下の分割では、テキストのボックスを、文字と余白が収まる高さより縮めない
   const need = (b) => (ed.dir === 'rows' ? textNeed(b) || 0 : 0);
+  // いちばん上（左）の縁は、内側（下・右）へ動かす向きにだけ動かす
+  if (ed.start) {
+    const emptyRoom = ed.kids.slice(1).reduce((a, b) => a + (isEmptySpace(b) ? k(b)[1] : 0), 0);
+    const headMin = isEmptySpace(ed.kids[0]) ? 0 : Math.max(m0, need(ed.kids[0]));
+    const headRoom = Math.max(0, l0 - headMin);
+    const hi = ed.at + emptyRoom + headRoom;
+    return Math.max(ed.at, Math.min(hi, pos));
+  }
   // いちばん下（右）の縁は、縮める向きにだけ動かす
   if (ed.end) return Math.max(Math.min(s0 + Math.max(m0, need(ed.kids[ed.i])), ed.at), Math.min(ed.at, pos));
   const [s1, l1] = k(ed.kids[ed.i + 1]);
@@ -3540,7 +3586,7 @@ function edgeGuide(ed, pos) {
 // （例：各段の「時刻｜内容」の境界を、段を選んでまとめてずらす）
 function linkedEdges(ed) {
   const sel = (S.sel || []).map(findBox).filter(Boolean);
-  if (ed.end || sel.length < 2 || !sel.some((b) => within(b, ed.p))) return [ed];
+  if (ed.end || ed.start || sel.length < 2 || !sel.some((b) => within(b, ed.p))) return [ed];
   const slide = curSlide();
   const tol = pxToUnit(3);
   const out = [ed];
@@ -3570,6 +3616,11 @@ function edgeDelta(eds, pos) {
 function moveSplitEdges(eds, pos) {
   const d = edgeDelta(eds, pos);
   if (Math.abs(d) < 1e-4) return;
+  if (eds[0].start) {
+    const e = eds[0];
+    if (e.leaf) return splitOffStart(e.leaf, e.dir, d);
+    return prependEmpty(e.p, e.kids, e.dir, d);
+  }
   if (eds[0].end) {
     const e = eds[0];
     const L = e.dir === 'rows' ? e.kids[e.i].rect.h : e.kids[e.i].rect.w;
@@ -3604,6 +3655,62 @@ function edgeRatio(ed, d) {
     ratio[j] = 1;
   }
   return ratio;
+}
+// 並びの先頭に長さ d の新しい空きのボックスを足す。
+// 足した分は、まず同じ並びの後ろ（下・右）の空きのボックスを縮めて取り（既存の行・列の大きさを保つ）、
+// 空きで足りない分だけ元の先頭のボックスを縮める
+function prependEmpty(p, kids, dir, d) {
+  const u = S.layout.unit;
+  const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
+  const lens = kids.map(L);
+  let need = d;
+  for (let j = kids.length - 1; j >= 1 && need > 1e-6; j--) {
+    if (!isEmptySpace(kids[j])) continue;
+    const take = Math.min(lens[j], need);
+    lens[j] -= take;
+    need -= take;
+  }
+  if (need > 1e-6) lens[0] = Math.max(0, lens[0] - need);
+  const removed = new Set();
+  for (let j = kids.length - 1; j >= 0; j--) if (isEmptySpace(kids[j]) && lens[j] < 0.01) removed.add(j);
+  const r0 = Array.isArray(p.node?.ratio) && p.node.ratio.length === kids.length ? p.node.ratio : null;
+  const ratio = [`${round2(d)}${u}`];
+  const kept = [];
+  for (let j = 0; j < kids.length; j++) {
+    if (removed.has(j)) continue;
+    kept.push(j);
+    ratio.push(r0 && typeof r0[j] === 'string' ? `${round2(lens[j])}${u}` : round4(lens[j]));
+  }
+  if (ratio.every((x) => typeof x === 'string')) {
+    const j = kept.map((orig, idx) => [kids[orig], idx + 1]).reverse().find(([k]) => isEmptySpace(k))?.[1] ?? ratio.length - 1;
+    ratio[j] = 1;
+  }
+  const doc = S.files[p.src.file].doc;
+  const seq = doc.getIn([...p.src.path, 'children'], true);
+  if (p.src.mode === 'direct' && YAML.isSeq(seq) && seq.items.length === kids.length) {
+    for (let j = kids.length - 1; j >= 0; j--) if (removed.has(j)) seq.items.splice(j, 1);
+    const emptyNode = doc.createNode({});
+    emptyNode.flow = true;
+    seq.items.unshift(emptyNode);
+  } else {
+    const cur = plain(p.node.children || []);
+    setProp(doc, p.src.path, 'children', [{}, ...cur.filter((_, j) => !removed.has(j))]);
+  }
+  setProp(doc, p.src.path, 'ratio', ratio);
+  // 選んでいるボックスのパスを、先頭追加と空き削除のあとの番号に合わせる
+  const pre = `${p.path}.`;
+  const idxMap = new Map(kept.map((orig, idx) => [orig, idx + 1]));
+  const remap = (x) => {
+    if (!x.startsWith(pre)) return x;
+    const rest = x.slice(pre.length).split('.');
+    const next = idxMap.get(+rest[0]);
+    if (next == null) return null;
+    rest[0] = String(next);
+    return pre + rest.join('.');
+  };
+  if (S.inline?.path) S.inline.path = remap(S.inline.path) || S.inline.path;
+  setSel((S.sel || []).map(remap).filter(Boolean));
+  return fileChanged(p.src.file);
 }
 
 const normRect = (p, q) => ({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(q.x - p.x), h: Math.abs(q.y - p.y) });
