@@ -139,7 +139,7 @@ async function openSource(source) {
     $('#empty').hidden = true;
     $('#btn-export').disabled = false;
     await rebuild();
-    status('');
+    if (!S.error && !S.lastImageMsg && !S.graphBusy?.size) status('');
   } catch (e) {
     status(e.message, true);
   } finally {
@@ -190,7 +190,7 @@ function collectImages(node, out) {
 }
 
 async function loadImage(src) {
-  if (S.imageSizes.has(src)) return;
+  if (isGraphSrc(src) || S.imageSizes.has(src)) return;
   try {
     const url = CONV_RE.test(src) ? URL.createObjectURL(await heicBlob(src)) : await S.source.imageURL(src);
     // decode() は画面が隠れていると終わらないことがあるので、onload で待つ
@@ -405,6 +405,7 @@ function layoutSig() {
 
 async function rebuild() {
   const sig0 = layoutSig();
+  let notice = null;
   try {
     const templates = {};
     for (const [name, f] of Object.entries(S.files)) {
@@ -439,14 +440,14 @@ async function rebuild() {
       const job = prepareGraphs(resolved);
       const quick = await Promise.race([job.then(() => true), new Promise((r) => setTimeout(() => r(false), 400))]);
       if (!quick) {
-        status('グラフを描いています…（graph-app をしばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）');
+        notice = { msg: 'グラフを描いています…（graph-app をしばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）', err: false };
         job.then((changed) => changed && rebuild());
       }
     }
     // 使っている画像のうち読めないものがあれば、名前と理由を知らせる（同じ知らせは繰り返さない）
-    const bad = [...srcs].filter((x) => S.imageSizes.get(x) === null).map((x) => `${x.split('/').pop()}（${S.imageErrors.get(x) || '理由は分かりません'}）`);
+    const bad = [...srcs].filter((x) => !isGraphSrc(x) && S.imageSizes.get(x) === null).map((x) => `${x.split('/').pop()}（${S.imageErrors.get(x) || '理由は分かりません'}）`);
     const msg = (bad.length ? `読めない画像があります：${bad.slice(0, 3).join('、')}${bad.length > 3 ? ` ほか ${bad.length - 3} 枚` : ''}` : '') || S.graphMsg;
-    if (msg && msg !== S.lastImageMsg) status(msg, true);
+    if (msg && msg !== S.lastImageMsg) notice = { msg, err: true };
     S.lastImageMsg = msg;
     // 選択肢には、フォルダの画像に加えて layout.yaml で使っている画像も入れる（Web 上のフォルダは一覧できないため）
     for (const x of srcs) if (!S.assets.includes(x)) S.assets.push(x);
@@ -468,7 +469,9 @@ async function rebuild() {
     if (S.inline && next.length === 1 && next[0] !== S.inline.path && near(S.inline.path) === next[0]) S.inline.path = next[0];
     setSel(next.length === 1 && isLeaf(findBox(next[0])) ? next : []);
   }
-  status(S.error || '', !!S.error);
+  if (S.error) status(S.error, true);
+  else if (notice) status(notice.msg, notice.err);
+  else status('');
   renderSlideTabs();
   // プレビューに直接書いている途中の書き込み。描き直すと書く欄が作り直されるので、描き直さない（書き終えたときに描き直す）。
   // ただし、ほかの書き込み（余白のボックスを作るなど）と重なってボックスの配置が変わったときは描き直す
@@ -8749,21 +8752,24 @@ function buildSupport(box) {
     if (node().image != null) item('画像を外す', () => setImage(undefined));
     const list = h('div', 'rich-imgs');
     imgMenu.append(list);
-    // HEIC は、まだ読み込んでいないものは名前だけ出す（全部を変えると時間がかかるので）。読み込んだものは縮小画像で出す
+    // HEIC と未描画のグラフ YAML は、まだ画像化していないものは名前だけ出す（全部を変えると時間がかかる・YAML は <img> として読めないため）。画像化済みのものは縮小画像で出す
     const heics = (S.heics || []).filter((x) => !S.imageURLs.get(x));
-    const imgs = [...new Set([...S.assets, ...(S.heics || []).filter((x) => S.imageURLs.get(x))])];
-    if (!imgs.length && !heics.length) list.append(h('div', 'note', 'フォルダに画像がありません'));
-    for (const a of heics) {
-      const b = h('button', 'rich-btn rich-item rich-thumb');
-      b.type = 'button';
-      b.title = a;
-      b.append(h('span', 'heic-mark', 'HEIC'), h('span', 'name', a.split('/').pop()));
-      b.onmousedown = (ev) => {
-        ev.preventDefault();
-        imgMenu.hidden = true;
-        setImage(a);
-      };
-      list.append(b);
+    const graphs = S.assets.filter((x) => isGraphSrc(x) && !S.imageURLs.get(x));
+    const imgs = [...new Set([...S.assets.filter((x) => !isGraphSrc(x) || S.imageURLs.get(x)), ...(S.heics || []).filter((x) => S.imageURLs.get(x))])];
+    if (!imgs.length && !heics.length && !graphs.length) list.append(h('div', 'note', 'フォルダに画像がありません'));
+    for (const [mark, arr] of [['YAML', graphs], ['HEIC', heics]]) {
+      for (const a of arr) {
+        const b = h('button', 'rich-btn rich-item rich-thumb');
+        b.type = 'button';
+        b.title = a;
+        b.append(h('span', 'heic-mark', mark), h('span', 'name', a.split('/').pop()));
+        b.onmousedown = (ev) => {
+          ev.preventDefault();
+          imgMenu.hidden = true;
+          setImage(a);
+        };
+        list.append(b);
+      }
     }
     Promise.all(imgs.map(loadImage)).then(() => {
       for (const a of imgs) {
