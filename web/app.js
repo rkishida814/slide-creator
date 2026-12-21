@@ -84,6 +84,7 @@ const S = {
   lineKind: 'arrow', // 線の道具で引くもの（arrow 矢印 / line 直線 / curve 曲線）
   curveDraw: null, // 曲線を引いている途中：{ pts: クリックした点 }
   sel: [], // 選択中のボックスの path（複数のこともある）
+  edgeMode: null, // 複数選択時の境界・外周ドラッグの動作（null: 外周はスライド・内側は隣で比率 / 'slide' / 'scale' / 'ratio' / 'margin'）
   zoom: 1,
   outline: true,
   imageSizes: new Map(),
@@ -3552,89 +3553,142 @@ function splitEdgeAt(e) {
   }
   return null;
 }
+// 複数選択しているとき、同じ並びで連続する行（列）を選んでいるなら [先頭, 末尾] を返す
+function edgeSelRange(ed, sel) {
+  if (!ed.p || sel.length < 2) return null;
+  const hits = [];
+  for (let j = 0; j < ed.kids.length; j++) if (sel.some((b) => within(b, ed.kids[j]))) hits.push(j);
+  if (!hits.length) return null;
+  const a = hits[0];
+  const b = hits[hits.length - 1];
+  if (b - a + 1 !== hits.length) return null;
+  return [a, b];
+}
+// この境界・外周をドラッグしたときの実効モードと対象範囲を決める。
+// ・複数選択しているとき：選択範囲に含まれるものだけが動く。パネルでモードを選んでいればそれを使い、
+//   選んでいなければ外周ラインは 'slide'、内側の境界線は 'ratio' を既定にする。
+// ・未選択または 1 つだけ選択のとき：内側の境界線は常に 'ratio'（両隣のみ）、外周は常に 'margin'（接する 1 ボックスに余白を作る）。
+function resolveEdgeOp(ed) {
+  if (ed.leaf) {
+    if (ed.multiBlock) return { mode: 'none' };
+    return { mode: 'margin', side: ed.start ? 'before' : 'after', range: [0, 0] };
+  }
+  if (ed.multiBlock) return { mode: 'none' };
+  if (ed.selRange) {
+    const [a, b] = ed.selRange;
+    let side = 'none';
+    if (ed.start) side = a === 0 ? 'before' : 'none';
+    else if (ed.end) side = b === ed.kids.length - 1 ? 'after' : 'none';
+    else if (ed.i === b) side = 'after';
+    else if (ed.i + 1 === a) side = 'before';
+    else if (ed.i >= a && ed.i < b) side = 'inner';
+    if (side === 'none') return { mode: 'none' };
+    const isOuter = side === 'before' || side === 'after';
+    let mode = S.edgeMode || (isOuter ? 'slide' : 'ratio');
+    if (side === 'inner') mode = 'ratio';
+    return { mode, side, range: [a, b] };
+  }
+  if (ed.start || ed.end) return { mode: 'margin', side: ed.start ? 'before' : 'after', range: [ed.i, ed.i] };
+  return { mode: 'ratio', side: 'inner', range: [ed.i, ed.i] };
+}
 // 境界を pos まで動かしたときの位置（両側の部分が細くなりすぎないように止める）
 function edgePos(ed, pos) {
+  const op = resolveEdgeOp(ed);
+  if (op.mode === 'none') return ed.at;
   const k = (b) => (ed.dir === 'rows' ? [b.rect.y, b.rect.h] : [b.rect.x, b.rect.w]);
-  const [s0, l0] = k(ed.kids[ed.i]);
-  // 空きのボックスは、潰しきれる（0 まで縮める。細く残った空きは、描き直したあとに片付ける）。ほかのボックスは細くなりすぎないように止める
   const m0 = pxToUnit(12);
-  // 上下の分割では、テキストのボックスを、文字と余白が収まる高さより縮めない
   const need = (b) => (ed.dir === 'rows' ? textNeed(b) || 0 : 0);
-  // いちばん上（左）の縁は、内側（下・右）へ動かす向きにだけ動かす
-  if (ed.start) {
-    const emptyRoom = ed.kids.slice(1).reduce((a, b) => a + (isEmptySpace(b) ? k(b)[1] : 0), 0);
-    const headMin = isEmptySpace(ed.kids[0]) ? 0 : Math.max(m0, need(ed.kids[0]));
-    const headRoom = Math.max(0, l0 - headMin);
-    const hi = ed.at + emptyRoom + headRoom;
-    return Math.max(ed.at, Math.min(hi, pos));
-  }
-  // いちばん下（右）の縁は、縮める向きにだけ動かす
   const minOf = (b) => (isEmptySpace(b) ? 0 : Math.max(m0, need(b)));
-  if (ed.span) {
-    const [a, b] = ed.span;
-    let sum = 0;
-    let minScale = 0;
-    for (let j = a; j <= b; j++) {
-      const lj = k(ed.kids[j])[1];
-      sum += lj;
-      if (lj > 0) minScale = Math.max(minScale, minOf(ed.kids[j]) / lj);
-    }
-    const lo = ed.at - sum * (1 - Math.min(1, minScale));
-    if (ed.end) return Math.max(lo, Math.min(ed.at, pos));
-    const [s1, l1] = k(ed.kids[b + 1]);
-    const hi = Math.max(s1 + l1 - minOf(ed.kids[b + 1]), ed.at);
+  if (op.mode === 'ratio') {
+    if (ed.start || ed.end) return ed.at;
+    const [s0] = k(ed.kids[ed.i]);
+    const [s1, l1] = k(ed.kids[ed.i + 1]);
+    const lo = Math.min(s0 + minOf(ed.kids[ed.i]), ed.at);
+    const hi = Math.max(s1 + l1 - minOf(ed.kids[ed.i + 1]), ed.at);
     return Math.max(lo, Math.min(hi, pos));
   }
-  if (ed.end) return Math.max(Math.min(s0 + Math.max(m0, need(ed.kids[ed.i])), ed.at), Math.min(ed.at, pos));
-  const [s1, l1] = k(ed.kids[ed.i + 1]);
-  let lo = s0 + minOf(ed.kids[ed.i]);
-  let hi = s1 + l1 - minOf(ed.kids[ed.i + 1]);
-  lo = Math.min(lo, ed.at); // すでに文字があふれていても、いまの位置からは動かせるようにする
-  hi = Math.max(hi, ed.at);
+  const [a, b] = op.range;
+  if (op.mode === 'slide') {
+    let roomBefore = 0;
+    for (let j = a - 1; j >= 0 && isEmptySpace(ed.kids[j]); j--) roomBefore += k(ed.kids[j])[1];
+    let roomAfter = 0;
+    for (let j = b + 1; j < ed.kids.length && isEmptySpace(ed.kids[j]); j++) roomAfter += k(ed.kids[j])[1];
+    return Math.max(ed.at - roomBefore, Math.min(ed.at + roomAfter, pos));
+  }
+  let sum = 0;
+  let minScale = 0;
+  for (let j = a; j <= b; j++) {
+    const lj = k(ed.kids[j])[1];
+    sum += lj;
+    if (lj > 0) minScale = Math.max(minScale, minOf(ed.kids[j]) / lj);
+  }
+  const shrinkMax = sum * (1 - Math.min(1, minScale));
+  if (op.mode === 'margin') {
+    if (op.side === 'before') return Math.max(ed.at, Math.min(ed.at + shrinkMax, pos));
+    return Math.max(ed.at - shrinkMax, Math.min(ed.at, pos));
+  }
+  // mode === 'scale'
+  if (op.side === 'after') {
+    const lo = ed.at - shrinkMax;
+    const hi = ed.end ? ed.at : Math.max(k(ed.kids[b + 1])[0] + k(ed.kids[b + 1])[1] - minOf(ed.kids[b + 1]), ed.at);
+    return Math.max(lo, Math.min(hi, pos));
+  }
+  const hi = ed.at + shrinkMax;
+  const lo = ed.start ? ed.at : Math.min(k(ed.kids[a - 1])[0] + minOf(ed.kids[a - 1]), ed.at);
   return Math.max(lo, Math.min(hi, pos));
 }
 function edgeGuide(ed, pos) {
   const R = (ed.p || ed.leaf).rect;
   return ed.dir === 'rows' ? { x1: R.x, y1: pos, x2: R.x + R.w, y2: pos } : { x1: pos, y1: R.y, x2: pos, y2: R.y + R.h };
 }
-// 複数選択しているとき、同じ並びで連続する 2 つ以上の行（列）を選び、その末尾の境界をドラッグしているなら [先頭, 末尾] を返す
-function edgeSpanOf(ed, sel) {
-  if (!ed.p || ed.start || sel.length < 2) return null;
-  const hits = [];
-  for (let j = 0; j < ed.kids.length; j++) if (sel.some((b) => within(b, ed.kids[j]))) hits.push(j);
-  if (hits.length < 2) return null;
-  const a = hits[0];
-  const b = hits[hits.length - 1];
-  if (b - a + 1 !== hits.length || b !== ed.i) return null;
-  return [a, b];
-}
-// 複数のボックスを選んでいるときは、選んだボックスを含む分割のうち、同じ向きで同じ位置にある境界もまとめて動かす
-// （例：各段の「時刻｜内容」の境界を、段を選んでまとめてずらす）
+// 複数のボックスを選んでいるときは、選んだボックスを含む分割のうち、同じ向きで同じ位置にある境界・外周もまとめて動かす。
+// 複数選択中に選択外の線をドラッグした場合は動かさない（選択されたもののみが動く）
 function linkedEdges(ed) {
   const sel = (S.sel || []).map(findBox).filter(Boolean);
-  if (ed.start || sel.length < 2 || !ed.p || !sel.some((b) => within(b, ed.p))) return [ed];
-  ed.span = edgeSpanOf(ed, sel);
-  if (ed.end) return [ed];
+  if (sel.length < 2) return [ed];
+  if (!ed.p) {
+    if (!sel.some((b) => b.path === ed.leaf?.path)) return [{ ...ed, multiBlock: true }];
+    return [ed];
+  }
   const slide = curSlide();
   const tol = pxToUnit(3);
-  const out = [ed];
+  const out = [];
   for (const p of slide.boxes) {
-    if (p.path === ed.p.path || p.kind !== 'split' || !p.src || p.free || p.node?.split !== ed.dir) continue;
+    if (p.kind !== 'split' || !p.src || p.free || p.node?.split !== ed.dir) continue;
     if (!sel.some((b) => within(b, p))) continue;
     const kids = slide.boxes.filter((b) => b.parent === p.path);
     if (kids.length < 2 || kids.length !== (p.node.children || []).length) continue;
+    const first = kids[0].rect;
+    const atS = ed.dir === 'rows' ? first.y : first.x;
+    if (Math.abs(atS - ed.at) <= tol) {
+      const sub = { p, kids, i: 0, dir: ed.dir, at: atS, start: true };
+      sub.selRange = edgeSelRange(sub, sel);
+      if (resolveEdgeOp(sub).mode !== 'none') out.push(sub);
+      continue;
+    }
+    const last = kids[kids.length - 1].rect;
+    const atE = ed.dir === 'rows' ? last.y + last.h : last.x + last.w;
+    if (Math.abs(atE - ed.at) <= tol) {
+      const sub = { p, kids, i: kids.length - 1, dir: ed.dir, at: atE, end: true };
+      sub.selRange = edgeSelRange(sub, sel);
+      if (resolveEdgeOp(sub).mode !== 'none') out.push(sub);
+      continue;
+    }
     for (let i = 0; i + 1 < kids.length; i++) {
       const a = kids[i].rect;
       const b = kids[i + 1].rect;
       const at = ed.dir === 'rows' ? (a.y + a.h + b.y) / 2 : (a.x + a.w + b.x) / 2;
       if (Math.abs(at - ed.at) <= tol) {
         const sub = { p, kids, i, dir: ed.dir, at };
-        sub.span = edgeSpanOf(sub, sel);
-        out.push(sub);
+        sub.selRange = edgeSelRange(sub, sel);
+        if (resolveEdgeOp(sub).mode !== 'none') out.push(sub);
       }
     }
   }
-  return out;
+  if (!out.length) return [{ ...ed, multiBlock: true }];
+  // 同じ向きの入れ子がある場合、外側と内側を二重に動かさない（最も深い対象のみ残す）
+  const filtered = out.filter((e) => !out.some((o) => o !== e && o.p.path.startsWith(`${e.p.path}.`)));
+  return filtered.length ? filtered : out;
 }
 // 動かす量。どの境界も、両側のボックスが細くなりすぎない範囲にする
 function edgeDelta(eds, pos) {
@@ -3648,140 +3702,47 @@ function edgeDelta(eds, pos) {
 function moveSplitEdges(eds, pos) {
   const d = edgeDelta(eds, pos);
   if (Math.abs(d) < 1e-4) return;
-  if (eds[0].start) {
+  if (eds.length === 1 && eds[0].leaf) {
     const e = eds[0];
-    if (e.leaf) return splitOffStart(e.leaf, e.dir, d);
-    return prependEmpty(e.p, e.kids, e.dir, d);
-  }
-  if (eds[0].end && !eds[0].span) {
-    const e = eds[0];
-    const L = e.dir === 'rows' ? e.kids[e.i].rect.h : e.kids[e.i].rect.w;
-    if (e.leaf) return splitOffEnd(e.leaf, e.dir, L + d);
-    return resizeAlong({ p: e.p, kids: e.kids, i: e.i, child: e.kids[e.i] }, e.dir, L + d);
-  }
-  // 複数選択した連続する行（列）の末尾の境界をドラッグしたとき：選んだ範囲全体を比率を保って拡大・縮小する
-  if (eds.some((e) => e.span)) {
-    const files = new Set();
-    for (const e of eds) {
-      if (e.span) applyEdgeSpan(e, d);
-      else setProp(S.files[e.p.src.file].doc, e.p.src.path, 'ratio', edgeRatio(e, d));
-      files.add(e.p.src.file);
-    }
-    return Promise.all([...files].map((f) => fileChanged(f)));
-  }
-  // 境界を上（左）へ動かして上（左）のボックスを縮めるとき：下（右）のボックスの大きさは変えず（上・左へずれる）、
-  // 空いた分は、並びのいちばん下（右）の空きのボックス（無ければ新しく作る）が受け取る
-  if (eds.length === 1 && d < 0) {
-    const e = eds[0];
-    const L = e.dir === 'rows' ? e.kids[e.i].rect.h : e.kids[e.i].rect.w;
-    return resizeAlong({ p: e.p, kids: e.kids, i: e.i, child: e.kids[e.i] }, e.dir, L + d);
+    if (e.start) return splitOffStart(e.leaf, e.dir, d);
+    const L = e.dir === 'rows' ? e.leaf.rect.h : e.leaf.rect.w;
+    return splitOffEnd(e.leaf, e.dir, L + d);
   }
   const files = new Set();
   for (const e of eds) {
-    setProp(S.files[e.p.src.file].doc, e.p.src.path, 'ratio', edgeRatio(e, d));
+    applyEdgeOp(e, d);
     files.add(e.p.src.file);
   }
   return Promise.all([...files].map((f) => fileChanged(f)));
 }
-// 複数選択した連続範囲 ed.span = [a, b] を、比率を保ったまま合計 +d だけ拡大・縮小する。
-// 広げるときはすぐ後ろのボックスから取り、縮めるときは後ろのボックスの大きさは変えず、後ろの空き（無ければ末尾に新しい空き）に渡す
-function applyEdgeSpan(ed, d) {
-  const [a, b] = ed.span;
-  const L = (x) => (ed.dir === 'rows' ? x.rect.h : x.rect.w);
-  const lens = ed.kids.map(L);
-  const sum = lens.slice(a, b + 1).reduce((s, v) => s + v, 0);
-  if (!(sum > 0)) return;
-  const scale = (sum + d) / sum;
-  for (let j = a; j <= b; j++) lens[j] *= scale;
-  let addEmpty = false;
-  if (d > 0) {
-    lens[b + 1] = Math.max(0, lens[b + 1] - d);
-  } else {
-    let ei = -1;
-    for (let j = ed.kids.length - 1; j > b; j--) if (isEmptySpace(ed.kids[j])) { ei = j; break; }
-    if (ei >= 0) lens[ei] += -d;
-    else {
-      lens.push(-d);
-      addEmpty = true;
-    }
-  }
+// items: [{ orig: number|null, len: number }] の並びで children・ratio・選択パスを更新する
+function writeSplitItems(p, kids, items) {
   const u = S.layout.unit;
-  const r0 = Array.isArray(ed.p.node?.ratio) && ed.p.node.ratio.length === ed.kids.length ? ed.p.node.ratio : null;
-  const ratio = lens.map((l, j) => (j < ed.kids.length && r0 && typeof r0[j] === 'string' ? `${round2(l)}${u}` : round4(l)));
-  if (ratio.every((x) => typeof x === 'string')) {
-    const j = addEmpty ? ratio.length - 1 : ed.kids.map((k, jj) => [k, jj]).reverse().find(([k]) => isEmptySpace(k))?.[1] ?? ratio.length - 1;
-    ratio[j] = 1;
-  }
-  const doc = S.files[ed.p.src.file].doc;
-  if (addEmpty) {
-    const seq = doc.getIn([...ed.p.src.path, 'children'], true);
-    if (ed.p.src.mode === 'direct' && YAML.isSeq(seq)) {
-      const emptyNode = doc.createNode({});
-      emptyNode.flow = true;
-      seq.add(emptyNode);
-    } else setProp(doc, ed.p.src.path, 'children', [...plain(ed.p.node.children || []), {}]);
-  }
-  setProp(doc, ed.p.src.path, 'ratio', ratio);
-}
-function edgeRatio(ed, d) {
-  const L = (b) => (ed.dir === 'rows' ? b.rect.h : b.rect.w);
-  const lens = ed.kids.map(L);
-  lens[ed.i] += d;
-  lens[ed.i + 1] -= d;
-  // 長さで書いてあった部分（文字の高さに合わせたボックスなど）は長さのまま、ほかは長さを比にする
-  const u = S.layout.unit;
-  const r0 = Array.isArray(ed.p.node?.ratio) && ed.p.node.ratio.length === lens.length ? ed.p.node.ratio : null;
-  const ratio = lens.map((l, j) => (r0 && typeof r0[j] === 'string' ? `${round2(l)}${u}` : round4(l)));
-  if (ratio.every((x) => typeof x === 'string')) {
-    const j = ed.kids.map((k, jj) => [k, jj]).reverse().find(([k]) => k.kind === 'empty')?.[1] ?? ratio.length - 1;
-    ratio[j] = 1;
-  }
-  return ratio;
-}
-// 並びの先頭に長さ d の新しい空きのボックスを足す。
-// 足した分は、まず同じ並びの後ろ（下・右）の空きのボックスを縮めて取り（既存の行・列の大きさを保つ）、
-// 空きで足りない分だけ元の先頭のボックスを縮める
-function prependEmpty(p, kids, dir, d) {
-  const u = S.layout.unit;
-  const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
-  const lens = kids.map(L);
-  let need = d;
-  for (let j = kids.length - 1; j >= 1 && need > 1e-6; j--) {
-    if (!isEmptySpace(kids[j])) continue;
-    const take = Math.min(lens[j], need);
-    lens[j] -= take;
-    need -= take;
-  }
-  if (need > 1e-6) lens[0] = Math.max(0, lens[0] - need);
-  const removed = new Set();
-  for (let j = kids.length - 1; j >= 0; j--) if (isEmptySpace(kids[j]) && lens[j] < 0.01) removed.add(j);
+  const kept = items.filter((it) => it.orig == null || !isEmptySpace(kids[it.orig]) || it.len >= 0.01);
   const r0 = Array.isArray(p.node?.ratio) && p.node.ratio.length === kids.length ? p.node.ratio : null;
-  const ratio = [`${round2(d)}${u}`];
-  const kept = [];
-  for (let j = 0; j < kids.length; j++) {
-    if (removed.has(j)) continue;
-    kept.push(j);
-    ratio.push(r0 && typeof r0[j] === 'string' ? `${round2(lens[j])}${u}` : round4(lens[j]));
-  }
+  const ratio = kept.map((it) => (it.orig == null || (r0 && typeof r0[it.orig] === 'string') ? `${round2(it.len)}${u}` : round4(it.len)));
   if (ratio.every((x) => typeof x === 'string')) {
-    const j = kept.map((orig, idx) => [kids[orig], idx + 1]).reverse().find(([k]) => isEmptySpace(k))?.[1] ?? ratio.length - 1;
+    const j = kept.map((it, idx) => [it, idx]).reverse().find(([it]) => it.orig == null || isEmptySpace(kids[it.orig]))?.[1] ?? ratio.length - 1;
     ratio[j] = 1;
   }
   const doc = S.files[p.src.file].doc;
   const seq = doc.getIn([...p.src.path, 'children'], true);
   if (p.src.mode === 'direct' && YAML.isSeq(seq) && seq.items.length === kids.length) {
-    for (let j = kids.length - 1; j >= 0; j--) if (removed.has(j)) seq.items.splice(j, 1);
-    const emptyNode = doc.createNode({});
-    emptyNode.flow = true;
-    seq.items.unshift(emptyNode);
+    const origNodes = [...seq.items];
+    seq.items = kept.map((it) => {
+      if (it.orig != null) return origNodes[it.orig];
+      const emptyNode = doc.createNode({});
+      emptyNode.flow = true;
+      return emptyNode;
+    });
   } else {
     const cur = plain(p.node.children || []);
-    setProp(doc, p.src.path, 'children', [{}, ...cur.filter((_, j) => !removed.has(j))]);
+    setProp(doc, p.src.path, 'children', kept.map((it) => (it.orig != null ? cur[it.orig] : {})));
   }
   setProp(doc, p.src.path, 'ratio', ratio);
-  // 選んでいるボックスのパスを、先頭追加と空き削除のあとの番号に合わせる
   const pre = `${p.path}.`;
-  const idxMap = new Map(kept.map((orig, idx) => [orig, idx + 1]));
+  const idxMap = new Map();
+  kept.forEach((it, idx) => { if (it.orig != null) idxMap.set(it.orig, idx); });
   const remap = (x) => {
     if (!x.startsWith(pre)) return x;
     const rest = x.slice(pre.length).split('.');
@@ -3792,7 +3753,65 @@ function prependEmpty(p, kids, dir, d) {
   };
   if (S.inline?.path) S.inline.path = remap(S.inline.path) || S.inline.path;
   setSel((S.sel || []).map(remap).filter(Boolean));
-  return fileChanged(p.src.file);
+}
+function applyEdgeOp(ed, d) {
+  const op = resolveEdgeOp(ed);
+  if (op.mode === 'none') return;
+  const L = (x) => (ed.dir === 'rows' ? x.rect.h : x.rect.w);
+  const items = ed.kids.map((kid, j) => ({ orig: j, len: L(kid) }));
+  if (op.mode === 'ratio') {
+    items[ed.i].len += d;
+    items[ed.i + 1].len -= d;
+    return writeSplitItems(ed.p, ed.kids, items);
+  }
+  const [a, b] = op.range;
+  if (op.mode === 'slide') {
+    if (d > 0) {
+      let need = d;
+      for (let j = b + 1; j < items.length && need > 1e-6 && isEmptySpace(ed.kids[j]); j++) {
+        const take = Math.min(items[j].len, need);
+        items[j].len -= take;
+        need -= take;
+      }
+      if (a > 0 && isEmptySpace(ed.kids[a - 1])) items[a - 1].len += d;
+      else items.splice(a, 0, { orig: null, len: d });
+    } else {
+      let need = -d;
+      for (let j = a - 1; j >= 0 && need > 1e-6 && isEmptySpace(ed.kids[j]); j--) {
+        const take = Math.min(items[j].len, need);
+        items[j].len -= take;
+        need -= take;
+      }
+      if (b + 1 < items.length && isEmptySpace(ed.kids[b + 1])) items[b + 1].len += -d;
+      else items.splice(b + 1, 0, { orig: null, len: -d });
+    }
+    return writeSplitItems(ed.p, ed.kids, items);
+  }
+  const sum = items.slice(a, b + 1).reduce((s, it) => s + it.len, 0);
+  if (!(sum > 0)) return;
+  if (op.mode === 'margin') {
+    const amt = Math.abs(d);
+    const scale = Math.max(0, (sum - amt) / sum);
+    for (let j = a; j <= b; j++) items[j].len *= scale;
+    if (op.side === 'before') items.splice(a, 0, { orig: null, len: amt });
+    else items.splice(b + 1, 0, { orig: null, len: amt });
+    return writeSplitItems(ed.p, ed.kids, items);
+  }
+  // mode === 'scale'
+  if (op.side === 'after') {
+    const scale = (sum + d) / sum;
+    for (let j = a; j <= b; j++) items[j].len *= scale;
+    if (d > 0) items[b + 1].len = Math.max(0, items[b + 1].len - d);
+    else if (b + 1 < items.length && isEmptySpace(ed.kids[b + 1])) items[b + 1].len += -d;
+    else items.splice(b + 1, 0, { orig: null, len: -d });
+  } else {
+    const scale = (sum - d) / sum;
+    for (let j = a; j <= b; j++) items[j].len *= scale;
+    if (d < 0) items[a - 1].len = Math.max(0, items[a - 1].len + d);
+    else if (a > 0 && isEmptySpace(ed.kids[a - 1])) items[a - 1].len += d;
+    else items.splice(a, 0, { orig: null, len: d });
+  }
+  return writeSplitItems(ed.p, ed.kids, items);
 }
 
 const normRect = (p, q) => ({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(q.x - p.x), h: Math.abs(q.y - p.y) });
@@ -10003,7 +10022,31 @@ function alignBar() {
   // 等間隔（横・縦）と、ペアの間隔（横・縦）
   const dist = h('div', 'ab-dist');
   dist.append(mk('distH'), mk('pairH'), mk('distV'), mk('pairV'));
-  el.append(cross, sizes, dist);
+  // 複数選択時の境界・外周ドラッグの動作切替（未選択時は外周＝スライド、内側＝隣で比率）
+  const edgeWrap = h('div', 'ab-edge');
+  const edgeTitle = h('div', 'ab-edge-title', '線ドラッグ');
+  edgeTitle.title = '未選択時は、選んだ範囲の外周＝スライド／内側の線＝隣で比率。ボタンを押すと固定（もう一度押すと解除）';
+  const edgeGrid = h('div', 'ab-edge-grid');
+  const EDGE_MODES = [
+    ['slide', 'スライド', '選んだ範囲の大きさを変えず、空きの方向へスライドさせる（外周の既定）'],
+    ['scale', '拡大・縮小', '選んだ範囲全体を、現在の比率を保って縦のみ／横のみ拡大・縮小する'],
+    ['ratio', '隣で比率', 'ドラッグした境界線のすぐ両隣だけで比率を変える（内側の既定）'],
+    ['margin', '余白を作る', 'ドラッグした辺から内側へ新しい空きの行（列）を作り、選んだ範囲を縮める'],
+  ];
+  for (const [m, label, tip] of EDGE_MODES) {
+    const b = h('button', 'ab-edge-btn', label);
+    b.type = 'button';
+    b.dataset.mode = m;
+    b.title = tip;
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => {
+      S.edgeMode = S.edgeMode === m ? null : m;
+      syncAlignBar();
+    };
+    edgeGrid.append(b);
+  }
+  edgeWrap.append(edgeTitle, edgeGrid);
+  el.append(cross, sizes, dist, edgeWrap);
   el.hidden = true;
   document.body.append(el);
   return el;
@@ -10015,6 +10058,7 @@ function syncAlignBar() {
   S.sbAlignMode = sbn >= 2;
   el.querySelector('.ab-sizes').hidden = S.sbAlignMode;
   el.querySelector('.ab-dist').hidden = S.sbAlignMode;
+  el.querySelector('.ab-edge').hidden = S.sbAlignMode;
   el.querySelector('.ab-dot').hidden = S.sbAlignMode;
   el.querySelector('.ab-center').hidden = !S.sbAlignMode;
   if (S.sbAlignMode) {
@@ -10025,15 +10069,20 @@ function syncAlignBar() {
     return positionAlignBar();
   }
   showSbAlignPreview(null);
-  const n = (S.sel || []).filter((p) => findBox(p)).length;
+  const selBoxes = (S.sel || []).map(findBox).filter(Boolean);
+  const n = selBoxes.length;
   const show = n >= 2 && S.layer === 'main' && !S.dragSel;
   el.hidden = !show;
   if (!show) {
+    S.edgeMode = null;
     showAlignPreview(null);
     return;
   }
   const arrowMode = !!arrowAlignSel();
+  const hasSplitSel = selBoxes.filter((b) => !b.free).length >= 2;
   el.querySelector('.ab-sizes').hidden = arrowMode;
+  el.querySelector('.ab-edge').hidden = arrowMode || !hasSplitSel;
+  for (const b of el.querySelectorAll('.ab-edge-btn')) b.classList.toggle('on', S.edgeMode === b.dataset.mode);
   el.querySelector('.ab-dot').hidden = true;
   el.querySelector('.ab-center').hidden = false;
   S.alignState = alignState();
