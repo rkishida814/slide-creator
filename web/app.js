@@ -3569,9 +3569,24 @@ function edgePos(ed, pos) {
     return Math.max(ed.at, Math.min(hi, pos));
   }
   // いちばん下（右）の縁は、縮める向きにだけ動かす
+  const minOf = (b) => (isEmptySpace(b) ? 0 : Math.max(m0, need(b)));
+  if (ed.span) {
+    const [a, b] = ed.span;
+    let sum = 0;
+    let minScale = 0;
+    for (let j = a; j <= b; j++) {
+      const lj = k(ed.kids[j])[1];
+      sum += lj;
+      if (lj > 0) minScale = Math.max(minScale, minOf(ed.kids[j]) / lj);
+    }
+    const lo = ed.at - sum * (1 - Math.min(1, minScale));
+    if (ed.end) return Math.max(lo, Math.min(ed.at, pos));
+    const [s1, l1] = k(ed.kids[b + 1]);
+    const hi = Math.max(s1 + l1 - minOf(ed.kids[b + 1]), ed.at);
+    return Math.max(lo, Math.min(hi, pos));
+  }
   if (ed.end) return Math.max(Math.min(s0 + Math.max(m0, need(ed.kids[ed.i])), ed.at), Math.min(ed.at, pos));
   const [s1, l1] = k(ed.kids[ed.i + 1]);
-  const minOf = (b) => (isEmptySpace(b) ? 0 : Math.max(m0, need(b)));
   let lo = s0 + minOf(ed.kids[ed.i]);
   let hi = s1 + l1 - minOf(ed.kids[ed.i + 1]);
   lo = Math.min(lo, ed.at); // すでに文字があふれていても、いまの位置からは動かせるようにする
@@ -3582,11 +3597,24 @@ function edgeGuide(ed, pos) {
   const R = (ed.p || ed.leaf).rect;
   return ed.dir === 'rows' ? { x1: R.x, y1: pos, x2: R.x + R.w, y2: pos } : { x1: pos, y1: R.y, x2: pos, y2: R.y + R.h };
 }
+// 複数選択しているとき、同じ並びで連続する 2 つ以上の行（列）を選び、その末尾の境界をドラッグしているなら [先頭, 末尾] を返す
+function edgeSpanOf(ed, sel) {
+  if (!ed.p || ed.start || sel.length < 2) return null;
+  const hits = [];
+  for (let j = 0; j < ed.kids.length; j++) if (sel.some((b) => within(b, ed.kids[j]))) hits.push(j);
+  if (hits.length < 2) return null;
+  const a = hits[0];
+  const b = hits[hits.length - 1];
+  if (b - a + 1 !== hits.length || b !== ed.i) return null;
+  return [a, b];
+}
 // 複数のボックスを選んでいるときは、選んだボックスを含む分割のうち、同じ向きで同じ位置にある境界もまとめて動かす
 // （例：各段の「時刻｜内容」の境界を、段を選んでまとめてずらす）
 function linkedEdges(ed) {
   const sel = (S.sel || []).map(findBox).filter(Boolean);
-  if (ed.end || ed.start || sel.length < 2 || !sel.some((b) => within(b, ed.p))) return [ed];
+  if (ed.start || sel.length < 2 || !ed.p || !sel.some((b) => within(b, ed.p))) return [ed];
+  ed.span = edgeSpanOf(ed, sel);
+  if (ed.end) return [ed];
   const slide = curSlide();
   const tol = pxToUnit(3);
   const out = [ed];
@@ -3599,7 +3627,11 @@ function linkedEdges(ed) {
       const a = kids[i].rect;
       const b = kids[i + 1].rect;
       const at = ed.dir === 'rows' ? (a.y + a.h + b.y) / 2 : (a.x + a.w + b.x) / 2;
-      if (Math.abs(at - ed.at) <= tol) out.push({ p, kids, i, dir: ed.dir, at });
+      if (Math.abs(at - ed.at) <= tol) {
+        const sub = { p, kids, i, dir: ed.dir, at };
+        sub.span = edgeSpanOf(sub, sel);
+        out.push(sub);
+      }
     }
   }
   return out;
@@ -3621,11 +3653,21 @@ function moveSplitEdges(eds, pos) {
     if (e.leaf) return splitOffStart(e.leaf, e.dir, d);
     return prependEmpty(e.p, e.kids, e.dir, d);
   }
-  if (eds[0].end) {
+  if (eds[0].end && !eds[0].span) {
     const e = eds[0];
     const L = e.dir === 'rows' ? e.kids[e.i].rect.h : e.kids[e.i].rect.w;
     if (e.leaf) return splitOffEnd(e.leaf, e.dir, L + d);
     return resizeAlong({ p: e.p, kids: e.kids, i: e.i, child: e.kids[e.i] }, e.dir, L + d);
+  }
+  // 複数選択した連続する行（列）の末尾の境界をドラッグしたとき：選んだ範囲全体を比率を保って拡大・縮小する
+  if (eds.some((e) => e.span)) {
+    const files = new Set();
+    for (const e of eds) {
+      if (e.span) applyEdgeSpan(e, d);
+      else setProp(S.files[e.p.src.file].doc, e.p.src.path, 'ratio', edgeRatio(e, d));
+      files.add(e.p.src.file);
+    }
+    return Promise.all([...files].map((f) => fileChanged(f)));
   }
   // 境界を上（左）へ動かして上（左）のボックスを縮めるとき：下（右）のボックスの大きさは変えず（上・左へずれる）、
   // 空いた分は、並びのいちばん下（右）の空きのボックス（無ければ新しく作る）が受け取る
@@ -3640,6 +3682,46 @@ function moveSplitEdges(eds, pos) {
     files.add(e.p.src.file);
   }
   return Promise.all([...files].map((f) => fileChanged(f)));
+}
+// 複数選択した連続範囲 ed.span = [a, b] を、比率を保ったまま合計 +d だけ拡大・縮小する。
+// 広げるときはすぐ後ろのボックスから取り、縮めるときは後ろのボックスの大きさは変えず、後ろの空き（無ければ末尾に新しい空き）に渡す
+function applyEdgeSpan(ed, d) {
+  const [a, b] = ed.span;
+  const L = (x) => (ed.dir === 'rows' ? x.rect.h : x.rect.w);
+  const lens = ed.kids.map(L);
+  const sum = lens.slice(a, b + 1).reduce((s, v) => s + v, 0);
+  if (!(sum > 0)) return;
+  const scale = (sum + d) / sum;
+  for (let j = a; j <= b; j++) lens[j] *= scale;
+  let addEmpty = false;
+  if (d > 0) {
+    lens[b + 1] = Math.max(0, lens[b + 1] - d);
+  } else {
+    let ei = -1;
+    for (let j = ed.kids.length - 1; j > b; j--) if (isEmptySpace(ed.kids[j])) { ei = j; break; }
+    if (ei >= 0) lens[ei] += -d;
+    else {
+      lens.push(-d);
+      addEmpty = true;
+    }
+  }
+  const u = S.layout.unit;
+  const r0 = Array.isArray(ed.p.node?.ratio) && ed.p.node.ratio.length === ed.kids.length ? ed.p.node.ratio : null;
+  const ratio = lens.map((l, j) => (j < ed.kids.length && r0 && typeof r0[j] === 'string' ? `${round2(l)}${u}` : round4(l)));
+  if (ratio.every((x) => typeof x === 'string')) {
+    const j = addEmpty ? ratio.length - 1 : ed.kids.map((k, jj) => [k, jj]).reverse().find(([k]) => isEmptySpace(k))?.[1] ?? ratio.length - 1;
+    ratio[j] = 1;
+  }
+  const doc = S.files[ed.p.src.file].doc;
+  if (addEmpty) {
+    const seq = doc.getIn([...ed.p.src.path, 'children'], true);
+    if (ed.p.src.mode === 'direct' && YAML.isSeq(seq)) {
+      const emptyNode = doc.createNode({});
+      emptyNode.flow = true;
+      seq.add(emptyNode);
+    } else setProp(doc, ed.p.src.path, 'children', [...plain(ed.p.node.children || []), {}]);
+  }
+  setProp(doc, ed.p.src.path, 'ratio', ratio);
 }
 function edgeRatio(ed, d) {
   const L = (b) => (ed.dir === 'rows' ? b.rect.h : b.rect.w);
