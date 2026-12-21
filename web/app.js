@@ -6350,7 +6350,7 @@ function withImage(v, fn) {
 async function setGraphFixed(box, on) {
   const src = String(box.node?.image || '');
   if (!on) {
-    await editMany(box, [['graph_fixed', undefined], ['graph_fixed_plot', undefined]]);
+    await editMany(box, [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_fixed_plot_w', undefined]]);
     return status('固定を外しました。graph-app で描き直します（保存した PNG のファイルは消していません）');
   }
   if (!S.source?.writable) return status('固定は、フォルダを開いているときだけできます（PNG のファイルを保存するため）', true);
@@ -9144,6 +9144,22 @@ function buildSupport(box) {
   // 回転は余白とは別の項目：区切りの縦線を挟む
   if (isFreeText(cur())) line3.append(h('span', 'rich-sep'), rotField(cur()));
   ctl.bar.append(line1, line2, line3);
+  // グラフ YAML を置いたボックスでは、「図として固定」チェックをサポートパネルに出す
+  if (isGraphSrc(n00.image)) {
+    const line4 = h('div', 'rich-row');
+    const fixed = n00.graph_fixed != null;
+    const fixChk = checkEl('図として固定', fixed, async (x) => {
+      const b = cur();
+      if (!b) return;
+      await setGraphFixed(b, x);
+      const nb = cur();
+      fixChk.querySelector('input').checked = nb?.node?.graph_fixed != null;
+    });
+    fixChk.title = 'いま描けているグラフを PNG に保存して固定します（graph-app で描き直さないので、すぐ表示されます）';
+    line4.append(fixChk);
+    if (fixed) line4.append(h('span', 'pad-unit', String(n00.graph_fixed).split('/').pop()));
+    ctl.bar.append(line4);
+  }
   document.addEventListener('mousedown', function outside(e) {
     if (!el.isConnected) return document.removeEventListener('mousedown', outside);
     if (!e.target.closest?.('.rich-drop')) {
