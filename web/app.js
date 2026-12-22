@@ -113,10 +113,12 @@ async function openSource(source) {
   try {
     status('読み込み中…');
     const files = {};
+    const t0 = performance.now();
     files['layout.yaml'] = mkFile(await source.readText('layout.yaml'));
     for (const f of await source.list('templates', 0)) {
       if (/\.ya?ml$/.test(f)) files[f] = mkFile(await source.readText(f));
     }
+    const tLayout = performance.now();
     S.source = source;
     S.files = files;
     S.saved = Object.fromEntries(Object.entries(files).map(([k, f]) => [k, f.text]));
@@ -138,16 +140,17 @@ async function openSource(source) {
     document.title = `${source.name} — slide-creator`;
     $('#empty').hidden = true;
     $('#btn-export').disabled = false;
-    // フォルダ全体の再帰スキャン（サブフォルダ含む）は表示を待たせず裏で走らせる
-    const listJob = source.list('').then((all) => {
+    await rebuild();
+    const tRebuild = performance.now();
+    console.info('[slide-creator] open:', { layoutMs: Math.round(tLayout - t0), rebuildMs: Math.round(tRebuild - tLayout), totalMs: Math.round(tRebuild - t0) });
+    // フォルダ全体の再帰スキャン（サブフォルダ含む）は初回表示と I/O が競合しないよう、表示後に裏で走らせる
+    source.list('').then((all) => {
       if (S.source !== source) return;
       const found = all.filter((f) => (IMAGE_RE.test(f) || isGraphSrc(f)) && !f.startsWith('out/'));
       S.assets = [...new Set([...found, ...S.assets])];
       S.heics = all.filter((f) => HEIC_RE.test(f) && !f.startsWith('out/'));
       S.layoutFiles = all.filter((f) => /\/layout\.ya?ml$/.test(f) && !/(^|\/)(out|templates)\//.test(f));
     }).catch(() => {});
-    await rebuild();
-    void listJob;
     if (!S.error && !S.lastImageMsg && !S.graphBusy?.size) status('');
   } catch (e) {
     status(e.message, true);
@@ -246,10 +249,9 @@ function prepareGraphs(resolved) {
         else liveEntries.push(entry);
       }
     }
-    // 固定したグラフ（graph_fixed：保存した PNG）は、YAML を読まずに固定 PNG だけを並列で読み込む（すでに読込済みならディスク I/O なし）。
-    // いま表示中のスライドを先に読み込んで即表示し、他スライドの未読込分は裏で先読みする
+    // 固定したグラフ（graph_fixed：保存した PNG）は、YAML を読まずに固定 PNG だけを並列で読み込む（すでに読込済みならディスク I/O なし）
     const fallbackEntries = [];
-    const loadFixedOne = async (it) => {
+    await Promise.all(fixedEntries.map(async (it) => {
       const fx = it.fixedName;
       const key = it.key;
       const prev = S.graphs.get(key);
@@ -274,18 +276,7 @@ function prepareGraphs(resolved) {
         return;
       }
       fallbackEntries.push(it);
-    };
-    const curId = S.slideId || lay.slides[0]?.id;
-    const curFixed = fixedEntries.filter((it) => it.slide === curId);
-    const otherFixed = fixedEntries.filter((it) => it.slide !== curId);
-    await Promise.all(curFixed.map(loadFixedOne));
-    if (otherFixed.length) {
-      if (liveEntries.length || fallbackEntries.length) await Promise.all(otherFixed.map(loadFixedOne));
-      else {
-        const srcRef = S.source;
-        Promise.all(otherFixed.map((it) => (S.source === srcRef ? loadFixedOne(it) : null))).catch(() => {});
-      }
-    }
+    }));
     // 固定されていないグラフ（および固定 PNG が読めなかったグラフ）の YAML を並列で読む
     const items = [];
     await Promise.all([...liveEntries, ...fallbackEntries].map(async (it) => {
