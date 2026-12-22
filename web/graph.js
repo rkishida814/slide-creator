@@ -118,18 +118,18 @@ const imgCache = new Map(); // key(中身+大きさ+余白) → { blob, url, w, 
  * @returns {{ res: Map<src, {blob, url, w, h, layout, want:{w,h}}>, errors: string[] }}
  *   描けないグラフがあっても、ほかのグラフは描く
  */
-export async function renderGraphs(all, { onBusy } = {}) {
+export async function renderGraphs(all, { onBusy, fixedPeers = [] } = {}) {
   // onBusy(鍵の一覧)：graph-app に描かせている（描き終わっていない）グラフの鍵（it.key）。終わったら空の一覧で呼ぶ
   const busy = new Set();
   const tell = () => onBusy && onBusy([...busy]);
   try {
-    return await renderAll(all, busy, tell);
+    return await renderAll(all, busy, tell, fixedPeers);
   } finally {
     busy.clear();
     tell();
   }
 }
-async function renderAll(all, busy, tell) {
+async function renderAll(all, busy, tell, fixedPeers = []) {
   const errors = [];
   const fail = (it, err) => { it.error = true; errors.push(`${it.src.split('/').pop()}（${err.message || err}）`); };
   const keyOf = (it) => `${it.text}\u0000${Math.round(it.w)}x${Math.round(it.h)}`;
@@ -150,14 +150,15 @@ async function renderAll(all, busy, tell) {
     }
   }));
   const items = all.filter((it) => !it.error);
-  // 2. 端がそろうグラフどうしで、余白をいちばん広いものに合わせる
+  // 2. 端がそろうグラフどうしで、余白をいちばん広いものに合わせる（同じ組の固定済みグラフの余白も基準に含める）
   const EPS = 0.5; // px
+  const pool = [...items, ...fixedPeers];
   const groupMax = (edge, side) => {
     const out = new Map();
     for (const it of items) {
       const e = edge(it);
       // 余白をそろえるのは、同じ組（it.group）の中で端が同じグラフどうしだけ
-      const peers = items.filter((o) => (o.group ?? o.slide) === (it.group ?? it.slide) && Math.abs(edge(o) - e) < EPS);
+      const peers = pool.filter((o) => (o.group ?? o.slide) === (it.group ?? it.slide) && Math.abs(edge(o) - e) < EPS);
       out.set(it, Math.max(...peers.map((o) => o.natural?.[side] ?? 0)));
     }
     return out;

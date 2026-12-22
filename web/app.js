@@ -244,7 +244,8 @@ function prepareGraphs(resolved) {
         // （画像を替えたのに固定の印だけ残っていると、前のグラフを出し続けてしまうため）
         const fixedName = gnode.graph_fixed && fixedMatches(String(gnode.graph_fixed), e.src) ? String(gnode.graph_fixed) : null;
         const groupName = gnode.graph_group != null ? String(gnode.graph_group) : null;
-        const entry = { src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, plotH: gnode.plot_height != null ? toUnit(gnode.plot_height, lay.unit) : null, plotW: gnode.plot_width != null ? toUnit(gnode.plot_width, lay.unit) : null };
+        const fixedMargins = Array.isArray(gnode.graph_fixed_margins) && gnode.graph_fixed_margins.length === 4 ? gnode.graph_fixed_margins.map((v) => toUnit(v, lay.unit)) : null;
+        const entry = { src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, fixedMargins, plotH: gnode.plot_height != null ? toUnit(gnode.plot_height, lay.unit) : null, plotW: gnode.plot_width != null ? toUnit(gnode.plot_width, lay.unit) : null };
         if (fixedName) fixedEntries.push(entry);
         else liveEntries.push(entry);
       }
@@ -313,8 +314,10 @@ function prepareGraphs(resolved) {
     //   書いていない … 自動：同じスライドで、ボックスの端（左・右・上・下）が同じグラフどうしを 1 つの組にする（つながったものも同じ組）
     //   none       … そろえない（このグラフだけの倍率で描く）
     //   ほかの名前 … 同じ名前のグラフどうしで 1 つの組
-    const groupOf = graphGroups(items, pt);
-    for (const it of items) it.group = groupOf.get(it);
+    // 固定済みグラフ（余白記録あり）も同じ組に含め、未固定グラフの軸位置合わせの基準として参照する（固定済み自体は描き直さない）
+    const fixedRefs = fixedEntries.filter((it) => it.fixedMargins && !fallbackEntries.includes(it));
+    const groupOf = graphGroups([...items, ...fixedRefs], pt);
+    for (const it of [...items, ...fixedRefs]) it.group = groupOf.get(it);
     // 倍率（graph-app の 1px をスライドの何 pt にするか）：グラフの幅が、YAML の図の幅（fig-width）の px になるようにする。
     // こうすると、graph-app の数値（文字の大きさ・線の太さ・マーカーの大きさ）は、graph-app で 1 枚の画像にしたときと同じ意味になる。
     // 高さはボックスの形に合わせる。組の中では文字・線の大きさをそろえるため、倍率を 1 つにする（組の中の倍率の真ん中の値）
@@ -335,6 +338,21 @@ function prepareGraphs(resolved) {
       if (it.plotH > 0) it.plotPx = pt(it.plotH) / sc; // 記録したプロットの高さ（graph-app の px）
       if (it.plotW > 0) it.plotWPx = pt(it.plotW) / sc; // 記録したプロットの幅（graph-app の px）
     }
+    const fixedPeers = [];
+    for (const it of fixedRefs) {
+      const sc = fixedScale || scales.get(it.group);
+      if (!(sc > 0)) continue;
+      const [l, r, t, b] = it.fixedMargins;
+      fixedPeers.push({
+        group: it.group,
+        slide: it.slide,
+        x: pt(it.c.x) / sc,
+        y: pt(it.c.y) / sc,
+        w: pt(it.c.w) / sc,
+        h: pt(it.c.h) / sc,
+        natural: { l: pt(l) / sc, r: pt(r) / sc, t: pt(t) / sc, b: pt(b) / sc },
+      });
+    }
     S.graphGroupOf = new Map(items.map((it) => [it.path, it.group]));
     // 前と同じ中身・大きさで描けなかったときは、繰り返し頼まない（graph-app に届かないときなど）
     const sig = items.map((i) => `${i.key}\u0000${i.text}\u0000${Math.round(i.w)}x${Math.round(i.h)}`).join('\n');
@@ -342,6 +360,7 @@ function prepareGraphs(resolved) {
     // 描いているあいだ、そのボックスに動く点線の枠を付ける（反映を待っているのか、設定が効いていないのかを見分けられるように）
     const pathOf = new Map(items.map((it) => [it.key, it.path]));
     const { res, errors } = await renderGraphs(items, {
+      fixedPeers,
       onBusy: (keys) => {
         S.graphBusy = new Set(keys.map((k) => pathOf.get(k)).filter(Boolean));
         markGraphBusy();
@@ -6388,7 +6407,7 @@ function withImage(v, fn) {
 async function setGraphFixed(box, on) {
   const src = String(box.node?.image || '');
   if (!on) {
-    await editMany(box, [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_fixed_plot_w', undefined]]);
+    await editMany(box, [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_fixed_plot_w', undefined], ['graph_fixed_margins', undefined]]);
     return status('固定を外しました。graph-app で描き直します（保存した PNG のファイルは消していません）');
   }
   if (!S.source?.writable) return status('固定は、フォルダを開いているときだけできます（PNG のファイルを保存するため）', true);
@@ -6413,13 +6432,18 @@ async function setGraphFixed(box, on) {
   }
   S.imageSizes.delete(name);
   S.imageURLs.delete(name);
-  // 固定した図のプロット（軸で囲まれた部分）の高さ・幅も記録する（「プロットの高さ・幅を揃える」の揃える先にするため）
+  // 固定した図のプロット（軸で囲まれた部分）の高さ・幅と 4 辺の余白も記録する（同じ列・段の未固定グラフの軸位置合わせの基準にするため）
   const ph = plotHeightOf(box);
   const pw = plotWidthOf(box);
+  const L = r.layout;
+  const fm = L && r.ptPerPx > 0
+    ? [L.ml, L.mr, L.mt, L.mb].map((v) => `${round2(convert(v * r.ptPerPx, 'pt', S.layout.unit))}${S.layout.unit}`)
+    : undefined;
   await editMany(box, [
     ['graph_fixed', name],
     ['graph_fixed_plot', ph != null ? `${round2(ph)}${S.layout.unit}` : undefined],
     ['graph_fixed_plot_w', pw != null ? `${round2(pw)}${S.layout.unit}` : undefined],
+    ['graph_fixed_margins', fm],
   ]);
   status(`グラフを固定しました（${name.split('/').pop()} に保存）。graph-app に描かせないので、すぐ表示されます。ボックスの大きさを変えても描き直さず、同じ組の軸の位置合わせもしません`);
 }
