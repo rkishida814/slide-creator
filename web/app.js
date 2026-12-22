@@ -251,6 +251,9 @@ function prepareGraphs(resolved) {
     }
     // 固定したグラフ（graph_fixed：保存した PNG）は、YAML を読まずに固定 PNG だけを並列で読み込む（すでに読込済みならディスク I/O なし）
     const fallbackEntries = [];
+    const fixedTodo = S.opening ? fixedEntries.filter((it) => !S.imageSizes.has(it.fixedName)).length : 0;
+    let fixedDone = 0;
+    if (S.opening && fixedTodo) showLoad(0, `固定グラフ 0 / ${fixedTodo} 枚`);
     await Promise.all(fixedEntries.map(async (it) => {
       const fx = it.fixedName;
       const key = it.key;
@@ -264,6 +267,10 @@ function prepareGraphs(resolved) {
         return;
       }
       await loadImage(fx);
+      if (S.opening && fixedTodo) {
+        fixedDone++;
+        showLoad(fixedDone / fixedTodo, `固定グラフ ${fixedDone} / ${fixedTodo} 枚`);
+      }
       const sz = S.imageSizes.get(fx);
       if (sz) {
         const url = S.imageURLs.get(fx);
@@ -456,14 +463,24 @@ async function rebuild() {
       })));
     } else await Promise.all(imgs.map(loadImage));
     // グラフ（graph-app の YAML）：ボックスの大きさを測ってから graph-app に描かせる。
-    // まだ描けていなければ仮の大きさで先に表示し、描き終えたら描き直す
+    // すべて「図として固定」済みなら外部サーバーを待たないため、読み込み完了まで待ってから 1 回で表示する（400ms で仮表示しない）
+    const hasUnfixedGraph = (node) => {
+      if (!node || typeof node !== 'object') return false;
+      if (node.image != null && isGraphSrc(node.image) && !(node.graph_fixed && fixedMatches(String(node.graph_fixed), node.image))) return true;
+      return (node.children || []).some(hasUnfixedGraph) || (node.items || []).some(hasUnfixedGraph);
+    };
     const graphSrcs = [...srcs].filter(isGraphSrc);
     if (graphSrcs.length) {
       const job = prepareGraphs(resolved);
-      const quick = await Promise.race([job.then(() => true), new Promise((r) => setTimeout(() => r(false), 400))]);
-      if (!quick) {
-        notice = { msg: 'グラフを描いています…（graph-app をしばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）', err: false };
-        job.then((changed) => changed && rebuild());
+      const anyLive = (resolved.slides || []).some((s) => hasUnfixedGraph(s.root) || (s.free || []).some(hasUnfixedGraph));
+      if (!anyLive) {
+        await job;
+      } else {
+        const quick = await Promise.race([job.then(() => true), new Promise((r) => setTimeout(() => r(false), 400))]);
+        if (!quick) {
+          notice = { msg: 'グラフを描いています…（graph-app をしばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）', err: false };
+          job.then((changed) => changed && rebuild());
+        }
       }
     }
     // 使っている画像のうち読めないものがあれば、名前と理由を知らせる（同じ知らせは繰り返さない）
