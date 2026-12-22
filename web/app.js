@@ -124,11 +124,10 @@ async function openSource(source) {
     S.hist = [];
     S.histI = -1;
     pushHistory();
-    const all = await source.list('');
-    S.assets = all.filter((f) => (IMAGE_RE.test(f) || isGraphSrc(f)) && !f.startsWith('out/'));
-    S.heics = all.filter((f) => HEIC_RE.test(f) && !f.startsWith('out/'));
+    S.assets = [];
+    S.heics = [];
     S.importSigs = null;
-    S.layoutFiles = all.filter((f) => /\/layout\.ya?ml$/.test(f) && !/(^|\/)(out|templates)\//.test(f));
+    S.layoutFiles = [];
     S.imageSizes.clear();
     S.imageURLs.clear();
     S.heicJpegs.clear();
@@ -139,7 +138,16 @@ async function openSource(source) {
     document.title = `${source.name} — slide-creator`;
     $('#empty').hidden = true;
     $('#btn-export').disabled = false;
+    // フォルダ全体の再帰スキャン（サブフォルダ含む）は表示を待たせず裏で走らせる
+    const listJob = source.list('').then((all) => {
+      if (S.source !== source) return;
+      const found = all.filter((f) => (IMAGE_RE.test(f) || isGraphSrc(f)) && !f.startsWith('out/'));
+      S.assets = [...new Set([...found, ...S.assets])];
+      S.heics = all.filter((f) => HEIC_RE.test(f) && !f.startsWith('out/'));
+      S.layoutFiles = all.filter((f) => /\/layout\.ya?ml$/.test(f) && !/(^|\/)(out|templates)\//.test(f));
+    }).catch(() => {});
     await rebuild();
+    void listJob;
     if (!S.error && !S.lastImageMsg && !S.graphBusy?.size) status('');
   } catch (e) {
     status(e.message, true);
@@ -238,9 +246,10 @@ function prepareGraphs(resolved) {
         else liveEntries.push(entry);
       }
     }
-    // 固定したグラフ（graph_fixed：保存した PNG）は、YAML を読まずに固定 PNG だけを並列で読み込む（すでに読込済みならディスク I/O なし）
+    // 固定したグラフ（graph_fixed：保存した PNG）は、YAML を読まずに固定 PNG だけを並列で読み込む（すでに読込済みならディスク I/O なし）。
+    // いま表示中のスライドを先に読み込んで即表示し、他スライドの未読込分は裏で先読みする
     const fallbackEntries = [];
-    await Promise.all(fixedEntries.map(async (it) => {
+    const loadFixedOne = async (it) => {
       const fx = it.fixedName;
       const key = it.key;
       const prev = S.graphs.get(key);
@@ -256,9 +265,8 @@ function prepareGraphs(resolved) {
       const sz = S.imageSizes.get(fx);
       if (sz) {
         const url = S.imageURLs.get(fx);
-        const blob = await S.source.readBlob(fx);
         for (const k of [key, it.src]) {
-          S.graphs.set(k, { blob, url, w: sz.w, h: sz.h, want: null, fixed: fx });
+          S.graphs.set(k, { blob: null, url, w: sz.w, h: sz.h, want: null, fixed: fx });
           S.imageURLs.set(k, url);
           S.imageSizes.set(k, sz);
           S.imageErrors.delete(k);
@@ -266,7 +274,18 @@ function prepareGraphs(resolved) {
         return;
       }
       fallbackEntries.push(it);
-    }));
+    };
+    const curId = S.slideId || lay.slides[0]?.id;
+    const curFixed = fixedEntries.filter((it) => it.slide === curId);
+    const otherFixed = fixedEntries.filter((it) => it.slide !== curId);
+    await Promise.all(curFixed.map(loadFixedOne));
+    if (otherFixed.length) {
+      if (liveEntries.length || fallbackEntries.length) await Promise.all(otherFixed.map(loadFixedOne));
+      else {
+        const srcRef = S.source;
+        Promise.all(otherFixed.map((it) => (S.source === srcRef ? loadFixedOne(it) : null))).catch(() => {});
+      }
+    }
     // 固定されていないグラフ（および固定 PNG が読めなかったグラフ）の YAML を並列で読む
     const items = [];
     await Promise.all([...liveEntries, ...fallbackEntries].map(async (it) => {
@@ -11519,7 +11538,8 @@ const blobToDataURL = (blob) =>
 // 明るさ・コントラストを画素に焼き込んだ画像（data URL）。PPTX に入れる画像に使う（透明度は PowerPoint の透明度で付けるので焼き込まない）。
 // 画面に出している画像（TIFF・HEIC は変換済み）を元にする。JPEG は JPEG、ほかは PNG にする
 async function bakedImageURL(src, adj) {
-  const url = S.imageURLs.get(src) || (S.graphs.get(src)?.blob ? URL.createObjectURL(S.graphs.get(src).blob) : await S.source.imageURL(src));
+  const g0 = S.graphs.get(src);
+  const url = S.imageURLs.get(src) || (g0?.blob ? URL.createObjectURL(g0.blob) : await S.source.imageURL(g0?.fixed || src));
   const im = new Image();
   im.src = url;
   await im.decode();
@@ -11547,9 +11567,10 @@ async function exportPPTX() {
     let nDone = 0;
     showLoad(0.05, nImg ? `画像 0/${nImg}` : '', L);
     const pres = await buildPPTX(window.PptxGenJS, S.layout, async (src, e) => {
+      const g0 = S.graphs.get(src);
       const data = e?.adj && (e.adj.b || e.adj.c)
         ? await bakedImageURL(src, e.adj)
-        : await blobToDataURL(S.graphs.get(src)?.blob || (await (CONV_RE.test(src) ? heicBlob(src) : S.source.readBlob(src))));
+        : await blobToDataURL(g0?.blob || (await (CONV_RE.test(src) ? heicBlob(src) : S.source.readBlob(g0?.fixed || src))));
       nDone = Math.min(nImg, nDone + 1);
       showLoad(0.05 + 0.65 * (nImg ? nDone / nImg : 1), `画像 ${nDone}/${nImg}`, L);
       return { data };
