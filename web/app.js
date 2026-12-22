@@ -220,7 +220,8 @@ function prepareGraphs(resolved) {
     const fixedScale = Number(resolved.graph_scale) > 0 ? Number(resolved.graph_scale) : null;
     const pt = (v) => convert(v, lay.unit, 'pt');
     const before = JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url]));
-    const items = [];
+    const fixedEntries = [];
+    const liveEntries = [];
     const errs = [];
     for (const sl of lay.slides) {
       for (const e of sl.elements) {
@@ -231,55 +232,65 @@ function prepareGraphs(resolved) {
         // ただし、固定の PNG が今の画像のもの（<画像の名前>.fixed.png・.fixed-2.png …）でなければ使わない
         // （画像を替えたのに固定の印だけ残っていると、前のグラフを出し続けてしまうため）
         const fixedName = gnode.graph_fixed && fixedMatches(String(gnode.graph_fixed), e.src) ? String(gnode.graph_fixed) : null;
-        // 固定したグラフは、YAML を読めなくても固定の PNG を使う（一緒に描き直すことはしない）
-        let text = null;
-        try {
-          text = await S.source.readText(e.src);
-        } catch {
-          if (!fixedName) {
-            errs.push(`${e.src}（フォルダにありません）`);
-            continue;
-          }
-        }
-        let doc = null;
-        try {
-          if (text != null) doc = YAML.parse(text);
-        } catch (err) {
-          if (!fixedName) {
-            errs.push(`${e.src}（YAML として読めません）`);
-            continue;
-          }
-        }
         const groupName = gnode.graph_group != null ? String(gnode.graph_group) : null;
-        items.push({ src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, text, doc, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, plotH: gnode.plot_height != null ? toUnit(gnode.plot_height, lay.unit) : null, plotW: gnode.plot_width != null ? toUnit(gnode.plot_width, lay.unit) : null });
+        const entry = { src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, plotH: gnode.plot_height != null ? toUnit(gnode.plot_height, lay.unit) : null, plotW: gnode.plot_width != null ? toUnit(gnode.plot_width, lay.unit) : null };
+        if (fixedName) fixedEntries.push(entry);
+        else liveEntries.push(entry);
       }
     }
-    // 固定したグラフ（graph_fixed：保存した PNG）は、graph-app に描かせず、その PNG を使う（描き直さない）
-    for (let i = items.length - 1; i >= 0; i--) {
-      const it = items[i];
-      if (!it.fixedName) continue;
+    // 固定したグラフ（graph_fixed：保存した PNG）は、YAML を読まずに固定 PNG だけを並列で読み込む（すでに読込済みならディスク I/O なし）
+    const fallbackEntries = [];
+    await Promise.all(fixedEntries.map(async (it) => {
       const fx = it.fixedName;
       const key = it.key;
+      const prev = S.graphs.get(key);
+      if (prev?.fixed === fx && prev.url && S.imageURLs.get(fx) === prev.url && S.imageSizes.get(fx)) {
+        for (const k of [key, it.src]) {
+          if (S.imageURLs.get(k) !== prev.url) S.imageURLs.set(k, prev.url);
+          if (!S.imageSizes.get(k)) S.imageSizes.set(k, { w: prev.w, h: prev.h });
+          S.imageErrors.delete(k);
+        }
+        return;
+      }
       await loadImage(fx);
       const sz = S.imageSizes.get(fx);
       if (sz) {
-        const prev = S.graphs.get(key);
-        const blob = prev?.fixed === fx && prev.url === S.imageURLs.get(fx) ? prev.blob : await S.source.readBlob(fx);
+        const url = S.imageURLs.get(fx);
+        const blob = await S.source.readBlob(fx);
         for (const k of [key, it.src]) {
-          S.graphs.set(k, { blob, url: S.imageURLs.get(fx), w: sz.w, h: sz.h, want: null, fixed: fx });
-          S.imageURLs.set(k, S.imageURLs.get(fx));
+          S.graphs.set(k, { blob, url, w: sz.w, h: sz.h, want: null, fixed: fx });
+          S.imageURLs.set(k, url);
           S.imageSizes.set(k, sz);
           S.imageErrors.delete(k);
         }
-        items.splice(i, 1);
-        continue;
+        return;
       }
-      if (!it.doc) {
-        items.splice(i, 1);
-        errs.push(`${fx}（固定したグラフの画像も YAML も読めません）`);
-        continue;
+      fallbackEntries.push(it);
+    }));
+    // 固定されていないグラフ（および固定 PNG が読めなかったグラフ）の YAML を並列で読む
+    const items = [];
+    await Promise.all([...liveEntries, ...fallbackEntries].map(async (it) => {
+      let text = null;
+      try {
+        text = await S.source.readText(it.src);
+      } catch {
+        errs.push(it.fixedName ? `${it.fixedName}（固定したグラフの画像も YAML も読めません）` : `${it.src}（フォルダにありません）`);
+        return;
       }
-      errs.push(`${fx}（固定したグラフの画像を読めません。graph-app で描きます）`);
+      let doc = null;
+      try {
+        doc = YAML.parse(text);
+      } catch {
+        errs.push(it.fixedName ? `${it.fixedName}（固定したグラフの画像も YAML も読めません）` : `${it.src}（YAML として読めません）`);
+        return;
+      }
+      if (it.fixedName) errs.push(`${it.fixedName}（固定したグラフの画像を読めません。graph-app で描きます）`);
+      items.push({ ...it, text, doc });
+    }));
+    if (!items.length) {
+      S.graphGroupOf = new Map();
+      S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}` : '';
+      return errs.length > 0 || JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
     }
     // そろえる組（ボックスの graph_group）。組の中だけで、倍率（文字・線の大きさ）と軸の位置をそろえる。
     //   書いていない … 自動：同じスライドで、ボックスの端（左・右・上・下）が同じグラフどうしを 1 つの組にする（つながったものも同じ組）
