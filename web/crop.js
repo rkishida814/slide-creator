@@ -333,7 +333,10 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   // 開いたときに書く（ダイアログは使い回すので、書かないと前に開いた画像の較正が残る）
   showCalib();
   // 画面の 1 pt が、このダイアログの画像の上で何 px か
-  const pxPerPt = () => (img.clientWidth / natural.w) / (ptPerNatNow() || ptPerNatural || 0.05);
+  // 範囲が広い（まだトリミングしていないなど）と、スライドでの比率どおりでは文字と線が大きくなりすぎて、画像や基準の線が見えなくなるので、
+  // 上限（文字 10 pt で 25 px、線 3 pt で 7.5 px）を付ける。この画面の中の表示だけで、スライドと書き出しの大きさは変わらない
+  const SB_MAX_PX_PER_PT = 2.5;
+  const pxPerPt = () => Math.min(SB_MAX_PX_PER_PT, (img.clientWidth / natural.w) / (ptPerNatNow() || ptPerNatural || 0.05));
   const shadow = (g, k) => [0.12, 0.12, 0.2, 0.2, 0.3, 0.3, 0.45, 0.65, 1].map((b) => `0 0 ${(g.size * b * k).toFixed(2)}px ${g.color}`).join(',');
   const drawSB = (preview) => {
     const W = img.clientWidth;
