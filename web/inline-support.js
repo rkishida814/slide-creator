@@ -1173,8 +1173,17 @@ export function syncSupport() {
     ri.value = String(one.rotate || 0);
     ri.dataset.v0 = ri.value;
   }
+  syncGraphFixed(one);
   positionSupport();
   keepSupportClear();
+}
+// 「図として固定」のチェックと PNG の名前を、今の状態に合わせる（グラフの編集画面や設定欄で変えたときも、パネルは作り直さないため）
+function syncGraphFixed(box) {
+  const row = S.support?.el.querySelector('.graph-fix');
+  if (!row) return;
+  const name = box.node?.graph_fixed;
+  row.querySelector('input').checked = name != null;
+  row.querySelector('.pad-unit').textContent = name != null ? String(name).split('/').pop() : '';
 }
 // 同じボックスのパネルを作り直すときは、前の位置（ドラッグで動かしたかどうかも）を引き継ぐ
 export function supportPos(path) {
@@ -1946,18 +1955,16 @@ function buildSupport(box) {
   ctl.bar.append(line1, line2, line3);
   // グラフ YAML を置いたボックスでは、「図として固定」チェックをサポートパネルに出す
   if (isGraphSrc(n00.image)) {
-    const line4 = h('div', 'rich-row');
-    const fixed = n00.graph_fixed != null;
-    const fixChk = checkEl('図として固定', fixed, async (x) => {
+    const line4 = h('div', 'rich-row graph-fix');
+    const fixChk = checkEl('図として固定', n00.graph_fixed != null, async (x) => {
       const b = cur();
       if (!b) return;
       await setGraphFixed(b, x);
       const nb = cur();
-      fixChk.querySelector('input').checked = nb?.node?.graph_fixed != null;
+      if (nb && S.support?.path === nb.path) syncGraphFixed(nb); // 固定できなかったときは、チェックを元に戻す
     });
     fixChk.title = 'いま描けているグラフを PNG に保存して固定します（graph-app で描き直さないので、すぐ表示されます）';
-    line4.append(fixChk);
-    if (fixed) line4.append(h('span', 'pad-unit', String(n00.graph_fixed).split('/').pop()));
+    line4.append(fixChk, h('span', 'pad-unit', n00.graph_fixed != null ? String(n00.graph_fixed).split('/').pop() : ''));
     ctl.bar.append(line4);
   }
   document.addEventListener('mousedown', function outside(e) {
