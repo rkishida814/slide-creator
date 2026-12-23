@@ -81,7 +81,7 @@ const S = {
   error: null,
   slideId: null,
   selected: null, // 1 つだけ選んでいるときの path
-  lineKind: 'arrow', // 線の道具で引くもの（arrow 矢印 / line 直線 / curve 曲線）
+  lineKind: 'line', // 線の道具で引くもの（line 直線 / arrow 矢印 / curve 曲線）
   curveDraw: null, // 曲線を引いている途中：{ pts: クリックした点 }
   sel: [], // 選択中のボックスの path（複数のこともある）
   edgeMode: null, // 複数選択時の境界・外周ドラッグの動作（null: 外周はスライド・内側は隣で比率 / 'slide' / 'scale' / 'ratio' / 'margin'）
@@ -3640,6 +3640,8 @@ function splitEdgeAt(e) {
   const slide = curSlide();
   if (!slide || !S.view || S.layer !== 'main') return null;
   const { x, y } = canvasPoint(e);
+  // 線（直線・矢印・曲線）オブジェクトの上では、分割の境界線ドラッグより線オブジェクトの選択・操作を優先する
+  if (freeAt(slide, x, y)?.kind === 'arrow') return null;
   const tol = pxToUnit(5);
   let best = null;
   let end = null; // 並びのいちばん上・下（左・右）の縁。境界が無いときだけ使う
