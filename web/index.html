@@ -91,7 +91,7 @@
 <dialog id="crop-dialog">
   <form method="dialog">
     <h3>トリミング <small id="crop-src"></small></h3>
-    <div id="crop-area" tabindex="-1"><img id="crop-img" alt=""><div id="crop-rect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div><div id="sb-layer" hidden></div></div>
+    <div id="crop-area" tabindex="-1"><img id="crop-img" alt=""><div id="crop-rect"><b class="crop-cut" hidden></b><b class="crop-cut" hidden></b><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div><div id="sb-layer" hidden></div></div>
     <div class="crop-tools">
       <div class="crop-row">
         <label><select id="crop-fit" title="収め方"></select></label>
@@ -101,9 +101,8 @@
         <label>他画像と同じトリミング設定 <select id="crop-from"></select></label>
         <label class="chk"><input type="checkbox" id="crop-all"> スライド内の他画像にも同一トリミングを実行</label>
       </div>
-      <div class="crop-row" id="crop-gap-row">
-        <label class="chk"><input type="checkbox" id="crop-gap"> 画像の上下の余白をトリミングに合わせて詰める</label>
-        <label class="chk"><input type="checkbox" id="crop-gapx"> 画像の左右の余白をトリミングに合わせて詰める</label>
+      <div class="crop-row" id="crop-boxfit-row">
+        <label>ボックスの縦横比をトリミングに合わせる <select id="crop-boxfit"><option value="none">変えない</option><option value="w">幅を固定して高さを変える</option><option value="h">高さを固定して幅を変える</option></select></label>
       </div>
       <div class="crop-row">
         <button type="button" id="sb-btn" title="押すと入／切。入にして画像の上をドラッグすると、横のスケールバーを置く。切にするとスケールバーを外す">スケールバー</button>

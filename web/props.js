@@ -10,6 +10,7 @@ import { sbStyle, metersPerPx, barPx } from '../src/core/scalebar.js';
 import { $, S, findBox, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, DEFAULT_SIZE, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
+import { fitBoxesToCrop } from './boxfit.js';
 import { setSplitBelowMany, imageHasGap, fitImagesBelow, splitOffEnd, fitImageBelow } from './autofit.js';
 import { arrowFields, isFreeText, isEmptySpace } from './canvas-ops.js';
 import { edit, round2, fileChanged, splitEntries, round4, within, plain, retryAfterTranspose, writeEntries, setChildCount, editMany } from './history-split.js';
@@ -1550,9 +1551,8 @@ export async function cropDialog(box, node, el) {
       return (box.rect.w - p.l - p.r) / (box.rect.h - p.t - p.b);
     })(),
     // はみ出た部分のどちら側を切るか（揃え方）
-    align: node.align ?? box.inherited?.align ?? alignDefault('image', node, 'align'),
-    valign: node.valign ?? box.inherited?.valign ?? alignDefault('image', node, 'valign'),
-    lockDefault: (node.fit ?? box.inherited?.fit) === 'cover',
+    align: el?.align ?? node.align ?? box.inherited?.align ?? alignDefault('image', node, 'align'),
+    valign: el?.valign ?? node.valign ?? box.inherited?.valign ?? alignDefault('image', node, 'valign'),
     // 画像を収める枠の大きさ（pt）。他画像のスケールに合わせるときと、スケールバーの文字の大きさに使う
     cellPt: { w: (cell.w / PER_INCH[S.layout.unit]) * 72, h: (cell.h / PER_INCH[S.layout.unit]) * 72 },
     coverPt: (() => {
@@ -1565,7 +1565,8 @@ export async function cropDialog(box, node, el) {
     ...sbc,
     otherImages: otherImageBoxes(box).length,
     cropFrom: cropFromList(box),
-    gapOpt: true,
+    // グラフは、ボックスの形に合わせて描き直されるので、ボックスをトリミングに合わせることはできない
+    boxFitOpt: !isGraphSrc(node.image),
     graphSwitch: isGraphSrc(node.image),
   });
   if (!result) return;
@@ -1609,34 +1610,19 @@ export async function cropDialog(box, node, el) {
     if (el && b) before.set(p, { disp: el.rect, cell: el.cell, crop: Array.isArray(b.node?.crop) && b.node.crop.length === 4 ? b.node.crop.map(Number) : [0, 0, 1, 1] });
   }
   await editMany(box, pairs);
-  // 切り替えが入っていれば、描き直したあとの画像の高さに合わせて、上下の余白を詰める（ほかの画像にも適用したなら、それらも）
-  // 詰められないとき（左右に並ぶ段で、ほかの画像がまだ高いなど）は、注意を出さずにそのままにする
-  if (result.fitGap) {
-    const gaps = cropPaths.filter((p) => { const b = findBox(p); return b && b.kind === 'image' && imageHasGap(b); });
-    // 詰めた書き換えは、トリミングと合わせて 1 回として記録する（⌘Z 1 回で両方戻る）
-    if (gaps.length) {
-      S.mergeHist = true;
-      await fitImagesBelow(gaps, true);
-      S.mergeHist = false;
-    }
+  if (!result.boxFit || result.boxFit === 'none') {
+    await keepCroppedInPlace(cropPaths, before);
+    await snapCoverHeights(cropPaths);
+    return;
   }
-  await keepCroppedInPlace(cropPaths, before);
-  await snapCoverHeights(cropPaths);
-  // 左右の余白も同じように詰める（1 つずつ。詰めるたびに描き直されるので、順に待つ）
-  if (result.fitGapX) {
-    const paths = [box.path, ...(result.cropAll ? otherImageBoxes(findBox(box.path) || box).map((o) => o.path) : [])];
-    let done = 0;
-    for (const p of paths) {
-      const b = findBox(p);
-      if (!b || b.kind !== 'image') continue;
-      S.mergeHist = true;
-      let r = fitImageSide(b);
-      if (r && r.then) r = await r;
-      S.mergeHist = false;
-      if (r) done++;
-    }
-    if (done) status('画像の左右の余白を詰めました');
-  }
+  // ボックスの縦横比をトリミングに合わせる（ほかの画像にもトリミングを適用したなら、それらも）
+  const isOther = (b) => b.kind === 'image' && b.src?.mode === 'direct' && b.node && typeof b.node === 'object' && b.node.image != null;
+  const { total, failed } = await fitBoxesToCrop(box.path, result.boxFit, result.cropAll ? (b) => b.path === box.path || isOther(b) : null);
+  // 合わせられなかった画像は、トリミングだけを当てたときと同じ扱いにする
+  await keepCroppedInPlace(failed.filter((p) => cropPaths.includes(p)), before);
+  if (!failed.length) return;
+  const side = result.boxFit === 'w' ? '高さ' : '幅';
+  status(`トリミングは適用しましたが、${total > 1 ? `${total} 個のうち ${failed.length} 個の` : ''}ボックスは${side}をトリミングに合わせられませんでした（広げるのに使える空きのボックスが足りないか、行×列のマス目の中にあります）。`, true);
 }
 
 // 並ぶ画像の大きさがわずかに違うとき、「ボックスいっぱいに広げる（cover）」の画像のボックスを、隣の（cover でない）画像に合わせる。
@@ -1714,20 +1700,6 @@ async function keepCroppedInPlace(paths, before) {
       S.mergeHist = false;
     }
   }
-}
-
-// 画像のボックスの幅を、表示している画像の幅（余白を含む）まで縮める。空いた分は、すぐ右のボックスが受け取る
-// （いちばん右なら、空きのボックスを右に足す）。縮めたら真（か、真になる Promise）、縮められなければ null
-function fitImageSide(box) {
-  const el = curSlide().elements.find((e) => e.path === box.path && e.type === 'image');
-  if (!el) return null;
-  const pad = parseBox(imagePadding(box.node), S.layout.unit);
-  const need = Math.ceil((el.rect.w + pad.l + pad.r) * 100) / 100;
-  if (box.rect.w - need < 0.01) return null;
-  const c = sizeCtrl(box, 'cols');
-  if (!c) return null;
-  for (let b = box; b && b.path !== c.child.path; b = b.parent ? findBox(b.parent) : null) if (b !== box && b.kind === 'grid') return null;
-  return resizeAlong(c, 'cols', c.child.path === box.path ? need : c.child.rect.w - (box.rect.w - need)) || null;
 }
 
 // トリミング画面で選べる、同じスライドのほかの画像のトリミング（同じ範囲・収め方は 1 つにまとめる）。{ label, crop, fit }
@@ -2055,7 +2027,6 @@ function bgRows(cur, write, opts = {}) {
         natural: nat,
         crop,
         cellAspect: r && r.h > 0 ? r.w / r.h : nat.w / nat.h,
-        lockDefault: base.mode === 'cover',
         fit: base.mode === 'cover' ? 'cover' : 'stretch',
         fitOpts: BG_MODE_OPTS,
       });

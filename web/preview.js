@@ -819,6 +819,8 @@ function setupFrame() {
   // しないと、戻した変更を自動の処理がまた当て、新しい記録になって、戻せなくなる
   const histQuiet = !!S.histNav;
   if (histQuiet) S.pendingFit = null;
+  // ボックスをトリミングに合わせている途中は、ここから下の自動の書き換えをしない（終わったあとの描き直しで行う）
+  if (S.boxFitting) return;
   // 文字がボックスからはみ出していれば（ほかの操作で縮んだときなど）、下を押し下げて伸ばす。
   // 同じボックスを同じ高さで 2 度は試さない（伸ばせなかったときに繰り返さない）
   if (!histQuiet && S.layer === 'main' && !(S.pendingFit && S.pendingFit.length)) {

@@ -5,7 +5,7 @@ import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets, scaleRefs = [], otherImages = 0, cropFrom = [], gapOpt = false, graphSwitch = false }) {
+export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, scaleRefs = [], otherImages = 0, cropFrom = [], boxFitOpt = false, graphSwitch = false }) {
   const dlg = $('#crop-dialog');
   const areaEl = $('#crop-area');
   const img = $('#crop-img');
@@ -13,19 +13,38 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   const lock = $('#crop-lock');
   $('#crop-graph').hidden = !graphSwitch;
   $('#crop-src').textContent = src;
-  lock.checked = !!lockDefault;
+  // 「ボックスと同じ縦横比」は、利用者が押したときだけ変わる。開いたときは入れない（保存してある範囲を変えないため）
+  lock.checked = false;
+  // ボックスの縦横比をトリミングに合わせる：none（変えない）/ w（幅を固定して高さを変える）/ h（高さを固定して幅を変える）。
+  // 「ボックスと同じ縦横比」とは合わせる向きが逆なので、片方を使っているあいだは、もう片方を押せなくする
+  const boxSel = $('#crop-boxfit');
+  const boxSaved = boxFitOpt ? localStorage.getItem('crop-boxfit') : null;
+  boxSel.value = boxSaved === 'w' || boxSaved === 'h' ? boxSaved : 'none';
+  $('#crop-boxfit-row').hidden = !boxFitOpt;
+  const syncRatio = () => {
+    lock.disabled = boxSel.value !== 'none';
+    boxSel.disabled = lock.checked;
+    lock.parentElement.title = lock.disabled ? '「ボックスの縦横比をトリミングに合わせる」を「変えない」にすると使えます' : '';
+    boxSel.parentElement.title = boxSel.disabled ? '「ボックスと同じ縦横比」を外すと使えます' : '';
+  };
+  syncRatio();
+  boxSel.onchange = () => {
+    syncRatio();
+    setTarget('crop', true);
+    draw();
+    if (sbOK) drawSB();
+  };
   // 収め方（切らずに全体を収める など）。この画面の中でも選べる
   const fitSel = $('#crop-fit');
   fitSel.replaceChildren(...(fitOpts || []).map(([v, t]) => new Option(t, v)));
   fitSel.value = fit || '';
   fitSel.parentElement.hidden = !fitOpts;
   fitSel.onchange = () => {
-    // はみ出た部分を切る収め方では、範囲をボックスの縦横比に合わせる
-    lock.checked = fitSel.value === 'cover';
+    // 収め方だけを変える。「ボックスと同じ縦横比」と範囲は変えない（入れてあるときは、その収め方での枠の縦横比に保つ）
     applyLock(null);
-    showGap();
     setTarget('crop', true);
     draw();
+    if (sbOK) drawSB();
   };
   let [l, t, r, b] = crop;
   // 他画像のスケールに合わせて拡大縮小（較正した画像だけ）
@@ -37,6 +56,9 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     if (!cellPt) return ptPerNatural;
     const sw = (r - l) * natural.w;
     const sh = (b - t) * natural.h;
+    // ボックスを範囲に合わせるときは、固定する側の長さで決まる
+    if (boxSel.value === 'w') return cellPt.w / sw;
+    if (boxSel.value === 'h') return cellPt.h / sh;
     if (fitSel.value === 'cover') {
       const c = coverPt || cellPt;
       return Math.max(c.w / sw, c.h / sh);
@@ -49,24 +71,31 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   // 「ボックスいっぱいに広げる」では、既定の余白を付けない枠の縦横比を使う
   const boxAspect = () => (fitSel.value === 'cover' && coverAspect > 0 ? coverAspect : cellAspect);
   const fracAspect = () => (boxAspect() * natural.h) / natural.w; // 幅の割合 / 高さの割合
-  // 「ボックスいっぱいに広げ、はみ出た部分を切る」の名前：今の範囲とボックスの縦横比から、どちら側が切れるかを書く
-  const coverOpt = [...fitSel.options].find((o) => o.value === 'cover');
-  const coverLabel = () => {
-    if (!coverOpt) return;
+  // 「ボックスいっぱいに広げ、はみ出た部分を切る」で、枠の中のうち実際に切れる所を暗くして見せる。
+  // 切れる向きは、範囲とボックスの縦横比で決まる（範囲のほうが横長なら左右、縦長なら上下）。どちら側が残るかは揃え方で決まる
+  const cutEls = [...rectEl.querySelectorAll('.crop-cut')];
+  const drawCut = () => {
     const ia = ((r - l) * natural.w) / ((b - t) * natural.h);
     const ba = boxAspect();
-    let side = '';
-    if (!lock.checked && Math.abs(ia / ba - 1) > 0.005) {
-      if (ia > ba) side = align === 'left' ? '右' : align === 'right' ? '左' : '左右';
-      else side = valign === 'top' ? '下' : valign === 'bottom' ? '上' : '上下';
-    }
-    coverOpt.textContent = side ? `ボックスいっぱいに広げ、はみ出た${side}の部分を切る` : 'ボックスいっぱいに広げる';
+    const cut = fitSel.value === 'cover' && boxSel.value === 'none' && ba > 0 && Math.abs(ia / ba - 1) > 0.005;
+    for (const e of cutEls) e.hidden = !cut;
+    if (!cut) return;
+    const horiz = ia > ba;
+    const total = 1 - (horiz ? ba / ia : ia / ba);
+    const pos = horiz ? align : valign;
+    const head = pos === 'left' || pos === 'top' ? 0 : pos === 'right' || pos === 'bottom' ? total : total / 2;
+    const pc = (v) => `${v * 100}%`;
+    const place = (e, start, len) => Object.assign(e.style, horiz
+      ? { left: pc(start), top: '0', width: pc(len), height: '100%' }
+      : { left: '0', top: pc(start), width: '100%', height: pc(len) });
+    place(cutEls[0], 0, head);
+    place(cutEls[1], 1 - (total - head), total - head);
   };
 
   // トリミングの範囲を変えたら、スケールバーを範囲の中の同じ割合の所に動かす（保存する位置は範囲の中の割合なので）
   let onCropMoved = null;
   const draw = () => {
-    coverLabel();
+    drawCut();
     onCropMoved?.();
     const W = img.clientWidth;
     const H = img.clientHeight;
@@ -156,23 +185,12 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   const applyCropFrom = (c) => {
     [l, t, r, b] = c.crop.map(Number);
     if (c.fit && (fitOpts || []).some(([v]) => v === c.fit)) fitSel.value = c.fit;
-    lock.checked = fitSel.value === 'cover';
-    showGap();
+    applyLock(null);
     draw();
+    if (sbOK) drawSB();
   };
   // 項目にマウスを乗せているあいだは、その設定を画面に出す（離れたら元に戻す）。押すと決める
   hoverMenu(fromSel, cropFrom.map((c) => c.label), (i) => applyCropFrom(cropFrom[i]));
-  // 適用したあと、画像の上下の余白を詰める（前回の選択を覚えておく）。切らずに全体を収めるときだけ効く
-  const gapChk = $('#crop-gap');
-  gapChk.checked = gapOpt && localStorage.getItem('crop-gap') === '1';
-  gapChk.onchange = () => localStorage.setItem('crop-gap', gapChk.checked ? '1' : '0');
-  // 左右も同じ（前回の選択を覚えておく）
-  const gapXChk = $('#crop-gapx');
-  gapXChk.checked = gapOpt && localStorage.getItem('crop-gapx') === '1';
-  gapXChk.onchange = () => localStorage.setItem('crop-gapx', gapXChk.checked ? '1' : '0');
-  const gapRow = $('#crop-gap-row');
-  const showGap = () => { gapRow.hidden = !gapOpt || fitSel.value !== 'contain'; };
-  showGap();
   let sb = scalebar && typeof scalebar === 'object' ? JSON.parse(JSON.stringify(scalebar)) : null;
   // この画面の中では、位置を画像全体の中の割合で扱う（閉じるときに、トリミングした範囲の中の割合に直す）
   if (sb && sb.x != null && sb.y != null) {
@@ -816,7 +834,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   // この画面の中の「元に戻す」（⌘Z）・「やり直す」（⇧⌘Z）。トリミングの範囲・スケールバーの位置・長さ・見た目を、操作ごとに記録する
   const hist = [];
   const fwd = [];
-  const snap = () => JSON.stringify({ c: [l, t, r, b], sb, calib, calibLocked, copiedCalib, tgt: cropTarget, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, fit: fitSel.value, on: !sbTools.hidden });
+  const snap = () => JSON.stringify({ c: [l, t, r, b], sb, calib, calibLocked, copiedCalib, tgt: cropTarget, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, box: boxSel.value, fit: fitSel.value, on: !sbTools.hidden });
   let cur = null;
   let nudging = false;
   const commit = () => {
@@ -856,8 +874,9 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     setSbOn(sbOK && (!!o.sb || !!o.on));
     setTarget(o.tgt || 'crop', false);
     lock.checked = o.lock;
+    boxSel.value = o.box;
     fitSel.value = o.fit;
-    showGap();
+    syncRatio();
     draw();
     if (sbOK) {
       showCalib();
@@ -883,6 +902,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
   lock.onchange = () => {
+    syncRatio();
     applyLock(null);
     setTarget('crop', true);
     draw();
@@ -890,7 +910,6 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
 
   return new Promise((resolve) => {
     img.onload = () => {
-      applyLock(null);
       draw();
       drawSB();
     };
@@ -972,8 +991,9 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
       window.removeEventListener('pointerup', onSbUp);
       const v = dlg.returnValue;
       if (v === 'ok') {
+        if (boxFitOpt) localStorage.setItem('crop-boxfit', boxSel.value);
         const full = l <= 0.0005 && t <= 0.0005 && r >= 0.9995 && b >= 0.9995;
-        resolve({ crop: full ? 'clear' : [r3(l), r3(t), r3(r), r3(b)], fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, fitGap: !gapRow.hidden && gapChk.checked, fitGapX: !gapRow.hidden && gapXChk.checked });
+        resolve({ crop: full ? 'clear' : [r3(l), r3(t), r3(r), r3(b)], fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, boxFit: boxSel.value });
       } else if (v === 'remove') resolve({ remove: true });
       else if (v === 'graph') resolve({ switchTo: 'graph' });
       else resolve(null);

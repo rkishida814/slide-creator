@@ -92,6 +92,9 @@ button.tool.on { background: var(--text); color: #fff; border-color: var(--text)
 #crop-img { display: block; max-width: 84vw; max-height: 68vh; opacity: .45; }
 #crop-rect { position: absolute; outline: 1.5px dashed rgba(255,255,255,.75); box-shadow: 0 0 0 1px rgba(0,0,0,.55); cursor: move; background-repeat: no-repeat; }
 #crop-rect.active { outline: 2px solid #3b82f6; box-shadow: 0 0 0 1px #fff, 0 0 0 3px rgba(59,130,246,.35); }
+/* 「はみ出た部分を切る」で、実際に切れる所 */
+#crop-rect .crop-cut { position: absolute; background: rgba(0,0,0,.6); pointer-events: none; }
+#crop-rect .crop-cut[hidden] { display: none; }
 /* 角のつまみは、スケールバーの層より上に出す（スケールバーを編集しているときも、トリミングの大きさを変えられる） */
 #crop-rect i { position: absolute; z-index: 3; width: 12px; height: 12px; background: #fff; border: 1px solid rgba(0,0,0,.6); opacity: .65; }
 #crop-rect.active i { border: 1.5px solid #2563eb; opacity: 1; }

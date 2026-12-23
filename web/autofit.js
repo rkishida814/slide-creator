@@ -326,6 +326,9 @@ export function imageHasGap(box) {
 
 const L_rows = (b) => b.rect.h;
 
+// ボックスの組み替えでパスが変わったとき、元のパスを新しいパスに直す関数を last に入れる（大きさを続けて変える処理が、同じボックスを追うため）
+export const pathMoves = { last: null };
+
 // 複数の画像のボックスを詰める。左右に並ぶ段の画像なら、段全体を、いちばん高い画像に合わせて縮める。
 // それ以外は 1 つずつ詰める（詰めるたびに描き直されるので、順に待つ）
 export async function fitImagesBelow(paths, quiet = false) {
@@ -364,19 +367,20 @@ export async function fitImagesBelow(paths, quiet = false) {
 }
 
 // 縮めたら真（か、真になる Promise）、縮められなければ null。quiet なら、縮められないときの表示を出さない
-export function fitImageBelow(box, quiet = false) {
+// needTo：合わせる高さ（渡さなければ、表示している画像の高さと余白）。needs：画像のボックスごとの要る長さ（パス → 長さ。roomAlong に渡す）
+export function fitImageBelow(box, quiet = false, needTo = null, needs = null) {
   const el = curSlide().elements.find((e) => e.path === box.path && e.type === 'image');
   if (!el) return null;
   const u = S.layout.unit;
   const pad = parseBox(imagePadding(box.node), u);
-  const need = Math.ceil((el.rect.h + pad.t + pad.b) * 100) / 100;
+  const need = needTo ?? Math.ceil((el.rect.h + pad.t + pad.b) * 100) / 100;
   if (box.rect.h - need < 0.01) return quiet ? null : (status('画像の上下に余白はありません。'), null);
   // 空きのボックスは作らない。ボックスを縮め、空いた分はすぐ下のボックスが受け取る（下のボックスが上に伸びる）
   const c = sizeCtrl(box, 'rows');
   // 行×列のマス目の中の画像は詰めない（外側の段を縮めると、マス目全体が 1 枚の画像の分だけ縮んでしまう）
   let inGrid = false;
   for (let b = box; c && b && b.path !== c.child.path; b = b.parent ? findBox(b.parent) : null) if (b !== box && b.kind === 'grid') inGrid = true;
-  const fr0 = c && !inGrid ? fitRowBelow(box, c, need) : undefined;
+  const fr0 = c && !inGrid ? fitRowBelow(box, c, need, needs) : undefined;
   // 段ごと縮められない（同じ段のほかのボックスに余りが無い）ときは、この画像の列だけを縮め、すぐ下が上に伸びて埋める
   // 画像が組のいちばん下にあり、組の中に縮めた分を受け取るボックスが無いとき（見出しと画像の組の画像など）：
   // 外の列までさかのぼって詰める（その下のボックスが上に動く）
@@ -523,6 +527,7 @@ export function fitColumnBelow(box, need) {
   const preOld = `${R.path}.${j}`;
   const preNew = `${P.path}.${i}.${j}.0`;
   const remap = (pp) => (pp === preOld || pp.startsWith(`${preOld}.`) ? `${preNew}${pp.slice(preOld.length)}` : pp);
+  pathMoves.last = remap;
   if (S.inline?.path) S.inline.path = remap(S.inline.path);
   setSel((S.sel || []).map(remap));
   return fileChanged(P.src.file);
@@ -591,7 +596,7 @@ function imageNeed(b) {
 // 画像のボックスが段（左右の並び）のいちばん下にあるとき、段ごと縮めて下の段を上に詰める。
 // 段の中のどのボックスも切らずに縮められる分だけ縮める（画像は画像の高さまで、列のいちばん下の空きは 0.05cm まで）。
 // 当てはまらない形なら undefined、当てはまるが縮められなければ null
-function fitRowBelow(box, c, need) {
+function fitRowBelow(box, c, need, needs = null) {
   let row = null;
   const par = box.parent ? findBox(box.parent) : null;
   if (par && par.kind === 'split' && par.node?.split === 'cols') row = par; // 段の中に、画像のボックスが直接並ぶ
@@ -604,7 +609,7 @@ function fitRowBelow(box, c, need) {
   if (!cr) return undefined;
   // 高さが変わるのは cr.child（段そのもの、または段を含む外側のボックス）。その中のどのボックスも切らない分だけ縮める
   const extra = [];
-  let d = Math.min(box.rect.h - need, roomBelow(cr.child, extra));
+  let d = Math.min(box.rect.h - need, roomBelow(cr.child, extra, needs));
   d = Math.floor(d * 100) / 100;
   if (d < 0.01) return null;
   return resizeAlong(cr, 'rows', cr.child.rect.h - d, extra);
@@ -614,16 +619,17 @@ function fitRowBelow(box, c, need) {
 // 空きは 0.05 cm まで、画像は画像（と余白）の高さまで縮められる。上下の分割は、いちばん下の部分が縮む
 // （その分割の比を、上の部分は長さ・いちばん下は残り、に書き直すものを extra に足す）。左右の分割は、並ぶどれもが縮められる量。
 // 文字・格子などは縮められない（0）
-function roomBelow(b, extra) {
-  return roomAlong(b, 'rows', extra);
+function roomBelow(b, extra, needs = null) {
+  return roomAlong(b, 'rows', extra, needs);
 }
 // 縦（rows）か横（cols）に縮めるときの、中のどのボックスも切らずに縮められる量。同じ向きの分割は、いちばん下（右）の部分が縮む
-export function roomAlong(b, dir, extra) {
+// needs（パス → 長さ）に入っている画像のボックスは、表示している画像の大きさの代わりに、その長さまで縮められる
+export function roomAlong(b, dir, extra, needs = null) {
   const u = S.layout.unit;
   const L = (x) => (dir === 'rows' ? x.rect.h : x.rect.w);
   if (isBlankLeaf(b)) return Math.max(0, L(b) - toUnit('0.05cm', u));
   if (b.kind === 'image' && b.src) {
-    const n = dir === 'rows' ? imageNeed(b) : imageNeedW(b);
+    const n = needs?.get(b.path) ?? (dir === 'rows' ? imageNeed(b) : imageNeedW(b));
     return n == null ? 0 : Math.max(0, L(b) - n);
   }
   if (b.kind === 'text' && b.src) {
@@ -633,8 +639,8 @@ export function roomAlong(b, dir, extra) {
   if (b.kind !== 'split' || !b.src) return 0;
   const ks = curSlide().boxes.filter((x) => x.parent === b.path);
   if (!ks.length || ks.length !== (b.node.children || []).length) return 0;
-  if (b.node.split !== dir) return Math.min(...ks.map((k) => roomAlong(k, dir, extra)));
-  const r = roomAlong(ks[ks.length - 1], dir, extra);
+  if (b.node.split !== dir) return Math.min(...ks.map((k) => roomAlong(k, dir, extra, needs)));
+  const r = roomAlong(ks[ks.length - 1], dir, extra, needs);
   if (r > 0) extra.push([b, ks.map((k, j) => (j === ks.length - 1 ? 1 : `${round2(L(k))}${u}`))]);
   return r;
 }
@@ -808,6 +814,7 @@ export function splitOffEnd(box, dir, len) {
   }
   // 選択は、中身の入ったボックス（分けた上側・左側）に移す
   const path = box.path;
+  pathMoves.last = (x) => (x === path ? `${path}.0` : x);
   if (S.inline?.path === path) S.inline.path = `${path}.0`;
   setSel((S.sel || []).map((x) => (x === path ? `${path}.0` : x)));
   return fileChanged(file).then(() => true);
