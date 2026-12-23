@@ -1818,7 +1818,7 @@ function buildSupport(box) {
   // 書いていないときの値（既定値と同じ値を入れたら書かない）。画像の余白の既定は画像によって違う（写真・cover は 0、ほかは 0.5 cm）
   const defOf = (key) => (key === 'padding' ? padOf(defaultPadding('text')) : padOf(imagePadding({ ...node(), image_padding: undefined })));
   const padIn = (key, cur) => {
-    const i = numEl(padOf(cur), '個別', (v) => {
+    const i = numEl(padOf(cur), 'Custom', (v) => {
       if (v === '' || !(+v >= 0)) return;
       const n = Math.round(+v * 1000) / 1000;
       set(key, n === defOf(key) ? undefined : n);
