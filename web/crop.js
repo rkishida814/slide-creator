@@ -7,6 +7,7 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
 
 export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', lockDefault, fit, fitOpts, scalebar, ptPerNatural, sbPresets, scaleRefs = [], otherImages = 0, cropFrom = [], gapOpt = false, graphSwitch = false }) {
   const dlg = $('#crop-dialog');
+  const areaEl = $('#crop-area');
   const img = $('#crop-img');
   const rectEl = $('#crop-rect');
   const lock = $('#crop-lock');
@@ -23,6 +24,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     lock.checked = fitSel.value === 'cover';
     applyLock(null);
     showGap();
+    setTarget('crop', true);
     draw();
   };
   let [l, t, r, b] = crop;
@@ -201,8 +203,24 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   let textDrag = null;
   let barDrag = null;
   let endDrag = null;
-  // スケールバー（線か数値）を一度押したら、数値の右上に小さなつまみを出す。数値だけを動かすのは、このつまみをドラッグしたときだけ
+  // 矢印キーで動かす対象：'crop'（トリミングボックス）か 'sb'（スケールバー）。見た目でもどちらが選ばれているかを示す
+  let cropTarget = 'crop';
   let sbPicked = false;
+  const focusCanvas = () => {
+    const ae = document.activeElement;
+    if (ae && ae !== areaEl && dlg.contains(ae)) ae.blur?.();
+    areaEl?.focus?.({ preventScroll: true });
+  };
+  const setTarget = (tgt, moveFocus = false) => {
+    const next = tgt === 'sb' && sbOK && sb && !sbTools.hidden ? 'sb' : 'crop';
+    const changed = cropTarget !== next || sbPicked !== (next === 'sb');
+    cropTarget = next;
+    sbPicked = next === 'sb';
+    rectEl.classList.toggle('active', cropTarget === 'crop');
+    if (moveFocus) focusCanvas();
+    if (changed && sbOK) drawSB();
+  };
+  rectEl.classList.add('active');
   let textDx = 0; // 文字の横のずれ（pt）。文字をドラッグして変える
   sbBtn.hidden = !sbOK;
   // スケールバーのボタンは入／切。入のときだけ下の設定の欄を開く（スケールバーがあれば入で開く）
@@ -326,10 +344,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
       e.preventDefault();
       e.stopPropagation();
       barDrag = { p0: natPt(e), x0: sb.x, y0: sb.y, wN: px / natural.w };
-      if (!sbPicked) {
-        sbPicked = true;
-        drawSB();
-      }
+      setTarget('sb', true);
     };
     hit.onpointerdown = grabBar;
     layer.append(hit);
@@ -346,10 +361,14 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
         e.stopPropagation();
         const leftPx = sb.x * natural.w;
         endDrag = { side, fixedX: side === 'l' ? leftPx + px : leftPx };
-        sbPicked = true;
+        setTarget('sb', true);
       };
       layer.append(eh);
     }
+    let boxL = x;
+    let boxR = x + w;
+    let boxT = y - lw / 2;
+    let boxB = y + lw / 2;
     const label = sb.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '';
     if (label) {
       const lh = st.size * 1.2 * k;
@@ -364,22 +383,34 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
       });
       t.onpointerdown = grabBar;
       layer.append(t);
+      const tl = t.offsetLeft - t.offsetWidth / 2;
+      boxL = Math.min(boxL, tl);
+      boxR = Math.max(boxR, tl + t.offsetWidth);
+      boxT = Math.min(boxT, t.offsetTop);
+      boxB = Math.max(boxB, t.offsetTop + t.offsetHeight);
       if (sbPicked) {
         // 数値だけを動かすつまみ（数値の右上の角）
         const g = document.createElement('div');
         g.className = 'sb-grip';
         g.title = 'ドラッグして、数値だけを動かす';
         g.innerHTML = '<svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 1v8M1 5h8"/><path d="M3.5 2.5L5 1l1.5 1.5M3.5 7.5L5 9l1.5-1.5M2.5 3.5L1 5l1.5 1.5M7.5 3.5L9 5l-1.5 1.5"/></svg>';
-        const tl = t.offsetLeft - t.offsetWidth / 2;
         // 行の高さの上の空きを除いた、文字の上端の右に置く
         Object.assign(g.style, { left: `${tl + t.offsetWidth}px`, top: `${t.offsetTop + (lh - st.size * k) / 2 - 6}px` });
         g.onpointerdown = (e) => {
           e.preventDefault();
           e.stopPropagation();
           textDrag = { x: e.clientX, y: e.clientY, gap: look().gap, dx: textDx };
+          setTarget('sb', true);
         };
         layer.append(g);
       }
+    }
+    if (cropTarget === 'sb') {
+      const selBox = document.createElement('div');
+      selBox.className = 'sb-sel-box';
+      const pad = 5;
+      Object.assign(selBox.style, { left: `${boxL - pad}px`, top: `${boxT - pad}px`, width: `${boxR - boxL + pad * 2}px`, height: `${boxB - boxT + pad * 2}px` });
+      layer.append(selBox);
     }
   };
   const natPt = (e) => {
@@ -391,7 +422,14 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     const on = sbTools.hidden;
     setSbOn(on);
     // 切にしたら、スケールバーを外す（⌘Z で戻せる）
-    if (!on) sb = null;
+    if (!on) {
+      sb = null;
+      setTarget('crop', true);
+    } else if (sb) {
+      setTarget('sb', true);
+    } else {
+      focusCanvas();
+    }
     showCalib();
     drawSB();
   };
@@ -405,6 +443,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     sb.len = v.len;
     sb.unit = v.unit;
     delete sb.px;
+    setTarget('sb', true);
     showCalib();
     drawSB();
   };
@@ -417,6 +456,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     calibLocked = false;
     calib = null;
     copiedCalib = false;
+    focusCanvas();
     showCalib();
     drawSB();
   };
@@ -445,17 +485,33 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     showCalib();
     drawSB();
   };
-  lenIn.oninput = syncLenInput;
-  lenIn.onchange = syncLenInput;
-  unitSel.onchange = syncLenInput;
-  for (const el of [colorSel, glowChk, glowSize, sizeIn, widthIn, gapIn, boldChk]) el.oninput = el.onchange = () => drawSB();
+  lenIn.oninput = () => {
+    if (sb) setTarget('sb', false);
+    syncLenInput();
+  };
+  lenIn.onchange = () => {
+    if (sb) setTarget('sb', false);
+    syncLenInput();
+  };
+  unitSel.onchange = () => {
+    if (sb) setTarget('sb', true);
+    syncLenInput();
+  };
+  for (const el of [glowChk, glowSize, sizeIn, widthIn, gapIn, boldChk]) {
+    el.oninput = el.onchange = () => {
+      if (sb) setTarget('sb', el.type === 'checkbox');
+      drawSB();
+    };
+  }
   glowChk.onchange = glowChk.oninput = () => {
+    if (sb) setTarget('sb', true);
     syncGlow();
     drawSB();
   };
   colorSel.onchange = () => {
     // 光彩の既定：黒は有り、白は無し
     glowChk.checked = colorSel.value === 'black';
+    if (sb) setTarget('sb', true);
     syncGlow();
     drawSB();
   };
@@ -535,7 +591,11 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   $('#crop-clear').onclick = () => {
     [l, t, r, b] = [0, 0, 1, 1];
     applyLock(null);
+    setTarget('crop', true);
     draw();
+  };
+  img.onpointerdown = () => {
+    if (layer.style.pointerEvents === 'none') setTarget('crop', true);
   };
   layer.onpointerdown = (e) => {
     e.preventDefault();
@@ -599,6 +659,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     const r4 = (v) => Math.round(v * 10000) / 10000;
     const v = parseLen(lenStr());
     sb = { ...(sb || {}), x: r4(left / natural.w), y: r4(d.y / natural.h), px, ...(v && v.len > 0 ? { len: v.len, unit: v.unit } : {}) };
+    setTarget('sb', !!v);
     if (!v) lenIn.focus();
     showCalib();
     drawSB();
@@ -634,6 +695,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   let drag = null;
   const onDown = (e) => {
     e.preventDefault();
+    setTarget('crop', true);
     drag = { kind: e.target.dataset.h || 'move', x: e.clientX, y: e.clientY, start: [l, t, r, b] };
   };
   const onMove = (e) => {
@@ -729,9 +791,11 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   // この画面の中の「元に戻す」（⌘Z）・「やり直す」（⇧⌘Z）。トリミングの範囲・スケールバーの位置・長さ・見た目を、操作ごとに記録する
   const hist = [];
   const fwd = [];
-  const snap = () => JSON.stringify({ c: [l, t, r, b], sb, calib, calibLocked, copiedCalib, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, fit: fitSel.value, on: !sbTools.hidden });
+  const snap = () => JSON.stringify({ c: [l, t, r, b], sb, calib, calibLocked, copiedCalib, tgt: cropTarget, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, fit: fitSel.value, on: !sbTools.hidden });
   let cur = null;
+  let nudging = false;
   const commit = () => {
+    nudging = false;
     const s = snap();
     if (cur != null && s !== cur) {
       hist.push(cur);
@@ -739,7 +803,22 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     }
     cur = s;
   };
+  // 矢印キーを続けて押した分は、1 回の履歴にまとめる（⌘Z 1 回で押し始める前に戻る）
+  const nudgeCommit = () => {
+    const s = snap();
+    if (!nudging) {
+      if (cur != null && s !== cur) {
+        hist.push(cur);
+        fwd.length = 0;
+      }
+      nudging = true;
+    } else {
+      fwd.length = 0;
+    }
+    cur = s;
+  };
   const restore = (j) => {
+    nudging = false;
     const o = JSON.parse(j);
     [l, t, r, b] = o.c;
     sbCrop0 = [l, t, r, b]; // 戻したバーの位置は、戻した範囲のときのもの（動かし直さない）
@@ -750,6 +829,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     if (o.lk) setFields(o.lk);
     setLenStr(o.len);
     setSbOn(sbOK && (!!o.sb || !!o.on));
+    setTarget(o.tgt || 'crop', false);
     lock.checked = o.lock;
     fitSel.value = o.fit;
     showGap();
@@ -779,6 +859,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   window.addEventListener('pointerup', onUp);
   lock.onchange = () => {
     applyLock(null);
+    setTarget('crop', true);
     draw();
   };
 
@@ -795,23 +876,52 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     }
     dlg.returnValue = '';
     dlg.showModal();
+    setTarget('crop', true);
     hist.length = 0;
     fwd.length = 0;
     cur = null;
     commit();
     // Enter は適用（form の既定では、最初の送信ボタン「画像を削除」になってしまう）
     // Backspace・Delete は、画像を削除（ボックスから外す）
+    // 矢印キーは、選ばれている対象（トリミングボックスまたはスケールバー）を画面の 1 画素ずつ動かす（Shift で 10 画素）
     dlg.onkeydown = (e) => {
       if (e.isComposing) return;
+      const inTextInput = !!e.target.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea');
       if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) {
         // 文字の入力欄の中では、その欄の文字の「元に戻す」にする
-        if (e.target.matches?.('input:not([type=checkbox]):not([type=range]), textarea')) return;
+        if (inTextInput) return;
         e.preventDefault();
         e.stopPropagation();
         return undo(e.shiftKey);
       }
+      const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (dir && !e.metaKey && !e.ctrlKey && !e.altKey && !inTextInput) {
+        e.preventDefault();
+        e.stopPropagation();
+        focusCanvas();
+        const stepPx = e.shiftKey ? 10 : 1;
+        const W = img.clientWidth || 1;
+        const H = img.clientHeight || 1;
+        const dx = (dir[0] * stepPx) / W;
+        const dy = (dir[1] * stepPx) / H;
+        if (cropTarget === 'sb' && sbOK && sb && !sbTools.hidden) {
+          const px = (calibLocked && calib ? barPx({ ...sb, calib }) : draftPxOf()) || 0;
+          const wN = px / natural.w;
+          const r5 = (v) => Math.round(v * 100000) / 100000;
+          sb.x = r5(Math.min(Math.max(0, sb.x + dx), Math.max(0, 1 - wN)));
+          sb.y = r5(Math.min(Math.max(0, sb.y + dy), 1));
+          drawSB();
+          nudgeCommit();
+        } else {
+          [l, t, r, b] = [l + dx, t + dy, r + dx, b + dy];
+          clampMove();
+          draw();
+          nudgeCommit();
+        }
+        return;
+      }
       // 文字を書く欄で消す文字は、画像の削除にしない（チェックボックス・プルダウンにフォーカスがあるときは削除にする）
-      if ((e.key === 'Backspace' || e.key === 'Delete') && e.target.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea')) return;
+      if ((e.key === 'Backspace' || e.key === 'Delete') && inTextInput) return;
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();
         return dlg.close('remove');
