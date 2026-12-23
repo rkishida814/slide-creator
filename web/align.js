@@ -1,9 +1,12 @@
 // 複数選択時の整列・余白統一・プロットサイズ統一・等間隔配置
+import { DEFAULT_FONT, DEFAULT_FONT_JA, glowOf } from '../src/core/html.js';
+import { hasBoxText } from '../src/core/layout.js';
+import { paragraphs, parseRich } from '../src/core/richtext.js';
 import { ptsBounds } from '../src/core/linegeom.js';
 import { toUnit, convert, defaultPadding, imagePadding, parseBox } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp, YAML } from './edit.js';
-import { h, curSlide, S, findBox, graphKey, fmt, status, $ } from './state.js';
+import { h, curSlide, S, findBox, graphKey, fmt, status, $, DEFAULT_SIZE } from './state.js';
 import { isLeaf, setSel, applyView, selectionViewRect, placeIn } from './preview.js';
 import { textNeed, textNeedW, roomAlong } from './autofit.js';
 import { isFreeText, isEmptySpace, isBlankLeaf, arrowEl, movedPts } from './canvas-ops.js';
@@ -327,7 +330,7 @@ function alignState() {
   out.pad = padAlignState(bs);
   return Object.assign(out, distState());
 }
-// ---- 余白を揃える：最初に選んだボックスと同じ文字の余白（padding）・画像の余白（image_padding）を、ほかの選んだボックスにも当てる
+// ---- 余白と文字の書式を揃える：最初に選んだボックスと同じ文字の余白（padding）・画像の余白（image_padding）・文字の書式を、ほかの選んだボックスにも当てる
 function boxPad4(b, key) {
   const u = S.layout.unit;
   const raw = key === 'padding' ? (b.node?.padding ?? defaultPadding(b.kind === 'empty' ? 'text' : b.kind)) : imagePadding(b.node || {});
@@ -345,34 +348,88 @@ function padForNode(b, key, v) {
   if (padEq(v, dv)) return undefined;
   return v.every((x) => Math.abs(x - v[0]) < 0.001) ? v[0] : v;
 }
+// 文字の書式を揃える（余白を揃えるボタンで一緒に行う）。
+// 文字全体に付いている書式だけを比べて揃える。一部の文字だけに付けた書式（強調の色・太字、上付き・下付きなど）はそのまま残す
+// size は state.js の DEFAULT_SIZE と同じ。読み込みの途中ではまだ使えないので、使うときに読む
+const FONT_DEFAULT = { get size() { return DEFAULT_SIZE; }, color: '#000000', family: DEFAULT_FONT, family_ja: DEFAULT_FONT_JA };
+// 文の中の印（<size> など）で書いた書式：font の項目 → [文字の並びからの読み方, 印を外す正規表現]
+const INLINE_FMT = {
+  size: [(g) => g.size, /<size\s[^>]*>|<\/size>/gi],
+  color: [(g) => (g.color ? `#${g.color}` : undefined), /<color\s[^>]*>|<\/color>/gi],
+  glow: [(g) => g.glow, /<glow(?:\s[^>]*)?>|<\/glow>/gi],
+  bold: [(g) => g.b || undefined, /<\/?b>/gi],
+  italic: [(g) => g.i || undefined, /<\/?i>/gi],
+};
+const sameVal = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
+// 文字全体の書式 { font, inline }。inline：文の中の印で、文字全体に付けてある項目
+function textFormat(b) {
+  const font = plain({ ...(b.inherited?.font || {}), ...(b.node?.font || {}) });
+  const inline = new Set();
+  const runs = paragraphs(b.node?.text).flatMap((p) => parseRich(p)).filter((g) => !g.br && g.text.trim());
+  for (const [k, [get]] of Object.entries(INLINE_FMT)) {
+    const v = runs.length ? get(runs[0]) : undefined;
+    if (v === undefined || !runs.every((g) => sameVal(get(g), v))) continue;
+    font[k] = v;
+    inline.add(k);
+  }
+  font.glow = glowOf(font);
+  for (const k of ['bold', 'italic', 'glow']) if (!font[k]) delete font[k];
+  for (const [k, v] of Object.entries(FONT_DEFAULT)) font[k] ??= v;
+  if (typeof font.color === 'string') font.color = font.color.toUpperCase();
+  return { font, inline };
+}
+// a の文字の書式に b を合わせるための書き換え [[項目, 値], …]。どちらかに文字が無ければ、何もしない（[]）
+function textFormatPairs(a, b) {
+  if (!hasBoxText(a.node) || !hasBoxText(b.node)) return [];
+  const pairs = [];
+  const fa = textFormat(a).font;
+  const { font: fb, inline } = textFormat(b);
+  const inh = b.inherited || {};
+  let text = String(b.node.text);
+  for (const k of new Set([...Object.keys(fa), ...Object.keys(fb)])) {
+    if (sameVal(fa[k], fb[k])) continue;
+    if (inline.has(k)) text = text.replace(INLINE_FMT[k][1], '');
+    // 親から受け継ぐ値（無ければ既定）と同じなら書かない。受け継いだ太字・斜体・光彩を外すときは false と書く
+    const base = inh.font?.[k] ?? FONT_DEFAULT[k];
+    pairs.push([['font', k], sameVal(fa[k], base) ? undefined : fa[k] ?? false]);
+  }
+  if (text !== String(b.node.text)) pairs.push(['text', text]);
+  for (const [k, def] of [['line_height', 1.2], ['para_space', 0]]) {
+    const v = a.node[k] ?? a.inherited?.[k] ?? def;
+    if (v !== (b.node[k] ?? inh[k] ?? def)) pairs.push([k, v === (inh[k] ?? def) ? undefined : v]);
+  }
+  const bg = plain(a.node.text_bg);
+  if (!sameVal(bg, plain(b.node.text_bg))) pairs.push(['text_bg', bg ?? undefined]);
+  return pairs;
+}
+function padAlignPairs(a, b) {
+  const pairs = [];
+  for (const key of ['padding', 'image_padding']) {
+    const v = boxPad4(a, key);
+    if (!padEq(boxPad4(b, key), v)) pairs.push([key, padForNode(b, key, v)]);
+  }
+  return [...pairs, ...textFormatPairs(a, b)];
+}
 function padAlignState(bs) {
   if (bs.length < 2 || bs.some((b) => !b.src || b.kind === 'arrow')) return { ok: false, why: 'ボックスだけを選んでください' };
   const [a, ...rest] = bs;
-  const tp = boxPad4(a, 'padding');
-  const ip = boxPad4(a, 'image_padding');
-  const diff = rest.some((b) => !padEq(boxPad4(b, 'padding'), tp) || !padEq(boxPad4(b, 'image_padding'), ip));
-  return diff ? { ok: true } : { ok: false, why: '文字・画像の余白はもう揃っています' };
+  return rest.some((b) => padAlignPairs(a, b).length) ? { ok: true } : { ok: false, why: '余白と文字の書式はもう揃っています' };
 }
-async function runPadAlign() {
+export async function runPadAlign() {
   const bs = (S.sel || []).map(findBox).filter(Boolean);
   if (!padAlignState(bs).ok) return;
   const [a, ...rest] = bs;
-  const tp = boxPad4(a, 'padding');
-  const ip = boxPad4(a, 'image_padding');
   const files = new Set();
+  const refit = [];
   for (const b of rest) {
-    const doc = S.files[b.src.file].doc;
-    let ch = false;
-    if (!padEq(boxPad4(b, 'padding'), tp)) {
-      setProp(doc, b.src.path, 'padding', padForNode(b, 'padding', tp));
-      ch = true;
-    }
-    if (!padEq(boxPad4(b, 'image_padding'), ip)) {
-      setProp(doc, b.src.path, 'image_padding', padForNode(b, 'image_padding', ip));
-      ch = true;
-    }
-    if (ch) files.add(b.src.file);
+    const pairs = padAlignPairs(a, b);
+    if (!pairs.length) continue;
+    for (const [k, v] of pairs) setProp(S.files[b.src.file].doc, b.src.path, k, v);
+    files.add(b.src.file);
+    if (b.kind === 'text') refit.push(b.path);
   }
+  // 文字の大きさや余白が変わると文字の高さも変わるので、描き直したあとにボックスを合わせる
+  if (refit.length) S.pendingFit = refit;
   for (const f of files) await fileChanged(f);
   applyView();
   renderProps();
@@ -749,7 +806,7 @@ export const ALIGN_ICONS = {
 const ALIGN_TITLES = {
   plotH: 'グラフの、有意差の記号などを含めたプロットの高さ（記号のいちばん上から横軸まで）を、最初に選んだグラフに揃える。縦軸の長さのみ増減し、軸ラベルや下の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
   plotW: 'グラフのプロットの幅（横軸の長さ）を、最初に選んだグラフに揃える。横軸の長さのみ増減し、軸ラベルや左の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
-  pad: '文字の余白・画像の余白の設定を、最初に選んだボックスと同じ値に統一する',
+  pad: '文字の余白・画像の余白と、文字の書式（大きさ・色・光彩・太字・斜体・フォント・下地・行間・段落の間隔）を、最初に選んだボックスと同じにする。一部の文字だけに付けた書式は残す',
   distH: '左右に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   distV: '上下に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   pairH: '左右の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',
