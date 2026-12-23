@@ -290,6 +290,27 @@ function setupFrame() {
       }
       return;
     }
+    // 回転のつまみ（テキストボックスの T 字・線の上の丸）は、背後の分割の境界より先に調べる
+    if (!S.tool && e.target.classList?.contains('rotk-knob')) {
+      const bx = S.selected ? findBox(S.selected) : null;
+      if (bx) {
+        e.preventDefault();
+        const C = { x: bx.rect.x + bx.rect.w / 2, y: bx.rect.y + bx.rect.h / 2 };
+        const p = canvasPoint(e);
+        drag = { spin: { box: bx, C, a0: Math.atan2(p.y - C.y, p.x - C.x), rot0: bx.rotate || 0, deg: bx.rotate || 0 }, x: e.clientX, y: e.clientY, moving: false };
+        doc.body.style.cursor = 'grabbing';
+        return;
+      }
+    }
+    if (!S.tool) {
+      const rot0 = rotHandleAt(e);
+      if (rot0) {
+        e.preventDefault();
+        drag = { rotate: rot0, x: e.clientX, y: e.clientY, moving: false };
+        doc.body.style.cursor = 'grabbing';
+        return;
+      }
+    }
     // 分割の境界（並びのいちばん下・右の縁も）の上で押したら、境界を動かす。
     // 書いているボックスの縁でも動かせるよう、文字の選択より先に調べる（矢印のカーソルが出ているのに動かない、を無くす）
     if (!S.tool) {
@@ -334,33 +355,6 @@ function setupFrame() {
         drag.box = lineTarget(e);
         drag.p0 = snapToEdges(drag.p0);
       }
-      return;
-    }
-    // テキストボックスの T 字のつまみ：ドラッグで、ボックスの真ん中を中心に回す
-    if (e.target.classList?.contains('rotk-knob')) {
-      const bx = S.selected ? findBox(S.selected) : null;
-      if (bx) {
-        e.preventDefault();
-        const C = { x: bx.rect.x + bx.rect.w / 2, y: bx.rect.y + bx.rect.h / 2 };
-        const p = canvasPoint(e);
-        drag = { spin: { box: bx, C, a0: Math.atan2(p.y - C.y, p.x - C.x), rot0: bx.rotate || 0, deg: bx.rotate || 0 }, x: e.clientX, y: e.clientY, moving: false };
-        doc.body.style.cursor = 'grabbing';
-        return;
-      }
-    }
-    // 選んだ線の上の丸いつまみ：ドラッグで回す
-    const rot = rotHandleAt(e);
-    if (rot) {
-      e.preventDefault();
-      drag = { rotate: rot, x: e.clientX, y: e.clientY, moving: false };
-      doc.body.style.cursor = 'grabbing';
-      return;
-    }
-    // 分割の境界の上で押したら、境界を動かす
-    const edge = splitEdgeAt(e);
-    if (edge) {
-      e.preventDefault();
-      drag = { edge, edges: linkedEdges(edge), x: e.clientX, y: e.clientY, moving: false };
       return;
     }
     // 背景では、いま開いている背景の枠だけをドラッグで選ぶ（別のボックスはクリックで開く）
@@ -453,7 +447,7 @@ function setupFrame() {
         return hover(null);
       }
       if (!S.tool) {
-        if (rotHandleAt(e)) {
+        if (e.target.classList?.contains('rotk-knob') || rotHandleAt(e)) {
           doc.body.style.cursor = 'grab';
           return hover(null);
         }

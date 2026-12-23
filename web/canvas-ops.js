@@ -820,8 +820,8 @@ export function splitEdgeAt(e) {
   const slide = curSlide();
   if (!slide || !S.view || S.layer !== 'main') return null;
   const { x, y } = canvasPoint(e);
-  // 線（直線・矢印・曲線）オブジェクトの上では、分割の境界線ドラッグより線オブジェクトの選択・操作を優先する
-  if (freeAt(slide, x, y)?.kind === 'arrow') return null;
+  // 自由な位置の要素（テキストボックス・直線・矢印・曲線）の上では、背後の分割の境界線ドラッグより前面の要素の選択・操作を優先する
+  if (freeAt(slide, x, y)) return null;
   const tol = pxToUnit(5);
   let best = null;
   let end = null; // 並びのいちばん上・下（左・右）の縁。境界が無いときだけ使う

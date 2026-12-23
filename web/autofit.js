@@ -26,7 +26,7 @@ export function pruneThinEmpty() {
     const n = kids.length;
     if (n < 2 || n !== (p.node.children || []).length) continue;
     const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
-    const i = kids.findIndex((b) => b.kind === 'empty' && b.src && L(b) < thin - 1e-6);
+    const i = kids.findIndex((b) => isBlankLeaf(b) && b.src && S.inline?.path !== b.path && L(b) < thin - 1e-6);
     if (i < 0) continue;
     const doc = S.files[p.src.file].doc;
     const written = getJS(doc, [...p.src.path, 'children']);
@@ -38,7 +38,7 @@ export function pruneThinEmpty() {
     });
     // 消した長さは、同じ並びの中の空きのボックスが受け取る（隣を先に。無ければいちばん後ろの空き、それも無ければいちばん前の空き）。
     // 空きでないボックスの大きさは変えない（間にあるボックスはずれるだけ）。並びにほかの空きが無ければ、消さずに残す
-    const emp = kids.map((b, t) => (t !== i && b.kind === 'empty' ? t : -1)).filter((t) => t >= 0);
+    const emp = kids.map((b, t) => (t !== i && isBlankLeaf(b) ? t : -1)).filter((t) => t >= 0);
     if (!emp.length) continue;
     const j = emp.includes(i - 1) ? i - 1 : emp.includes(i + 1) ? i + 1 : emp.filter((t) => t > i).pop() ?? emp[0];
     const add = L(kids[i]) + toUnit(p.node.gap ?? 0, u);
@@ -137,7 +137,7 @@ function fitTextSide(box, side, doc, needIn = null, minRest = null) {
   const j = side === 'right' ? i + 1 : i - 1;
   const ratio0 = parent && Array.isArray(parent.node?.ratio) && parent.node.ratio.length === sibs.length ? parent.node.ratio : null;
   const ours = parent && parent.kind === 'split' && parent.node.split === dir && parent.src && ratio0
-    && typeof ratio0[i] === 'string' && sibs[j] && sibs[j].kind === 'empty';
+    && typeof ratio0[i] === 'string' && sibs[j] && isBlankLeaf(sibs[j]);
   if (ours) {
     // 隣の空きのボックスが無くならない範囲で、長さを合わせる
     const cap = Math.floor((L(box) + L(sibs[j])) * 0.95 * 100) / 100;
@@ -428,7 +428,7 @@ export function fitColumnBelow(box, need) {
   if (i < 0 || i === pk.length - 1) return null;
   const cols = kidsOf(R);
   const j = cols.findIndex((k) => k.path === colItem.path);
-  if (j < 0 || cols[j].kind === 'empty') return null;
+  if (j < 0 || isBlankLeaf(cols[j])) return null;
   const d = box.rect.h - need;
   if (d < 0.01) return null;
   const doc = S.files[P.src.file].doc;
@@ -439,7 +439,7 @@ export function fitColumnBelow(box, need) {
   const bands = [];
   for (let t = i; t < pk.length; t++) {
     const bk = pk[t];
-    if (bk.kind === 'empty') {
+    if (isBlankLeaf(bk)) {
       bands.push({ box: bk, node: nodes[t], empty: true });
       continue;
     }
@@ -491,7 +491,7 @@ export function fitColumnBelow(box, need) {
 function shrinkInRows(par, ks, x, d, box) {
   if (!par.src || par.src.mode !== 'direct' || d < 0.01) return null;
   const grows = (b) => {
-    if (b.kind === 'empty') return true;
+    if (isBlankLeaf(b)) return true;
     if (b.kind !== 'split' || b.node?.split !== 'rows') return false;
     const sk = curSlide().boxes.filter((k) => k.parent === b.path);
     const rr = Array.isArray(b.node.ratio) && b.node.ratio.length === sk.length ? b.node.ratio : null;
@@ -638,7 +638,7 @@ function writeRowLevels(levels) {
   S.mergeHist = true;
   const files = new Set();
   for (const { p, kids, lens } of levels) {
-    let ratio = kids.map((k, j) => (k.kind === 'empty' ? round4(lens[j]) : `${round2(lens[j])}${u}`));
+    let ratio = kids.map((k, j) => (isBlankLeaf(k) ? round4(lens[j]) : `${round2(lens[j])}${u}`));
     if (ratio.every((x) => typeof x === 'string')) ratio[ratio.length - 1] = 1;
     // 空きの比がすべて 0 だと、余った高さがどの部分にも割り当てられず、ボックスの無い帯になる。そのときは空きに 1 を書く
     else if (ratio.every((x) => typeof x === 'string' || x <= 0)) ratio = ratio.map((x) => (typeof x === 'string' ? x : 1));
@@ -651,7 +651,7 @@ function writeRowLevels(levels) {
 // ボックス b の中で、いちばん上の空きのボックスに amount を足す（上下の分割の中も探す）。足せなければ null
 function giveSpace(b, amount) {
   if (!b) return null;
-  if (b.kind === 'empty') return { edits: [] };
+  if (isBlankLeaf(b)) return { edits: [] };
   if (b.kind !== 'split' || !b.src || b.node?.split !== 'rows') return null;
   const kids = curSlide().boxes.filter((x) => x.parent === b.path);
   if (kids.length !== (b.node.children || []).length) return null;
@@ -674,7 +674,7 @@ function shrinkToText(box, dry = false) {
   const leaves = curSlide().boxes.filter((b) => isLeaf(b) && within(b, row));
   let need = 0;
   for (const l of leaves) {
-    if (l.kind === 'empty') continue;
+    if (isBlankLeaf(l)) continue;
     if (l.kind !== 'text' || Math.abs(l.rect.h - row.rect.h) > 0.01) return null;
     if ((l.style?.valign || 'top') !== 'top' || l.node?.split_below === false) return null;
     const n = textNeed(l);
@@ -809,7 +809,7 @@ function fitBoxHeight(box, need, minRest, dry = false) {
   const i = sibs.findIndex((b) => b.path === box.path);
   const ratio0 = parent && Array.isArray(parent.node?.ratio) && parent.node.ratio.length === sibs.length ? parent.node.ratio : null;
   const ours = parent && parent.kind === 'split' && parent.node.split === 'rows' && parent.src && ratio0
-    && typeof ratio0[i] === 'string' && sibs[i + 1] && sibs[i + 1].kind === 'empty';
+    && typeof ratio0[i] === 'string' && sibs[i + 1] && isBlankLeaf(sibs[i + 1]);
   if (ours) {
     // 下の空きのボックスが無くならない範囲で、高さを合わせる
     const avail = box.rect.h + sibs[i + 1].rect.h;
@@ -911,7 +911,7 @@ export function unfitTextBelow(box) {
   const side = (box.node || {}).split_side;
   const dir = side === 'right' || side === 'left' ? 'cols' : 'rows';
   const j = side === 'top' || side === 'left' ? i - 1 : i + 1;
-  if (parent && parent.kind === 'split' && parent.node.split === dir && ratio0 && typeof ratio0[i] === 'string' && sibs[j] && sibs[j].kind === 'empty') {
+  if (parent && parent.kind === 'split' && parent.node.split === dir && ratio0 && typeof ratio0[i] === 'string' && sibs[j] && isBlankLeaf(sibs[j])) {
     const keep = parent.path;
     const before = S.sel || [];
     const p = removeFromParent(parent, [j]);

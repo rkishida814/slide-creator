@@ -6,7 +6,7 @@ import { setProp, YAML } from './edit.js';
 import { h, curSlide, S, findBox, graphKey, fmt, status, $ } from './state.js';
 import { isLeaf, setSel, applyView, selectionViewRect, placeIn } from './preview.js';
 import { textNeed, textNeedW, roomAlong } from './autofit.js';
-import { isFreeText, isEmptySpace, arrowEl, movedPts } from './canvas-ops.js';
+import { isFreeText, isEmptySpace, isBlankLeaf, arrowEl, movedPts } from './canvas-ops.js';
 import { editMany, round2, within, round4, plain, fileChanged } from './history-split.js';
 import { sizeCtrl, resizeAlong, renderProps } from './props.js';
 import { showSbAlignPreview, runSbAlign, sbSelList, sbAlignState, sbUnionRect } from './scalebar-ui.js';
@@ -112,7 +112,7 @@ function movePlan(b, dir, d, rect) {
   const c = sizeCtrl(b, dir);
   if (!c || !c.p.src) return null;
   const L = (x) => (dir === 'rows' ? x.rect.h : x.rect.w);
-  if (c.child !== b && curSlide().boxes.some((x) => x.path !== b.path && isLeaf(x) && x.kind !== 'empty' && within(x, c.child) && !within(x, b))) return null;
+  if (c.child !== b && curSlide().boxes.some((x) => x.path !== b.path && isLeaf(x) && !isBlankLeaf(x) && within(x, c.child) && !within(x, b))) return null;
   const { p, kids, i } = c;
   const m = Math.abs(d);
   const ahead = d > 0 ? i + 1 : i - 1;
@@ -141,13 +141,13 @@ function movePlan(b, dir, d, rect) {
     rect,
     run: () => {
       const u = S.layout.unit;
-      const kinds = kids.map((x) => x.kind);
+      const blanks = kids.map((x) => isEmptySpace(x));
       if (ins >= 0) {
         lens.splice(ins, 0, m);
-        kinds.splice(ins, 0, 'empty');
+        blanks.splice(ins, 0, true);
       }
-      const ratio = kinds.map((kd, j) => (kd === 'empty' ? round4(lens[j]) : `${round2(lens[j])}${u}`));
-      if (!kinds.includes('empty')) ratio[ratio.length - 1] = 1;
+      const ratio = blanks.map((bl, j) => (bl ? round4(lens[j]) : `${round2(lens[j])}${u}`));
+      if (!blanks.includes(true)) ratio[ratio.length - 1] = 1;
       const doc = S.files[p.src.file].doc;
       if (ins >= 0) {
         const seq = doc.getIn([...p.src.path, 'children'], true);
@@ -191,8 +191,7 @@ function growBefore(c, dir, delta, dry = false) {
       const i = sibs.findIndex((b) => b.path === x.path);
       if (i < 0 || sibs.length !== (q.node.children || []).length) return null;
       // 空きのボックスと、中が空きのボックスだけの分割を、空きとして使う
-      const isVoid = (b) => b.kind === 'empty' || (b.kind === 'split' && curSlide().boxes.filter((y) => isLeaf(y) && within(y, b)).every((y) => y.kind === 'empty'));
-      const empties = sibs.map((b, j) => [b, j]).filter(([b, j]) => j < i && isVoid(b));
+      const empties = sibs.map((b, j) => [b, j]).filter(([b, j]) => j < i && isEmptySpace(b));
       if (empties.reduce((a, [b]) => a + L(b), 0) >= delta - 1e-6) {
         if (dry) return true;
         const ratio = Array.isArray(q.node.ratio) && q.node.ratio.length === sibs.length ? plain(q.node.ratio) : Array(sibs.length).fill(1);
