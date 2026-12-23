@@ -15,7 +15,7 @@ import { positionAlignBar, markImageSlack, syncAlignBar } from './align.js';
 import { installSbEdit, sbWriteFiles, drawSbSel } from './scalebar-ui.js';
 import { refreshAutoBlocks, blockRoots, pickAt, bgHoverAt, blocksLeaves, blockLeafPaths, switchBgHost, bgOwnerOf, bgHostOf, hasOwnBg } from './layers-export.js';
 import { drawCopyMark } from './copy-mark.js';
-import { axisAt, hoverAxis, axisDrag, moveAxis, showAxisLines, applyAxis, FIXED_MSG } from './graph-axis.js';
+import { axisAt, hoverAxis, axisDrag, moveAxis, showAxisLines, applyAxis } from './graph-axis.js';
 import { dblFromLast, onGlyph, openImageCrop, onKey, syncDupBtn } from './app.js';
 
 export function renderSlideTabs() {
@@ -91,7 +91,6 @@ body.axis-l, body.axis-l * { cursor: ew-resize !important; }
 body.axis-b, body.axis-b * { cursor: ns-resize !important; }
 .axh { position: absolute; pointer-events: none; z-index: 12; box-sizing: border-box; background: rgba(234, 88, 12, .14); }
 .axh.no { background: rgba(107, 114, 128, .14); }
-.axh span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap; background: rgba(55, 65, 81, .92); color: #fff; font-family: sans-serif; line-height: 1.3; }
 body.axis-no, body.axis-no * { cursor: not-allowed !important; }
 .axl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 14; animation: axl .8s ease-in-out infinite alternate; }
 .axl line { stroke: #2563eb; stroke-width: var(--w); }
@@ -380,7 +379,7 @@ function setupFrame() {
     }
     // グラフの縦軸・横軸の部分：ドラッグで軸の位置を動かす。押したまま少し待つと、そろえている線を出す（押しただけなら、ふつうのクリック）
     const ax = axisAt(e);
-    // 固定したグラフの軸：ドラッグしても動かさず、動かせないことを知らせる
+    // 固定したグラフの軸：ドラッグしても動かさない
     if (ax?.fixed) {
       e.preventDefault();
       drag = { axisFixed: true, x: e.clientX, y: e.clientY, moving: false };
@@ -515,10 +514,7 @@ function setupFrame() {
       return hover(hb);
     }
     if (drag.axisFixed) {
-      if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) {
-        drag.moving = true;
-        status(FIXED_MSG);
-      }
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) drag.moving = true;
       return;
     }
     if (drag.axis) {

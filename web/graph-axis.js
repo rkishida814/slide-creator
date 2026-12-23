@@ -6,7 +6,7 @@
 //   left_out・bottom_out … 図を image_padding の中へ広げる長さ。graph-app は、軸の数字や軸名が切れる所までは
 //                          余白を狭めないので、軸をそれより外側へ動かすときは、図を余白の中へ広げる
 // 同じ線にそろっているグラフ（同じ組で、画像の領域の左端・下端が同じもの）は、いっしょに動かし、同じ位置を書く。
-// 図として固定したグラフは、ドラッグでは動かせない（乗せると、その旨を出す）。同じ線の固定していないグラフを動かしたときは、
+// 図として固定したグラフは、ドラッグでは動かせない（乗せると、灰色の印を出す）。同じ線の固定していないグラフを動かしたときは、
 // 固定したグラフにも位置を書いておき、固定を外したときに同じ線にそろうようにする
 import { convert, imagePadding, parseBox, toUnit, graphOut } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
@@ -87,8 +87,7 @@ export function axisAt(e) {
   return null;
 }
 
-export const FIXED_MSG = '固定されているので動かせません';
-// 乗せたときの表示：つかめる部分を薄く塗り、軸の線を太く出す。固定したグラフは灰色にし、動かせないことを書く
+// 乗せたときの表示：つかめる部分を薄く塗り、軸の線を太く出す。固定したグラフは灰色にする（動かせない）
 export function hoverAxis(a) {
   const doc = $('#frame').contentDocument;
   const sec = doc?.querySelector('section.slide');
@@ -107,7 +106,6 @@ export function hoverAxis(a) {
   const z = 1 / (S.view?.s || 1);
   const w = `${3 * z}px solid ${a.fixed ? '#6b7280' : '#ea580c'}`;
   el.classList.toggle('no', a.fixed);
-  el.innerHTML = a.fixed ? `<span style="font-size:${12 * z}px;padding:${3 * z}px ${6 * z}px;border-radius:${4 * z}px">${FIXED_MSG}</span>` : '';
   Object.assign(el.style, { left: `${a.band.x * k}px`, top: `${a.band.y * k}px`, width: `${a.band.w * k}px`, height: `${a.band.h * k}px`, borderRight: a.side === 'l' ? w : '', borderTop: a.side === 'b' ? w : '' });
 }
 
