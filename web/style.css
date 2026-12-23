@@ -103,8 +103,11 @@ button.tool.on { background: var(--text); color: #fff; border-color: var(--text)
 .sb-tools { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line, #ddd); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
 .sb-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .sb-hint { color: var(--muted); }
-#sb-btn { color: var(--text, #222); }
-#sb-btn.on { background: #dbe8fb; border-color: #4a7fd6; color: #1d4ed8; }
+#sb-btn, #sb-hide-text, .sb-toggle { color: var(--text, #222); }
+#sb-btn.on, #sb-hide-text.on, .sb-toggle.on { background: #dbe8fb; border-color: #4a7fd6; color: #1d4ed8; }
+#sb-hide-text { padding: 3px 8px; font-size: 13px; }
+.sb-toggle { padding: 2px 8px; font-size: 12px; }
+.sb-text-off { opacity: .45; }
 .sb-tools { color: var(--text, #222); }
 .sb-tools[hidden] { display: none; }
 .sb-tools input[type=number] { width: 3.4em; }

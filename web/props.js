@@ -1581,7 +1581,7 @@ export async function cropDialog(box, node, el) {
     for (const o of curSlide().boxes) {
       if (o.path === box.path || !o.src || !o.node?.scalebar || typeof o.node.scalebar !== 'object') continue;
       const doc = S.files[o.src.file].doc;
-      for (const k of ['color', 'glow', 'size', 'width', 'gap', 'bold', 'dx']) setProp(doc, o.src.path, ['scalebar', k], lk[k]);
+      for (const k of ['color', 'glow', 'size', 'width', 'gap', 'bold', 'dx', 'hide_text']) setProp(doc, o.src.path, ['scalebar', k], lk[k]);
     }
   }
   // このスライドのほかの画像にも、同じトリミングの大きさ（画像に対する幅・高さの割合）を書く。位置（左上）はそれぞれのまま。
@@ -1775,7 +1775,7 @@ function scalebarCtx(box) {
   // 名前には、長さと、バーどうしで違う見た目（色・線・文字）だけを書く。最後に、そのバーのある画像
   const looks = [...groups.values()].map(({ sb }) => {
     const st = sbStyle(sb);
-    return [sb.color === 'white' ? '白' : '黒', `線 ${st.width} pt`, `文字 ${st.size} pt`];
+    return [sb.color === 'white' ? '白' : '黒', `線 ${st.width} pt`, st.hideText ? 'テキスト非表示' : `文字 ${st.size} pt`];
   });
   const differ = [0, 1, 2].filter((k) => new Set(looks.map((l) => l[k])).size > 1);
   const sbPresets = [...groups.values()].map(({ sb, images }, i) => {

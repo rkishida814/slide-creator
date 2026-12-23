@@ -136,6 +136,10 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   const colorSel = $('#sb-color');
   const glowChk = $('#sb-glow');
   const glowSize = $('#sb-glow-size');
+  const hideTextBtn = $('#sb-hide-text');
+  const sizeWrap = $('#sb-size-wrap');
+  const boldWrap = $('#sb-bold-wrap');
+  const gapWrap = $('#sb-gap-wrap');
   const sizeIn = $('#sb-size');
   const widthIn = $('#sb-width');
   const gapIn = $('#sb-gap');
@@ -222,6 +226,11 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   };
   rectEl.classList.add('active');
   let textDx = 0; // 文字の横のずれ（pt）。文字をドラッグして変える
+  let hideText = !!sb?.hide_text;
+  function syncHideText() {
+    hideTextBtn.classList.toggle('on', hideText);
+    for (const w of [sizeWrap, boldWrap, gapWrap]) if (w) w.classList.toggle('sb-text-off', hideText);
+  }
   sbBtn.hidden = !sbOK;
   // スケールバーのボタンは入／切。入のときだけ下の設定の欄を開く（スケールバーがあれば入で開く）
   const setSbOn = (on) => {
@@ -247,6 +256,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     gapIn.value = String(st.gap);
     boldChk.checked = st.bold;
     textDx = st.dx;
+    hideText = st.hideText;
+    syncHideText();
   };
   setFields(sb);
   setLenStr(sb?.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '');
@@ -262,6 +273,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     gap: Math.max(0, num(gapIn, SB_DEFAULT.gap)),
     bold: boldChk.checked,
     dx: textDx,
+    hide_text: hideText ? true : undefined,
   });
   // 未確定のあいだの仮のピクセル長（元画像の整数画素）
   const draftPxOf = () => (sb && sb.px > 0 ? Math.max(1, Math.round(sb.px)) : null);
@@ -369,7 +381,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     let boxR = x + w;
     let boxT = y - lw / 2;
     let boxB = y + lw / 2;
-    const label = sb.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '';
+    const label = !hideText && sb.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '';
     if (label) {
       const lh = st.size * 1.2 * k;
       const t = document.createElement('div');
@@ -513,6 +525,18 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     glowChk.checked = colorSel.value === 'black';
     if (sb) setTarget('sb', true);
     syncGlow();
+    drawSB();
+  };
+  hideTextBtn.onclick = () => {
+    hideText = !hideText;
+    syncHideText();
+    if (sb) {
+      if (hideText) sb.hide_text = true;
+      else delete sb.hide_text;
+      setTarget('sb', true);
+    } else {
+      focusCanvas();
+    }
     drawSB();
   };
   // ほかのバーの設定を使う：見た目に加えて、位置（画像の中の割合）と長さも写す。
@@ -688,6 +712,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     if (o.gap === SB_DEFAULT.gap) delete o.gap;
     if (!o.bold) delete o.bold;
     if (!o.dx) delete o.dx;
+    if (!o.hide_text) delete o.hide_text;
     return o;
   };
   const sbLook = () => (sbOK ? look() : null);

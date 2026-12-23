@@ -318,14 +318,18 @@ function layoutImage(node, rect, style, path, ctx) {
     const sizeU = convert(st.size, 'pt', u);
     const bx1 = X(x0);
     const bx2 = X(x0 + px);
+    const wu = convert(st.width, 'pt', u);
+    const label = st.hideText ? '' : (sb.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : String(sb.label ?? ''));
     ctx.elements.push({
       type: 'scalebar', path, x1: bx1, x2: bx2, y: Y(y0),
-      rect: { x: bx1, y: Y(y0) - sizeU * 1.2 - convert(st.gap + st.width, 'pt', u), w: bx2 - bx1, h: sizeU * 1.2 + convert(st.gap + st.width * 1.5, 'pt', u) },
+      rect: label
+        ? { x: bx1, y: Y(y0) - sizeU * 1.2 - convert(st.gap + st.width, 'pt', u), w: bx2 - bx1, h: sizeU * 1.2 + convert(st.gap + st.width * 1.5, 'pt', u) }
+        : { x: bx1, y: Y(y0) - wu / 2, w: bx2 - bx1, h: wu },
       gapU: convert(st.gap, 'pt', u),
       dxU: convert(st.dx, 'pt', u),
-      label: sb.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : String(sb.label ?? ''),
+      label,
       color: st.color, glow: st.glow, width: st.width, size: st.size, bold: st.bold,
-      wu: convert(st.width, 'pt', u), sizeU: convert(st.size, 'pt', u), glowU: st.glow ? convert(st.glow.size, 'pt', u) : 0,
+      wu, sizeU, glowU: st.glow ? convert(st.glow.size, 'pt', u) : 0,
     });
   }
 }

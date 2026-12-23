@@ -319,6 +319,14 @@ export function buildSbSupport(paths, key) {
   });
   const size = num(st.size, (v) => +v > 0 && sbSetAll([['size', +v]]));
   const bold = chk(st.bold, (on) => sbSetAll([['bold', on]]));
+  const hideBtn = h('button', `sb-toggle${st.hideText ? ' on' : ''}`, 'テキストを非表示');
+  hideBtn.type = 'button';
+  hideBtn.title = '押すとスケールバーのテキスト（数値と単位）の表示／非表示を切り替える';
+  hideBtn.onclick = () => {
+    const next = !hideBtn.classList.contains('on');
+    hideBtn.classList.toggle('on', next);
+    sbSetAll([['hide_text', next ? true : undefined]]);
+  };
   const width = num(st.width, (v) => +v > 0 && sbSetAll([['width', +v]]));
   const gap = num(st.gap, (v) => Number.isFinite(+v) && sbSetAll([['gap', +v]]));
   const lab = (t, cls = '') => h('span', `pad-title ${cls}`, t);
@@ -328,7 +336,7 @@ export function buildSbSupport(paths, key) {
   glowSizeBox.hidden = !glow.checked;
   glow.addEventListener('change', () => (glowSizeBox.hidden = !glow.checked));
   body.append(
-    line(len, unit, color),
+    line(len, unit, color, hideBtn),
     line(lab('光彩'), glow, glowSizeBox),
     line(lab('文字'), size, h('span', 'pad-unit', 'pt'), lab('太字', 'pad-gap'), bold),
     line(lab('バーの太さ'), width, h('span', 'pad-unit', 'pt'), lab('数値とバーの間', 'pad-gap'), gap, h('span', 'pad-unit', 'pt')),

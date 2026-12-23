@@ -86,6 +86,7 @@ export function sbStyle(sb) {
     gap: Number(sb.gap ?? SB_DEFAULT.gap),
     bold: !!sb.bold,
     dx: Number(sb.dx ?? 0),
+    hideText: !!sb.hide_text,
   };
 }
 
