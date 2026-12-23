@@ -996,11 +996,19 @@ function setupFrame() {
         return hover(null);
       }
       if (!S.tool) {
+        if (rotHandleAt(e)) {
+          doc.body.style.cursor = 'grab';
+          return hover(null);
+        }
         const ed = splitEdgeAt(e);
         doc.body.style.cursor = ed ? (ed.dir === 'rows' ? 'row-resize' : 'col-resize') : '';
         if (ed) return hover(null);
       }
       const hb = S.layer === 'bg' ? bgHoverAt(e) : pickAt(e);
+      if (!S.tool && S.layer === 'main' && hb && hb.free && hb.kind === 'arrow') {
+        const vi = (S.sel || []).length === 1 && S.selected === hb.path ? vertexAt(hb, canvasPoint(e)) : null;
+        doc.body.style.cursor = vi != null ? lineEndCursor(hb, vi) : 'move';
+      }
       // テキストボックス：縁は移動の矢印、内側は文字のカーソル
       const ft = !S.tool && S.layer === 'main' && isFreeText(hb);
       const edgeH = ft && onFreeEdge(hb, e);
@@ -2875,6 +2883,21 @@ function freeAt(slide, x, y) {
     }
   }
   return null;
+}
+// 選んだ線の端（曲線の点）にマウスを乗せたときのカーソル：線の向きに合わせた伸縮の矢印
+function lineEndCursor(b, idx) {
+  const a = arrowEl(b);
+  if (!a || a.pts.length < 2) return 'crosshair';
+  const p = a.pts[idx];
+  const nb = a.pts[idx === 0 ? 1 : idx - 1];
+  const dx = p[0] - nb[0];
+  const dy = p[1] - nb[1];
+  if (Math.hypot(dx, dy) < 1e-6) return 'crosshair';
+  const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const ad = Math.abs(deg);
+  if (ad <= 22.5 || ad >= 157.5) return 'ew-resize';
+  if (ad >= 67.5 && ad <= 112.5) return 'ns-resize';
+  return (deg > 0 && deg < 90) || (deg < -90) ? 'nwse-resize' : 'nesw-resize';
 }
 // 選んだ線の点（端・曲線の点）の近く：その点の番号。近くになければ null。重なるときは後の点（終点）を選ぶ
 function vertexAt(b, p) {
