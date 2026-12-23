@@ -12056,7 +12056,12 @@ function onKey(e) {
     if (!(S.inline?.ed && fdoc?.activeElement === S.inline.ed)) {
       e.preventDefault();
       const next = neighborBox(one1, dirK[0], dirK[1]);
-      if (next) select(next.path);
+      if (next) {
+        select(next.path);
+        // クリックで選んだときと同じ「選んだだけの状態」にし、移動先ですぐ文字入力・Enter・F2 ができるようにする
+        startInline({ focus: false });
+        $('#frame')?.focus({ preventScroll: true });
+      }
       return;
     }
   }
