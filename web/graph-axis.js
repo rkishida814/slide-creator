@@ -9,7 +9,6 @@
 // 図として固定したグラフは、位置を書くだけで絵は動かない（固定を外すと、書いた位置で描き直す）
 import { convert, imagePadding, parseBox, toUnit, graphOut } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
-import { detectAxes } from './axis-detect.js';
 import { setProp } from './edit.js';
 import { $, S, curSlide, findBox, status, graphKey } from './state.js';
 import { canvasPoint } from './preview.js';
@@ -34,15 +33,11 @@ function geomOf(b) {
   if (!e || !r) return null;
   let m; // 余白の割合（図の幅・高さに対する）
   if (r.fixed) {
-    const fm = b.node.graph_fixed_margins;
-    const pw = b.node.graph_fixed_plot_w;
-    if (Array.isArray(fm) && fm.length === 4 && pw != null) {
-      const [l, rt, t, bt] = fm.map((v) => toUnit(v, unit()));
-      const fw = l + rt + toUnit(pw, unit());
-      const fh = (fw * r.h) / r.w;
-      m = { l: l / fw, r: rt / fw, t: t / fh, b: bt / fh };
-    } else m = seenAxes(r.url); // 固定したときに軸の位置を記録していない図：絵から読み取る
-    if (!m) return null;
+    if (!hasAxisInfo(b.node)) return null;
+    const [l, rt, t, bt] = b.node.graph_fixed_margins.map((v) => toUnit(v, unit()));
+    const fw = l + rt + toUnit(b.node.graph_fixed_plot_w, unit());
+    const fh = (fw * r.h) / r.w;
+    m = { l: l / fw, r: rt / fw, t: t / fh, b: bt / fh };
   } else {
     const L = r.layout;
     if (!L) return null;
@@ -54,25 +49,14 @@ function geomOf(b) {
   return { rect: e.rect, cell: e.cell, x: X(m.l), y: Y(1 - m.b), right: X(1 - m.r), top: Y(m.t), r, m, fw: e.rect.w / (cr - cl), fh: e.rect.h / (cb - ct) };
 }
 
-// 固定した PNG から読み取った軸の位置（1 枚につき 1 回だけ読む）
-const seen = new Map();
-function seenAxes(url) {
-  if (seen.has(url)) return seen.get(url);
-  const im = [...($('#frame').contentDocument?.images || [])].find((x) => x.src === url);
-  if (!im?.complete || !im.naturalWidth) return null;
-  let m = null;
-  try {
-    const c = document.createElement('canvas');
-    c.width = im.naturalWidth;
-    c.height = im.naturalHeight;
-    const x = c.getContext('2d', { willReadFrequently: true });
-    x.drawImage(im, 0, 0);
-    m = detectAxes(x.getImageData(0, 0, c.width, c.height));
-  } catch {
-    /* 画素を読めない画像（別のサイトにあるもの）では、軸の位置は分からない */
-  }
-  seen.set(url, m);
-  return m;
+// 軸の位置情報を記録する前の版で固定した図か（軸の場所が分からないので、ドラッグで動かせない）
+const hasAxisInfo = (n) => Array.isArray(n.graph_fixed_margins) && n.graph_fixed_margins.length === 4 && n.graph_fixed_plot_w != null;
+// そういう図を選んだとき、固定し直すよう案内する
+export function tellNoAxisInfo(b) {
+  const src = String(b?.node?.image ?? '');
+  if (S.layer !== 'main' || !isGraphSrc(src) || b.node.graph_fixed == null || hasAxisInfo(b.node)) return;
+  if (!S.graphs.get(graphKey(src, b.path))?.fixed) return;
+  status('この図には、軸の位置情報が記録されていません。軸を動かすには、固定をいったん外し、描き直しが終わってから、もう一度固定してください');
 }
 
 // 同じ線にそろえるグラフ（自分を含む）

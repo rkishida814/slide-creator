@@ -15,7 +15,7 @@ import { positionAlignBar, markImageSlack, syncAlignBar } from './align.js';
 import { installSbEdit, sbWriteFiles, drawSbSel } from './scalebar-ui.js';
 import { refreshAutoBlocks, blockRoots, pickAt, bgHoverAt, blocksLeaves, blockLeafPaths, switchBgHost, bgOwnerOf, bgHostOf, hasOwnBg } from './layers-export.js';
 import { drawCopyMark } from './copy-mark.js';
-import { axisAt, hoverAxis, axisDrag, moveAxis, showAxisLines, applyAxis } from './graph-axis.js';
+import { axisAt, hoverAxis, axisDrag, moveAxis, showAxisLines, applyAxis, tellNoAxisInfo } from './graph-axis.js';
 import { dblFromLast, onGlyph, openImageCrop, onKey, syncDupBtn } from './app.js';
 
 export function renderSlideTabs() {
@@ -223,10 +223,12 @@ export function setSel(paths) {
 }
 
 export function select(path) {
+  const changed = path && !soleSel({ path });
   if (path) S.sbSel = [];
   setSel(path ? [path] : []);
   applyView();
   renderProps();
+  if (changed) tellNoAxisInfo(findBox(path));
 }
 
 export function setZoom(z) {
