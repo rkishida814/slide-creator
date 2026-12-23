@@ -228,7 +228,7 @@ export function paddingRow(box, node, targets) {
   // ふだんは、上下と左右を 1 つずつの欄で同時に変える（ほかの 2 つの組の行と同じ並べ方）
   const pairIn = (ks) => {
     const same = v[ks[0]] === v[ks[1]];
-    return numEl(same ? v[ks[0]] ?? 0 : '', same ? '0' : 'Custom', (x) => {
+    return numEl(same ? v[ks[0]] ?? 0 : '', same ? '0' : '個別', (x) => {
       for (const k of ks) v[k] = x === '' ? 0 : +x;
       write();
     }, 0.5);

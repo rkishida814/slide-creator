@@ -197,14 +197,17 @@ function closeGap(box, side, need) {
   const L = (b) => (rows ? b.rect.h : b.rect.w);
   let d = L(box) - need;
   if (d < 0.01) return;
-  // 下で、列のいちばん下など：段ごと縮めて下の段を上に詰める（段の中のほかのボックスを切らない範囲で）
+  // 下で、列のいちばん下など：段ごと縮めて下の段を上に詰める（段の中のほかのボックスを切らない範囲で）。
+  // 同じ段のほかの列に余りが無くて段ごと縮められないときは、画像と同じく、この列だけを縮めて下の段を上に詰める
   if (side === 'bottom') {
     const c = sizeCtrl(box, 'rows');
     const par = box.parent ? findBox(box.parent) : null;
     const direct = par && par.kind === 'split' && par.node?.split === 'rows' && c && c.child.path === box.path && c.i + 1 < c.kids.length;
     if (c && !direct) {
       S.mergeHist = true;
-      const r = fitRowBelow(box, c, need);
+      const fr0 = fitRowBelow(box, c, need);
+      const atEnd = c.child.path === box.path && c.i === c.kids.length - 1;
+      const r = fr0 === null ? fitColumnBelow(box, need) : fr0 === undefined && atEnd ? fitColumnBelow(box, need) : fr0;
       if (r) return r;
       S.mergeHist = false;
     }
@@ -421,38 +424,75 @@ export function fitColumnBelow(box, need) {
   }
   const colItem = x;
   if (!R.src || R.src.mode !== 'direct') return null;
-  const P = R.parent ? findBox(R.parent) : null;
+  let P = R.parent ? findBox(R.parent) : null;
   if (!P || P.kind !== 'split' || P.node?.split !== 'rows' || !P.src || P.src.mode !== 'direct') return null;
-  const pk = kidsOf(P);
-  const i = pk.findIndex((k) => k.path === R.path);
-  if (i < 0 || i === pk.length - 1) return null;
+  const u = S.layout.unit;
+  const plainRowsKey = ['split', 'ratio', 'children', 'gap', 'split_below'];
+  const isPlainRows = (bx, nd, gap0) => bx && bx.kind === 'split' && bx.src?.mode === 'direct'
+    && nd && typeof nd === 'object' && nd.split === 'rows' && Array.isArray(nd.children)
+    && !Object.entries(nd).some(([k, v]) => v != null && !plainRowsKey.includes(k))
+    && Math.abs(toUnit(nd.gap ?? 0, u) - gap0) <= 1e-6;
+  // 同じ向きの入れ子になった上下の分割（画面からは見えないグループ化）があれば、外側の分割までさかのぼって 1 段の並びとして扱う
+  for (;;) {
+    const gp = P.parent ? findBox(P.parent) : null;
+    if (!gp || gp.kind !== 'split' || gp.node?.split !== 'rows' || !gp.src || gp.src.mode !== 'direct') break;
+    const gGap = toUnit(gp.node.gap ?? 0, u);
+    const pNode = getJS(S.files[P.src.file].doc, P.src.path);
+    if (!isPlainRows(P, pNode, gGap)) break;
+    P = gp;
+  }
+  const doc = S.files[P.src.file].doc;
+  const gapP = toUnit(P.node.gap ?? 0, u);
+  const topKids = kidsOf(P);
+  const topNodes = getJS(doc, [...P.src.path, 'children']);
+  if (!Array.isArray(topNodes) || topNodes.length !== topKids.length) return null;
+  const topRatio = Array.isArray(P.node.ratio) && P.node.ratio.length === topKids.length ? plain(P.node.ratio) : Array(topKids.length).fill(1);
+  let kUnit = null;
+  topKids.forEach((b, idx) => {
+    if (kUnit == null && typeof topRatio[idx] === 'number' && topRatio[idx] > 0) kUnit = b.rect.h / topRatio[idx];
+  });
+  const flat = [];
+  const expandRows = (ks, nds, rts) => {
+    for (let idx = 0; idx < ks.length; idx++) {
+      const kb = ks[idx];
+      const nd = nds[idx];
+      const sk = kidsOf(kb);
+      if (isPlainRows(kb, nd, gapP) && nd.children.length === sk.length) {
+        const sr = Array.isArray(nd.ratio) && nd.ratio.length === sk.length ? plain(nd.ratio) : Array(sk.length).fill(1);
+        const conv = sr.map((rv, q) => (typeof rv === 'string' ? rv : kUnit ? round4(sk[q].rect.h / kUnit) : `${round2(sk[q].rect.h)}${u}`));
+        expandRows(sk, nd.children, conv);
+      } else {
+        flat.push({ box: kb, node: nd, ratio: rts[idx] });
+      }
+    }
+  };
+  expandRows(topKids, topNodes, topRatio);
+  const i = flat.findIndex((f) => f.box.path === R.path);
+  if (i < 0 || i === flat.length - 1) return null;
   const cols = kidsOf(R);
   const j = cols.findIndex((k) => k.path === colItem.path);
   if (j < 0 || isBlankLeaf(cols[j])) return null;
   const d = box.rect.h - need;
   if (d < 0.01) return null;
-  const doc = S.files[P.src.file].doc;
-  const nodes = getJS(doc, [...P.src.path, 'children']);
-  if (!Array.isArray(nodes) || nodes.length !== pk.length) return null;
-  const u = S.layout.unit;
   // R から下の段：列の分かれ目が R とそろっている左右の分割か、空きのボックス
   const bands = [];
-  for (let t = i; t < pk.length; t++) {
-    const bk = pk[t];
+  for (let t = i; t < flat.length; t++) {
+    const bk = flat[t].box;
+    const bNode = flat[t].node;
     if (isBlankLeaf(bk)) {
-      bands.push({ box: bk, node: nodes[t], empty: true });
+      bands.push({ box: bk, node: bNode, empty: true });
       continue;
     }
-    if (bk.kind !== 'split' || bk.node?.split !== 'cols' || !Array.isArray(nodes[t]?.children)) break;
+    if (bk.kind !== 'split' || bk.node?.split !== 'cols' || !Array.isArray(bNode?.children)) break;
     const bc = kidsOf(bk);
-    if (bc.length !== cols.length || nodes[t].children.length !== bc.length) break;
+    if (bc.length !== cols.length || bNode.children.length !== bc.length) break;
     if (bc.some((c, q) => Math.abs(c.rect.x - cols[q].rect.x) > 0.02 || Math.abs(c.rect.w - cols[q].rect.w) > 0.02)) break;
-    bands.push({ box: bk, node: nodes[t], kids: bc });
+    bands.push({ box: bk, node: bNode, kids: bc });
   }
   if (bands.length < 2) return null;
   const n = bands.length;
   const H = bands.map((bd) => bd.box.rect.h);
-  // 列ごとの上下の組。いちばん下の段は残り（比 1）、ほかは長さで書く。画像の列だけ、R の部分を d だけ短くする
+  // 列ごとの上下の組。いちばん下の段は残り（比 1）、ほかは長さで書く。対象の列だけ、R の部分を d だけ短くする
   const children = cols.map((c, q) => {
     const parts = bands.map((bd) => (bd.empty ? {} : bd.node.children[q]));
     const ratio = H.map((h, t) => (t === n - 1 ? 1 : `${round2(q === j && t === 0 ? h - d : h)}${u}`));
@@ -460,10 +500,10 @@ export function fitColumnBelow(box, need) {
     if (parts.every((pt) => pt && typeof pt === 'object' && !Object.keys(pt).length)) return {};
     return { split: 'rows', ratio, children: parts };
   });
-  const rowNode = nodes[i];
+  const rowNode = flat[i].node;
   const merged = { split: 'cols', ...(rowNode.ratio ? { ratio: rowNode.ratio } : {}), ...(rowNode.gap != null ? { gap: rowNode.gap } : {}), children };
-  const N = pk.length;
-  const ratio = Array.isArray(P.node.ratio) && P.node.ratio.length === N ? plain(P.node.ratio) : Array(N).fill(1);
+  const flatNodes = flat.map((f) => f.node);
+  const ratio = flat.map((f) => f.ratio);
   const len = H.reduce((a2, b2) => a2 + b2, 0);
   // まとめた部分の長さ：まとめた中に比（数）の部分があれば、その比 1 あたりの長さで直す
   let mr = `${round2(len)}${u}`;
@@ -474,13 +514,16 @@ export function fitColumnBelow(box, need) {
       break;
     }
   }
-  const nn = [...nodes.slice(0, i), merged, ...nodes.slice(i + n)];
-  const nr = [...ratio.slice(0, i), mr, ...ratio.slice(i + n)];
+  const nn = [...flatNodes.slice(0, i), merged, ...flatNodes.slice(i + n)];
+  let nr = [...ratio.slice(0, i), mr, ...ratio.slice(i + n)];
+  if (nr.every((x) => typeof x === 'string')) nr[nr.length - 1] = 1;
   setProp(doc, P.src.path, 'children', nn);
   setProp(doc, P.src.path, 'ratio', nr);
   // 選んでいるボックスのパス：R の j 番目の列の中身は、新しい組の j 番目の列の 1 つ目になる
-  const pre = `${R.path}.${j}`;
-  const remap = (pp) => (pp === pre || pp.startsWith(`${pre}.`) ? `${pre}.0${pp.slice(pre.length)}` : pp);
+  const preOld = `${R.path}.${j}`;
+  const preNew = `${P.path}.${i}.${j}.0`;
+  const remap = (pp) => (pp === preOld || pp.startsWith(`${preOld}.`) ? `${preNew}${pp.slice(preOld.length)}` : pp);
+  if (S.inline?.path) S.inline.path = remap(S.inline.path);
   setSel((S.sel || []).map(remap));
   return fileChanged(P.src.file);
 }

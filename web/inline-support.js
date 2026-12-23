@@ -1818,7 +1818,7 @@ function buildSupport(box) {
   // 書いていないときの値（既定値と同じ値を入れたら書かない）。画像の余白の既定は画像によって違う（写真・cover は 0、ほかは 0.5 cm）
   const defOf = (key) => (key === 'padding' ? padOf(defaultPadding('text')) : padOf(imagePadding({ ...node(), image_padding: undefined })));
   const padIn = (key, cur) => {
-    const i = numEl(padOf(cur), 'Custom', (v) => {
+    const i = numEl(padOf(cur), '個別', (v) => {
       if (v === '' || !(+v >= 0)) return;
       const n = Math.round(+v * 1000) / 1000;
       set(key, n === defOf(key) ? undefined : n);
@@ -1829,7 +1829,7 @@ function buildSupport(box) {
   };
   // 数値の欄の右の ▾：上・右・下・左を別々に変える（文字の余白には「背景ごと余白を設ける」も出す）
   const padMenus = [];
-  const padDrop = (key, curVal, withInset) => {
+  const padDrop = (key, curVal, withInset, mainIn) => {
     const wrapD = h('span', 'rich-drop');
     const btn = h('button', 'rich-btn rich-arrow', '▾');
     btn.type = 'button';
@@ -1851,6 +1851,11 @@ function buildSupport(box) {
         ic.title = title;
         const inp = numEl(v[k], '0', (x) => {
           v[k] = x === '' ? 0 : Math.max(0, +x);
+          if (mainIn) {
+            const pv = v[0] === v[1] && v[0] === v[2] && v[0] === v[3] ? String(Math.round(v[0] * 1000) / 1000) : '';
+            mainIn.value = pv;
+            mainIn.dataset.v0 = pv;
+          }
           const b = cur();
           if (b) set(key, padValue(b, v.slice()));
         }, 0.1);
@@ -1873,10 +1878,12 @@ function buildSupport(box) {
     return f;
   };
   const grpPad = h('span', 'rich-group rich-pads');
+  const txtPadIn = padIn('padding', node().padding ?? defaultPadding('text'));
+  const imgPadIn = padIn('image_padding', imagePadding(node()));
   grpPad.append(
     h('span', 'pad-title', '余白'),
-    h('span', 'pad-sub', '文字'), padField(padIn('padding', node().padding ?? defaultPadding('text')), padDrop('padding', () => node().padding ?? defaultPadding('text'), true)),
-    h('span', 'pad-sub', '画像'), padField(padIn('image_padding', imagePadding(node())), padDrop('image_padding', () => imagePadding(node()), false)),
+    h('span', 'pad-sub', '文字'), padField(txtPadIn, padDrop('padding', () => node().padding ?? defaultPadding('text'), true, txtPadIn)),
+    h('span', 'pad-sub', '画像'), padField(imgPadIn, padDrop('image_padding', () => imagePadding(node()), false, imgPadIn)),
     h('span', 'pad-unit', u0),
   );
   // 並び：1 行目 文字の飾り・色・大きさ ／ 2 行目 箇条書き・揃え方・下地・光彩・画像 ／ 3 行目 余白
