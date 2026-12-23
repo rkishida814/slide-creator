@@ -504,7 +504,7 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 
 /* トリミング画面：隠した欄は出さない。較正の説明は小さい灰色 */
 /* トリミング画面で隠した部品は、行や欄に display を書いてあっても、必ず隠す */
-#crop-dialog [hidden] { display: none !important; }
+#crop-dialog [hidden], .sb-glow-size[hidden] { display: none !important; }
 #sb-calib-wrap { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--text, #222); }
 #sb-calib-ok { padding: 3px 10px; font-size: 13px; background: #2563eb; border-color: #2563eb; color: #fff; border-radius: 5px; }
 #sb-calib-ok:disabled { background: #e5e7eb; border-color: #d1d5db; color: #6b7280; opacity: .7; }
