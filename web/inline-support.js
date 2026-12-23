@@ -750,6 +750,8 @@ function textCtl(opts, onCommit) {
       });
       ed.addEventListener('compositionend', () => {
         composing = false;
+        imeFont(ed, '');
+        dropTypedFont(ed);
         fixJaSpans(ed);
         clearTimeout(timer);
         timer = setTimeout(commit, 0);
@@ -760,7 +762,11 @@ function textCtl(opts, onCommit) {
     ed.oninput = (e) => {
       clearTimeout(timer);
       supportAvoidTyping();
-      if (composing || e.isComposing) return opts.onComposing?.();
+      dropTypedFont(ed);
+      if (composing || e.isComposing) {
+        imeFont(ed, e.data); // 字が入ったあと（カーソルの場所が決まってから）、画面に出る前に決める
+        return opts.onComposing?.();
+      }
       fixJaSpans(ed);
       if (!S.fitPending && opts.needsFit?.()) {
         S.fitPending = true; // 描き直し終わるまでに打った文字は、待たせておく（描き直すと消えるため）
@@ -843,6 +849,29 @@ function addUnderImg(path) {
   } catch {
     // 覚えられなくても、この場では使える
   }
+}
+
+// ブラウザは、日本語の字を消したすぐ後に打った字に、消した字のフォントを <font face> や style で付ける（英数字も日本語用のフォントで出る）。
+// 書く欄の中では字ごとのフォントを使わない（英数字は英語用、日本語は日本語用に決まる）ので、付いたものは外す。
+// 変換中にも呼ぶので、要素は消さずに指定だけを外す
+function dropTypedFont(ed) {
+  for (const el of ed.querySelectorAll('font[face], [style*="font-family"]')) {
+    el.removeAttribute('face');
+    if (el.style.fontFamily) {
+      el.style.removeProperty('font-family');
+      el.style.removeProperty('line-height'); // 日本語用の span の行の高さ（0）も一緒に付く
+    }
+  }
+}
+
+// 変換中の字（data）に英数字があれば、カーソルのある日本語用の span を英語用のフォントにする（日本語の字は、英語用のフォントに無いので日本語用で出る）。
+// 変換中に要素を組み直すと変換が壊れるので、フォントだけを変え、確定したら（data が空）戻す
+function imeFont(ed, data) {
+  const cur = ed.ownerDocument.getSelection()?.anchorNode;
+  const sp = (cur?.nodeType === 3 ? cur.parentElement : cur)?.closest?.('span.j');
+  const latin = /[\u0021-\u024F]/.test(data || '');
+  for (const x of ed.querySelectorAll('span.j.ime')) if (!latin || x !== sp) x.classList.remove('ime');
+  if (latin && sp && ed.contains(sp)) sp.classList.add('ime');
 }
 
 // 書く欄の日本語の字だけを <span class="j">（日本語用のフォント）に入れ直す。

@@ -423,7 +423,7 @@ function layoutText(node, rect, style, path, ctx) {
     valign,
     line_height: lineHeight,
     para_space: style.para_space ?? 0,
-    text_bg: textBg(node, font, path, ctx),
+    text_bg: hasBoxText(node) ? textBg(node, font, path, ctx) : null, // 文字が無ければ下地も描かない
   });
 }
 

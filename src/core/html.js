@@ -127,6 +127,7 @@ html, body { margin: 0; padding: 0; background: #fff; }
 /* 日本語の字の部分は、行の高さを広げない（英語用と日本語用のフォントで、行の高さの帯の上下の位置が違うため、
    広げると日本語の入った行だけが「文字の大きさ × 行間」より少し高くなり、左右に並ぶ列の行がずれていく） */
 .txt .j { font-family: var(--ja); line-height: 0; }
+.txt .j.ime { font-family: inherit; }
 /* 箇条書き：行頭に「•」。折り返した行は文字の頭に揃える */
 .pa.li { position: relative; padding-left: 1.1em; }
 .pa.li::before { content: '\\2022'; position: absolute; left: 0.1em; }

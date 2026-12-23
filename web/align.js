@@ -378,14 +378,17 @@ function textFormat(b) {
   if (typeof font.color === 'string') font.color = font.color.toUpperCase();
   return { font, inline };
 }
-// a の文字の書式に b を合わせるための書き換え [[項目, 値], …]。どちらかに文字が無ければ、何もしない（[]）
+// a の文字の書式に b を合わせるための書き換え [[項目, 値], …]。a に文字が無ければ、何もしない（[]）。
+// b に文字が無くても書いておく（これから入れる文字が、同じ書式になるように）
 function textFormatPairs(a, b) {
-  if (!hasBoxText(a.node) || !hasBoxText(b.node)) return [];
+  if (!hasBoxText(a.node) || !['text', 'empty', 'image'].includes(b.kind)) return [];
+  const bn = b.node || {};
   const pairs = [];
   const fa = textFormat(a).font;
   const { font: fb, inline } = textFormat(b);
   const inh = b.inherited || {};
-  let text = String(b.node.text);
+  const text0 = String(bn.text ?? '');
+  let text = text0;
   for (const k of new Set([...Object.keys(fa), ...Object.keys(fb)])) {
     if (sameVal(fa[k], fb[k])) continue;
     if (inline.has(k)) text = text.replace(INLINE_FMT[k][1], '');
@@ -393,13 +396,13 @@ function textFormatPairs(a, b) {
     const base = inh.font?.[k] ?? FONT_DEFAULT[k];
     pairs.push([['font', k], sameVal(fa[k], base) ? undefined : fa[k] ?? false]);
   }
-  if (text !== String(b.node.text)) pairs.push(['text', text]);
+  if (text !== text0) pairs.push(['text', text]);
   for (const [k, def] of [['line_height', 1.2], ['para_space', 0]]) {
     const v = a.node[k] ?? a.inherited?.[k] ?? def;
-    if (v !== (b.node[k] ?? inh[k] ?? def)) pairs.push([k, v === (inh[k] ?? def) ? undefined : v]);
+    if (v !== (bn[k] ?? inh[k] ?? def)) pairs.push([k, v === (inh[k] ?? def) ? undefined : v]);
   }
   const bg = plain(a.node.text_bg);
-  if (!sameVal(bg, plain(b.node.text_bg))) pairs.push(['text_bg', bg ?? undefined]);
+  if (!sameVal(bg, plain(bn.text_bg))) pairs.push(['text_bg', bg ?? undefined]);
   return pairs;
 }
 function padAlignPairs(a, b) {
