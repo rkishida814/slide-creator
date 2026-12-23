@@ -284,9 +284,23 @@ $('#btn-aside').onclick = () => {
   applyView();
 };
 $('#btn-save').onclick = save;
-// 書き出す形式は、前回選んだものを覚えておく
-$('#export-kind').value = localStorage.getItem('export-kind') || 'pptx';
-$('#export-kind').onchange = () => localStorage.setItem('export-kind', $('#export-kind').value);
+// 書き出す形式は、前回選んだものを覚えておく。閉じているときは短い名前（PPTX / PDF / PNG）だけ出し、開いたときに説明を出す
+const exportKind = $('#export-kind');
+const showExportFull = () => {
+  for (const o of exportKind.options) o.textContent = o.dataset.full || o.textContent;
+};
+const showExportShort = () => {
+  for (const o of exportKind.options) o.textContent = o.selected ? (o.dataset.short || o.textContent) : (o.dataset.full || o.textContent);
+};
+exportKind.value = localStorage.getItem('export-kind') || 'pptx';
+showExportShort();
+exportKind.addEventListener('mousedown', showExportFull);
+exportKind.addEventListener('focus', showExportFull);
+exportKind.addEventListener('blur', showExportShort);
+exportKind.onchange = () => {
+  localStorage.setItem('export-kind', exportKind.value);
+  showExportShort();
+};
 $('#btn-export').onclick = () => ({ pptx: exportPPTX, pdf: exportPDF, png: exportPNG })[$('#export-kind').value]?.();
 $('#btn-split').onclick = openSplitGrid;
 $('#btn-merge').onclick = () => mergeSelection();

@@ -273,10 +273,7 @@ export function parseList(s) {
 // ---------------------------------------------------------------- 全体
 
 export function status(msg, isErr = false) {
-  const st = $('#status');
-  st.textContent = msg;
-  st.className = isErr ? 'err' : '';
-  // プレビューの上にも、少しのあいだ目立つ形で出す
+  // ヘッダーのレイアウトを揺らさないよう、プレビュー上の一時メッセージ（#toast）のみで知らせる
   const t = $('#toast');
   if (!t) return;
   clearTimeout(status.timer);
