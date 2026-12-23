@@ -1509,6 +1509,22 @@ function setupFrame() {
       if (paths.length) snapCoverHeights(paths, Infinity);
     }
   }
+  // 分割の中のテキストのボックスで、指定した側（既定は下）に余白が残っているもの（線で分割したあと・大きさが変わったあとなど）を、
+  // 設定どおりに詰める／別のボックスにする。1 つずつ処理する（同じ大きさで 2 度は試さない。入力中は除く）
+  if (!fitting && !undone && S.layer === 'main') {
+    S.autoFitTried ||= new Set();
+    for (const b of curSlide()?.boxes || []) {
+      if (b.kind !== 'text' || !b.src || b.free || b.node?.split_below === false) continue;
+      if (S.inline?.path === b.path || !String(b.node?.text ?? '').trim()) continue;
+      const key = `txtside:${b.path}:${b.rect.w.toFixed(2)}x${b.rect.h.toFixed(2)}`;
+      if (S.autoFitTried.has(key)) continue;
+      S.autoFitTried.add(key);
+      if (fitTextBelow(b.path, doc)) {
+        fitting = true;
+        break;
+      }
+    }
+  }
   // 上揃えの画像のボックスで、画像の下に余白が残っているもの（置いた・大きさが変わったなど）を、画像の高さまで詰める。1 つずつ処理する
   // （グラフは除く。同じボックスを同じ高さで 2 度は試さない。詰められなかったときに繰り返さないため）
   if (!fitting && !undone && S.layer === 'main') {
