@@ -9,6 +9,7 @@
 // 図として固定したグラフは、位置を書くだけで絵は動かない（固定を外すと、書いた位置で描き直す）
 import { convert, imagePadding, parseBox, toUnit, graphOut } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
+import { detectAxes } from './axis-detect.js';
 import { setProp } from './edit.js';
 import { $, S, curSlide, findBox, status, graphKey } from './state.js';
 import { canvasPoint } from './preview.js';
@@ -35,11 +36,13 @@ function geomOf(b) {
   if (r.fixed) {
     const fm = b.node.graph_fixed_margins;
     const pw = b.node.graph_fixed_plot_w;
-    if (!Array.isArray(fm) || fm.length !== 4 || pw == null) return null; // 余白を記録する前に固定した図
-    const [l, rt, t, bt] = fm.map((v) => toUnit(v, unit()));
-    const fw = l + rt + toUnit(pw, unit());
-    const fh = (fw * r.h) / r.w;
-    m = { l: l / fw, r: rt / fw, t: t / fh, b: bt / fh };
+    if (Array.isArray(fm) && fm.length === 4 && pw != null) {
+      const [l, rt, t, bt] = fm.map((v) => toUnit(v, unit()));
+      const fw = l + rt + toUnit(pw, unit());
+      const fh = (fw * r.h) / r.w;
+      m = { l: l / fw, r: rt / fw, t: t / fh, b: bt / fh };
+    } else m = seenAxes(r.url); // 固定したときに軸の位置を記録していない図：絵から読み取る
+    if (!m) return null;
   } else {
     const L = r.layout;
     if (!L) return null;
@@ -48,7 +51,28 @@ function geomOf(b) {
   const [cl, ct, cr, cb] = e.crop;
   const X = (u) => e.rect.x + ((u - cl) / (cr - cl)) * e.rect.w;
   const Y = (v) => e.rect.y + ((v - ct) / (cb - ct)) * e.rect.h;
-  return { rect: e.rect, cell: e.cell, x: X(m.l), y: Y(1 - m.b), right: X(1 - m.r), top: Y(m.t), r };
+  return { rect: e.rect, cell: e.cell, x: X(m.l), y: Y(1 - m.b), right: X(1 - m.r), top: Y(m.t), r, m, fw: e.rect.w / (cr - cl), fh: e.rect.h / (cb - ct) };
+}
+
+// 固定した PNG から読み取った軸の位置（1 枚につき 1 回だけ読む）
+const seen = new Map();
+function seenAxes(url) {
+  if (seen.has(url)) return seen.get(url);
+  const im = [...($('#frame').contentDocument?.images || [])].find((x) => x.src === url);
+  if (!im?.complete || !im.naturalWidth) return null;
+  let m = null;
+  try {
+    const c = document.createElement('canvas');
+    c.width = im.naturalWidth;
+    c.height = im.naturalHeight;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(im, 0, 0);
+    m = detectAxes(x.getImageData(0, 0, c.width, c.height));
+  } catch {
+    /* 画素を読めない画像（別のサイトにあるもの）では、軸の位置は分からない */
+  }
+  seen.set(url, m);
+  return m;
 }
 
 // 同じ線にそろえるグラフ（自分を含む）
@@ -138,8 +162,8 @@ function limitsOf(b, side) {
   const room = side === 'l' ? ip.l : ip.b;
   const minPlot = full * 0.2;
   if (r.fixed) {
-    const m = b.node.graph_fixed_margins.map((v) => toUnit(v, unit()));
-    return { need: side === 'l' ? m[0] : m[3], room, fixed: true, max: full - minPlot - (side === 'l' ? m[1] : m[2]) };
+    const { m } = g;
+    return { need: side === 'l' ? m.l * g.fw : m.b * g.fh, room, fixed: true, max: full - minPlot - (side === 'l' ? m.r * g.fw : m.t * g.fh) };
   }
   const u = (px) => convert(px * r.ptPerPx, 'pt', unit());
   const need = u(r.natural?.[side] ?? (side === 'l' ? r.layout.ml : r.layout.mb));

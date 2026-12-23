@@ -221,8 +221,11 @@ function prepareGraphs(resolved) {
     const fixedRefs = fixedEntries.filter((it) => (it.fixedMargins || it.axisCm.l != null || it.axisCm.b != null) && !fallbackEntries.includes(it));
     const groupOf = graphGroups([...items, ...fixedRefs], pt);
     for (const it of [...items, ...fixedRefs]) it.group = groupOf.get(it);
-    // 軸をドラッグで動かすとき（graph-axis.js）に、同じ線にそろうグラフを探すための控え：組と、画像の領域の左端・下端
-    S.graphAxisOf = new Map([...items, ...fixedRefs].map((it) => [it.path, { group: it.group, l: it.c.x + it.outCm.l, b: it.c.y + it.c.h - it.outCm.b }]));
+    // 軸をドラッグで動かすとき（graph-axis.js）に、同じ線にそろうグラフを探すための控え：組と、画像の領域の左端・下端。
+    // 固定したグラフは、軸の位置の記録が無いものも含める
+    const everyone = [...items, ...fixedEntries.filter((it) => !fallbackEntries.includes(it))];
+    const axisGroup = graphGroups(everyone, pt);
+    S.graphAxisOf = new Map(everyone.map((it) => [it.path, { group: axisGroup.get(it), l: it.c.x + it.outCm.l, b: it.c.y + it.c.h - it.outCm.b }]));
     if (!items.length) {
       S.graphGroupOf = new Map();
       S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}` : '';
