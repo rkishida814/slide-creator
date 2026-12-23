@@ -6,7 +6,8 @@
 //   left_out・bottom_out … 図を image_padding の中へ広げる長さ。graph-app は、軸の数字や軸名が切れる所までは
 //                          余白を狭めないので、軸をそれより外側へ動かすときは、図を余白の中へ広げる
 // 同じ線にそろっているグラフ（同じ組で、画像の領域の左端・下端が同じもの）は、いっしょに動かし、同じ位置を書く。
-// 図として固定したグラフは、位置を書くだけで絵は動かない（固定を外すと、書いた位置で描き直す）
+// 図として固定したグラフは、ドラッグでは動かせない（乗せると、その旨を出す）。同じ線の固定していないグラフを動かしたときは、
+// 固定したグラフにも位置を書いておき、固定を外したときに同じ線にそろうようにする
 import { convert, imagePadding, parseBox, toUnit, graphOut } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp } from './edit.js';
@@ -19,8 +20,8 @@ import { fileChanged } from './history-split.js';
 import { isGraphBusy } from './loader.js';
 
 const SIDES = {
-  l: { key: 'left', out: 'left_out', name: '縦軸' },
-  b: { key: 'bottom', out: 'bottom_out', name: '横軸' },
+  l: { key: 'left', out: 'left_out' },
+  b: { key: 'bottom', out: 'bottom_out' },
 };
 const unit = () => S.layout.unit;
 const len = (v) => `${Math.round(v * 100) / 100}${unit()}`;
@@ -52,14 +53,6 @@ function geomOf(b) {
 
 // 軸の位置情報を記録する前の版で固定した図か（軸の場所が分からないので、ドラッグで動かせない）
 const hasAxisInfo = (n) => Array.isArray(n.graph_fixed_margins) && n.graph_fixed_margins.length === 4 && n.graph_fixed_plot_w != null;
-// そういう図を選んだとき、固定し直すよう案内する
-export function tellNoAxisInfo(b) {
-  const src = String(b?.node?.image ?? '');
-  if (S.layer !== 'main' || !isGraphSrc(src) || b.node.graph_fixed == null || hasAxisInfo(b.node)) return;
-  if (!S.graphs.get(graphKey(src, b.path))?.fixed) return;
-  status('この図には、軸の位置情報が記録されていません。軸を動かすには、固定をいったん外し、描き直しが終わってから、もう一度固定してください');
-}
-
 // 同じ線にそろえるグラフ（自分を含む）
 function peersOf(path, side) {
   const all = S.graphAxisOf;
@@ -69,19 +62,14 @@ function peersOf(path, side) {
   return [...all].filter(([, o]) => o.group === a.group && Math.abs(o[side] - a[side]) <= tol).map(([p]) => findBox(p)).filter(Boolean);
 }
 
-// そろえた線の位置（キャンバスの単位）：描いてあるグラフの軸。固定した図だけなら、記録した位置（無ければ、固定した絵の軸）
-function linePos(peers, side) {
-  const gs = peers.map((b) => ({ b, g: geomOf(b) })).filter((x) => x.g);
-  const at = (g) => (side === 'l' ? g.x : g.y);
-  const live = gs.find((x) => !x.g.r.fixed);
-  if (live) return at(live.g);
-  const rec = peers.find((b) => b.node?.graph_axis?.[SIDES[side].key] != null);
-  if (rec) {
-    const v = toUnit(rec.node.graph_axis[SIDES[side].key], unit());
-    const base = S.graphAxisOf.get(rec.path)[side];
-    return side === 'l' ? base + v : base - v;
-  }
-  return gs[0] ? at(gs[0].g) : null;
+// そろえた線の位置（キャンバスの単位）と、いま実際に軸がその線の上にあるグラフ。
+// 固定したグラフは、記録した位置ではなく、見えている絵の軸の位置で数える（見えていない所に線を出さない）
+function lineOf(peers, side) {
+  const gs = peers.map((b) => ({ b, g: geomOf(b) })).filter((x) => x.g).map((x) => ({ ...x, at: side === 'l' ? x.g.x : x.g.y }));
+  const ref = gs.find((x) => !x.g.r.fixed) || gs[0];
+  if (!ref) return null;
+  const tol = toUnit('0.05cm', unit());
+  return { at: ref.at, on: gs.filter((x) => Math.abs(x.at - ref.at) <= tol) };
 }
 
 // マウスの下の、つかめる軸の部分。縦軸：軸の線とその左（数字・軸名）、横軸：軸の線とその下
@@ -94,18 +82,20 @@ export function axisAt(e) {
   const p = canvasPoint(e);
   const pad = pxToUnit(4);
   const { rect: r } = g;
-  if (p.x >= r.x && p.x <= g.x + pad && p.y >= g.top && p.y <= g.y) return { side: 'l', path: b.path, line: g.x, band: { x: r.x, y: g.top, w: g.x - r.x, h: g.y - g.top } };
-  if (p.y >= g.y - pad && p.y <= r.y + r.h && p.x >= g.x && p.x <= g.right) return { side: 'b', path: b.path, line: g.y, band: { x: g.x, y: g.y, w: g.right - g.x, h: r.y + r.h - g.y } };
+  if (p.x >= r.x && p.x <= g.x + pad && p.y >= g.top && p.y <= g.y) return { side: 'l', path: b.path, fixed: !!g.r.fixed, band: { x: r.x, y: g.top, w: g.x - r.x, h: g.y - g.top } };
+  if (p.y >= g.y - pad && p.y <= r.y + r.h && p.x >= g.x && p.x <= g.right) return { side: 'b', path: b.path, fixed: !!g.r.fixed, band: { x: g.x, y: g.y, w: g.right - g.x, h: r.y + r.h - g.y } };
   return null;
 }
 
-// 乗せたときの表示：つかめる部分を薄く塗り、軸の線を太く出す
+export const FIXED_MSG = '固定されているので動かせません';
+// 乗せたときの表示：つかめる部分を薄く塗り、軸の線を太く出す。固定したグラフは灰色にし、動かせないことを書く
 export function hoverAxis(a) {
   const doc = $('#frame').contentDocument;
   const sec = doc?.querySelector('section.slide');
   if (!sec) return;
-  doc.body.classList.toggle('axis-l', a?.side === 'l');
-  doc.body.classList.toggle('axis-b', a?.side === 'b');
+  doc.body.classList.toggle('axis-l', a?.side === 'l' && !a.fixed);
+  doc.body.classList.toggle('axis-b', a?.side === 'b' && !a.fixed);
+  doc.body.classList.toggle('axis-no', !!a?.fixed);
   let el = sec.querySelector('.axh');
   if (!a) return el?.remove();
   if (!el) {
@@ -114,7 +104,10 @@ export function hoverAxis(a) {
     sec.append(el);
   }
   const k = S.ppu;
-  const w = `${3 / (S.view?.s || 1)}px solid #ea580c`;
+  const z = 1 / (S.view?.s || 1);
+  const w = `${3 * z}px solid ${a.fixed ? '#6b7280' : '#ea580c'}`;
+  el.classList.toggle('no', a.fixed);
+  el.innerHTML = a.fixed ? `<span style="font-size:${12 * z}px;padding:${3 * z}px ${6 * z}px;border-radius:${4 * z}px">${FIXED_MSG}</span>` : '';
   Object.assign(el.style, { left: `${a.band.x * k}px`, top: `${a.band.y * k}px`, width: `${a.band.w * k}px`, height: `${a.band.h * k}px`, borderRight: a.side === 'l' ? w : '', borderTop: a.side === 'b' ? w : '' });
 }
 
@@ -123,7 +116,7 @@ export function axisDrag(a) {
   const { side } = a;
   const peers = peersOf(a.path, side);
   const base = S.graphAxisOf.get(a.path)[side];
-  const line = linePos(peers, side);
+  const line = lineOf(peers, side)?.at;
   if (line == null) return null;
   const sign = side === 'l' ? 1 : -1;
   const pos0 = sign * (line - base);
@@ -187,9 +180,11 @@ export function showAxisLines(d) {
         peers.forEach((b) => done.add(b.path));
         const mine = side === d.side && peers.some((b) => b.path === d.path);
         if (!mine && peers.length < 2 && !peers.some((b) => b.node?.graph_axis?.[SIDES[side].key] != null)) continue;
-        const at = linePos(peers, side);
-        const rs = peers.map((b) => geomOf(b)?.rect).filter(Boolean);
-        if (at == null || !rs.length) continue;
+        const ln = lineOf(peers, side);
+        if (!ln) continue;
+        const { at, on } = ln;
+        if (!mine && on.length < 2 && on.every((x) => x.g.r.fixed)) continue; // 固定した図 1 つだけの線は出さない
+        const rs = on.map((x) => x.g.rect);
         const ext = pxToUnit(10);
         const from = Math.min(...rs.map((r) => (side === 'l' ? r.y : r.x))) - ext;
         const to = Math.max(...rs.map((r) => (side === 'l' ? r.y + r.h : r.x + r.w))) + ext;
@@ -209,7 +204,7 @@ export function showAxisLines(d) {
 export async function applyAxis(d) {
   if (Math.abs(d.pos - d.pos0) < 0.005) return;
   d.pos = Math.round(d.pos * 100) / 100;
-  const { key, out, name } = SIDES[d.side];
+  const { key, out } = SIDES[d.side];
   const files = new Set();
   for (const { b, need, room } of d.infos) {
     const doc = S.files[b.src.file].doc;
@@ -221,8 +216,7 @@ export async function applyAxis(d) {
   }
   await writeAll(files);
   const fixed = d.infos.filter((x) => x.b.node?.graph_fixed != null);
-  if (fixed.some((x) => x.b.path === d.path)) status(`この図は固定しているので、${name}は今は動きません。位置は記録したので、固定を外すとその位置になります`);
-  else if (fixed.length) status(`そろっているグラフのうち ${fixed.length} 個は固定しているので、今は動きません。固定を外すと、同じ位置にそろいます`);
+  if (fixed.length) status(`そろっているグラフのうち ${fixed.length} 個は固定しているので、今は動きません。固定を外すと、同じ位置にそろいます`);
 }
 
 // 手で動かした位置を消し、自動でそろえた位置に戻す（同じ線にそろっているグラフ全部）

@@ -1343,7 +1343,7 @@ function graphGroupRow(box, node) {
   wrap.append(row('そろえる組', sel, note));
   const acts = h('div', 'actions');
   acts.append(btn('graph-app で編集…', () => openGraphEdit(box)));
-  if (node.graph_axis) acts.append(btn('軸の位置を自動に戻す', () => resetAxis(box)));
+  if (node.graph_axis && !fixed) acts.append(btn('軸の位置を自動に戻す', () => resetAxis(box)));
   wrap.append(acts);
   return wrap;
 }
