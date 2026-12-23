@@ -3536,12 +3536,61 @@ function lineBoxes(b0, p0, p, dir) {
   }
   return out;
 }
+// ボックスの中身（文字・画像）が見えている位置の中心（スライドの単位）。測れなければ null
+function contentCenter(b, dir) {
+  if (b.kind === 'image') {
+    const img = curSlide()?.elements.find((e) => e.path === b.path && e.type === 'image' && !e.background && !e.icon);
+    if (!img) return null;
+    return dir === 'rows' ? img.rect.y + img.rect.h / 2 : img.rect.x + img.rect.w / 2;
+  }
+  if (b.kind === 'text') {
+    const doc = $('#frame')?.contentDocument;
+    const el = doc && [...doc.querySelectorAll('.txt')].find((x) => x.dataset.path === b.path);
+    const inner = el?.firstElementChild;
+    const sec = el?.closest('section.slide');
+    if (!inner || !sec || !S.layout) return null;
+    const sr = sec.getBoundingClientRect();
+    if (!(sr.width > 0 && sr.height > 0)) return null;
+    let minL = Infinity;
+    let maxR = -Infinity;
+    let minT = Infinity;
+    let maxB = -Infinity;
+    const addRect = (q) => {
+      if (q.width < 0.5 && q.height < 0.5) return;
+      if (q.left < minL) minL = q.left;
+      if (q.right > maxR) maxR = q.right;
+      if (q.top < minT) minT = q.top;
+      if (q.bottom > maxB) maxB = q.bottom;
+    };
+    const range = doc.createRange();
+    const tw = doc.createTreeWalker(inner, NodeFilter.SHOW_TEXT);
+    for (let tn = tw.nextNode(); tn; tn = tw.nextNode()) {
+      if (!tn.nodeValue || !tn.nodeValue.trim()) continue;
+      range.selectNodeContents(tn);
+      for (const q of range.getClientRects()) addRect(q);
+    }
+    for (const im of inner.querySelectorAll('img')) addRect(im.getBoundingClientRect());
+    if (!Number.isFinite(minL)) return null;
+    return dir === 'rows'
+      ? (((minT + maxB) / 2 - sr.top) / sr.height) * S.layout.height
+      : (((minL + maxR) / 2 - sr.left) / sr.width) * S.layout.width;
+  }
+  return null;
+}
 // 線が通るボックスを、同じ位置でそれぞれ 2 つに分ける
 async function splitAtLines(boxes, p0, dir) {
   setSel([]);
-  // 1 つ分けると枠の組み方が変わり、ほかのボックスの番号や大きさがずれる。
-  // そこで、分ける前に、線の上の各ボックスの真ん中の位置を覚えておき、分けるたびに、その位置のボックスを探し直す
-  const spots = boxes.map((b) => (dir === 'rows' ? { x: b.rect.x + b.rect.w / 2, y: p0.y } : { x: p0.x, y: b.rect.y + b.rect.h / 2 }));
+  // 1 つ分けると枠の組み方が変わり、ほかのボックスの番号や大きさがずれる（プレビューも描き直し中になる）。
+  // そこで、分ける前に、線の上の各ボックスの真ん中の位置と、中身を残す側を覚えておき、分けるたびに、その位置のボックスを探し直す
+  const cut = dir === 'rows' ? p0.y : p0.x;
+  const spots = boxes.map((b) => {
+    const c = contentCenter(b, dir);
+    return {
+      x: dir === 'rows' ? b.rect.x + b.rect.w / 2 : p0.x,
+      y: dir === 'rows' ? p0.y : b.rect.y + b.rect.h / 2,
+      at: c != null ? (c < cut ? 0 : 1) : null,
+    };
+  });
   let n = 0;
   for (const q of spots) {
     const b = (curSlide()?.boxes || []).find((x) => x.src && !x.free && ['text', 'image', 'empty'].includes(x.kind)
@@ -3549,17 +3598,21 @@ async function splitAtLines(boxes, p0, dir) {
     if (!b) continue;
     // 線が通るボックスをいくつ分けても、1 回の操作として記録する（⌘Z 1 回で全部戻る）
     if (n > 0) S.mergeHist = true;
-    await splitAtLine(b, p0, dir);
+    await splitAtLine(b, p0, dir, q.at);
     n++;
   }
   if (n > 1) status(`${n} 個のボックスを、同じ位置で分けました`);
 }
-function splitAtLine(b, p0, dir) {
+function splitAtLine(b, p0, dir, at = null) {
   const r = b.rect;
   const t = Math.max(0.05, Math.min(0.95, dir === 'rows' ? (p0.y - r.y) / r.h : (p0.x - r.x) / r.w));
   setSel([]);
-  // 中身（文字・画像）は、分けた 2 つのうち広い方に残す（端の近くで切ったとき、狭い方に入って見えなくならないように）
-  return splitBox(b, dir, 2, 1, [round4(t), round4(1 - t)], t < 0.5 ? 1 : 0);
+  // 中身（文字・画像）は、見えている位置の中心が線のどちら側にあるかで残す側を決める（測れないときは広い方に残す）
+  if (at == null) {
+    const c = contentCenter(b, dir);
+    at = c != null ? (c < (dir === 'rows' ? p0.y : p0.x) ? 0 : 1) : (t < 0.5 ? 1 : 0);
+  }
+  return splitBox(b, dir, 2, 1, [round4(t), round4(1 - t)], at);
 }
 
 // ---- 分割の境界：境界の線をドラッグして、隣り合う 2 つの部分の長さを変える（ほかの部分の長さは変えない）
