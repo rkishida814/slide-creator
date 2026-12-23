@@ -2131,10 +2131,14 @@ function roomBelow(b, extra) {
 function roomAlong(b, dir, extra) {
   const u = S.layout.unit;
   const L = (x) => (dir === 'rows' ? x.rect.h : x.rect.w);
-  if (b.kind === 'empty') return L(b) - toUnit('0.05cm', u);
+  if (isBlankLeaf(b)) return Math.max(0, L(b) - toUnit('0.05cm', u));
   if (b.kind === 'image' && b.src) {
     const n = dir === 'rows' ? imageNeed(b) : imageNeedW(b);
-    return n == null ? 0 : L(b) - n;
+    return n == null ? 0 : Math.max(0, L(b) - n);
+  }
+  if (b.kind === 'text' && b.src) {
+    const n = dir === 'rows' ? textNeed(b) : textNeedW(b);
+    return n == null ? 0 : Math.max(0, L(b) - n);
   }
   if (b.kind !== 'split' || !b.src) return 0;
   const ks = curSlide().boxes.filter((x) => x.parent === b.path);
@@ -2249,7 +2253,7 @@ function shrinkToText(box, dry = false) {
 function takeSpace(b, amount, MIN) {
   const none = { taken: 0, edits: [] };
   if (amount <= 1e-6 || !b) return none;
-  if (b.kind === 'empty') return { taken: Math.min(Math.max(0, b.rect.h - MIN), amount), edits: [] };
+  if (isBlankLeaf(b)) return { taken: Math.min(Math.max(0, b.rect.h - MIN), amount), edits: [] };
   // 左右の分割（空きの列の組など）：どの列からも同じ高さを取れる分だけ取る（列の高さは分割の高さなので、列の中の上下の分割を縮める）
   if (b.kind === 'split' && b.src && b.node?.split === 'cols') {
     const cols = curSlide().boxes.filter((x) => x.parent === b.path);
