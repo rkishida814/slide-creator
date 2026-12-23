@@ -16,6 +16,7 @@ import { pickAt } from './layers-export.js';
 import { edFocused } from './inline-support.js';
 import { pxToUnit } from './canvas-ops.js';
 import { fileChanged } from './history-split.js';
+import { isGraphBusy } from './loader.js';
 
 const SIDES = {
   l: { key: 'left', out: 'left_out', name: '縦軸' },
@@ -87,7 +88,7 @@ function linePos(peers, side) {
 export function axisAt(e) {
   if (S.layer !== 'main' || S.tool || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
   const b = pickAt(e);
-  if (!b || (edFocused() && S.inline.path === b.path) || S.graphBusy?.has(b.path) || !S.graphAxisOf?.has(b.path)) return null;
+  if (!b || (edFocused() && S.inline.path === b.path) || isGraphBusy(b.path) || !S.graphAxisOf?.has(b.path)) return null;
   const g = geomOf(b);
   if (!g) return null;
   const p = canvasPoint(e);

@@ -12,6 +12,7 @@ import { textNeed, textNeedW, roomAlong } from './autofit.js';
 import { isFreeText, isEmptySpace, isBlankLeaf, arrowEl, movedPts } from './canvas-ops.js';
 import { editMany, round2, within, round4, plain, fileChanged } from './history-split.js';
 import { sizeCtrl, resizeAlong, renderProps } from './props.js';
+import { isGraphBusy } from './loader.js';
 import { showSbAlignPreview, runSbAlign, sbSelList, sbAlignState, sbUnionRect } from './scalebar-ui.js';
 
 // ---------------------------------------------------------------- 揃える（複数選んだとき）
@@ -544,7 +545,7 @@ function plotAlignState(bs) {
   const shortText = () => fmt(short);
   const limitText = () => fmt(limit);
   if (!bs.every(isGraphBox)) why = 'グラフのボックスだけを選んでください';
-  else if (bs.some((b) => S.graphBusy?.has(b.path))) why = 'グラフを描き直している途中です。点線の枠が消えてから押してください';
+  else if (bs.some((b) => isGraphBusy(b.path))) why = 'グラフを描き直している途中です。点線の枠が消えてから押してください';
   else if (ref == null) why = a.node?.graph_fixed != null ? '最初に選んだグラフは、プロットの高さを記録する前に固定したものです。固定をいったん外して入れ直すと記録されます' : '最初に選んだグラフを、まだ描けていません';
   else if (items.some((x) => !x.plan)) why = '図として固定したグラフは描き直さないので、揃えられません（固定を外してから揃えてください）';
   else if (items.every((x) => Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01)) why = 'もう揃っています';
@@ -603,7 +604,7 @@ function plotWAlignState(bs) {
   const shortText = () => fmt(short);
   const limitText = () => fmt(limit);
   if (!bs.every(isGraphBox)) why = 'グラフのボックスだけを選んでください';
-  else if (bs.some((b) => S.graphBusy?.has(b.path))) why = 'グラフを描き直している途中です。点線の枠が消えてから押してください';
+  else if (bs.some((b) => isGraphBusy(b.path))) why = 'グラフを描き直している途中です。点線の枠が消えてから押してください';
   else if (ref == null) why = a.node?.graph_fixed != null ? '最初に選んだグラフは、プロットの幅を記録する前に固定したものです。固定をいったん外して入れ直すと記録されます' : '最初に選んだグラフを、まだ描けていません';
   else if (items.some((x) => !x.plan)) why = '図として固定したグラフは描き直さないので、揃えられません（固定を外してから揃えてください）';
   else if (items.every((x) => Math.abs((plotWidthOf(x.b) ?? -1) - ref) < 0.01)) why = 'もう揃っています';

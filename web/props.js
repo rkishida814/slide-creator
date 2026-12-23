@@ -8,7 +8,7 @@ import { openCrop } from './crop.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
 import { sbStyle, metersPerPx, barPx } from '../src/core/scalebar.js';
 import { $, S, findBox, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, DEFAULT_SIZE, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
-import { rebuild, graphJob } from './loader.js';
+import { rebuild, graphJob, isGraphBusy } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
 import { fitBoxesToCrop } from './boxfit.js';
 import { setSplitBelowMany, imageHasGap, fitImagesBelow, splitOffEnd, fitImageBelow } from './autofit.js';
@@ -1124,12 +1124,19 @@ function withImage(v, fn) {
 export async function setGraphFixed(box, on) {
   const src = String(box.node?.image || '');
   if (!on) {
+    S.graphFailSig = null; // 前に描けなかった図でも、もう一度描かせる
     await editMany(box, [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_fixed_plot_w', undefined], ['graph_fixed_margins', undefined], ['graph_fixed_out', undefined]]);
     return status('固定を外しました。graph-app で描き直します（保存した PNG のファイルは消していません）');
   }
   if (!S.source?.writable) return status('固定は、フォルダを開いているときだけできます（PNG のファイルを保存するため）', true);
   const r = S.graphs.get(graphKey(src, box.path));
-  if (!r?.blob || r.fixed) return status('まだグラフを描けていないので固定できません。点線の枠が消えてから、もう一度押してください', true);
+  if (isGraphBusy(box.path)) return status('グラフを描いている途中なので、まだ固定できません。青い点線の枠が消えてから、もう一度押してください', true);
+  if (!r?.blob || r.fixed) {
+    // 描けなかった図（graph-app に届かなかったときなど）：もう一度描かせる
+    S.graphFailSig = null;
+    rebuild();
+    return status('グラフを描けていなかったので、描き直しを始めました。青い点線の枠が消えてから、もう一度押してください', true);
+  }
   // 名前：LP_XRD.yaml → LP_XRD.fixed.png。同じ YAML をほかのボックスで固定していれば、番号を付ける
   const used = new Set((S.layout?.slides || []).flatMap((sl) => sl.boxes).filter((b) => b.path !== box.path && b.node?.graph_fixed).map((b) => String(b.node.graph_fixed)));
   const base = src.replace(/\.ya?ml$/i, '');

@@ -133,7 +133,32 @@ export async function loadImage(src) {
 // 倍率 graph_scale（graph-app の 1px をスライドの何 pt にするか。既定 0.25＝目盛の文字 24px が 6pt）は、どのグラフも同じ。
 // 同じ列・行に並ぶグラフは、軸の線までの余白をそろえて描かせる（graph.js）
 export let graphJob = null;
+// 描き直しを待っているグラフ（ボックスの path → 待っている仕事の番号）。前のグラフを描いている間は順番待ちになるので、頼んだ時点で印を付ける
+const graphWait = new Map();
+let graphJobNo = 0;
+// グラフの絵を決める、ボックス側の値。これが描いたときと違えば、描き直しが要る
+const drawSig = (c, n) => JSON.stringify([c.w.toFixed(3), c.h.toFixed(3), n.graph_axis ?? null, n.plot_height ?? null, n.plot_width ?? null, n.graph_group ?? null]);
+function markWaiting(resolved, no) {
+  const lay = layoutDoc(resolved, LAYOUT_ENV);
+  const need = new Set();
+  for (const sl of lay.slides) {
+    for (const e of sl.elements) {
+      if ((e.type !== 'image' && e.type !== 'missing') || !isGraphSrc(e.src)) continue;
+      const n = sl.boxes.find((b) => b.path === e.path)?.node || {};
+      if (n.graph_fixed && fixedMatches(String(n.graph_fixed), e.src)) continue;
+      const r = S.graphs.get(e.key || graphKey(e.src, e.path));
+      if (!r || r.fixed || r.drawn !== drawSig(e.cell || e.rect, n)) need.add(e.path);
+    }
+  }
+  for (const p of [...graphWait.keys()]) if (!need.has(p)) graphWait.delete(p);
+  for (const p of need) graphWait.set(p, no);
+  markGraphBusy();
+}
+// 描いている途中か、描く順番を待っているグラフか
+export const isGraphBusy = (path) => !!S.graphBusy?.has(path) || graphWait.has(path);
 function prepareGraphs(resolved) {
+  const no = ++graphJobNo;
+  markWaiting(resolved, no);
   const run = async () => {
     const lay = layoutDoc(resolved, LAYOUT_ENV);
     const fixedScale = Number(resolved.graph_scale) > 0 ? Number(resolved.graph_scale) : null;
@@ -157,7 +182,7 @@ function prepareGraphs(resolved) {
         const ax = gnode.graph_axis || {};
         const axis = { l: ax.left != null ? toUnit(ax.left, lay.unit) : null, b: ax.bottom != null ? toUnit(ax.bottom, lay.unit) : null };
         const out = graphOut(gnode, parseBox(imagePadding(gnode), lay.unit), lay.unit);
-        const entry = { axisCm: axis, outCm: out, src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, fixedMargins, plotH: gnode.plot_height != null ? toUnit(gnode.plot_height, lay.unit) : null, plotW: gnode.plot_width != null ? toUnit(gnode.plot_width, lay.unit) : null };
+        const entry = { drawn: drawSig(e.cell || e.rect, gnode), axisCm: axis, outCm: out, src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, fixedMargins, plotH: gnode.plot_height != null ? toUnit(gnode.plot_height, lay.unit) : null, plotW: gnode.plot_width != null ? toUnit(gnode.plot_width, lay.unit) : null };
         if (fixedName) fixedEntries.push(entry);
         else liveEntries.push(entry);
       }
@@ -306,7 +331,7 @@ function prepareGraphs(resolved) {
           S.imageErrors.set(k, 'グラフを描けませんでした');
           continue;
         }
-        S.graphs.set(k, { ...r, ptPerPx: it.ptPerPx });
+        S.graphs.set(k, { ...r, ptPerPx: it.ptPerPx, drawn: it.drawn });
         S.imageURLs.set(k, r.url);
         S.imageSizes.set(k, { w: r.w, h: r.h });
         S.imageErrors.delete(k);
@@ -327,16 +352,18 @@ function prepareGraphs(resolved) {
     return errs.length > 0 || JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
   };
   // 描いている途中に頼まれたら、終わってからもう一度だけ描く
-  graphJob = (graphJob || Promise.resolve()).catch(() => {}).then(run);
+  graphJob = (graphJob || Promise.resolve()).catch(() => {}).then(run).finally(() => {
+    for (const [p, n] of [...graphWait]) if (n <= no) graphWait.delete(p);
+    markGraphBusy();
+  });
   return graphJob;
 }
 
-// 描いている途中のグラフのボックス（S.graphBusy）に、動く点線の枠を付ける。プレビューを描き直したときも付け直す
+// 描いている途中のグラフ（S.graphBusy）と、描く順番を待っているグラフ（graphWait）のボックスに、動く点線の枠を付ける。プレビューを描き直したときも付け直す
 export function markGraphBusy() {
   const doc = $('#frame')?.contentDocument;
   if (!doc) return;
-  const busy = S.graphBusy || new Set();
-  for (const el of doc.querySelectorAll('[data-path].img, [data-path].missing')) el.classList.toggle('graph-busy', busy.has(el.dataset.path));
+  for (const el of doc.querySelectorAll('[data-path].img, [data-path].missing')) el.classList.toggle('graph-busy', isGraphBusy(el.dataset.path));
 }
 
 // グラフの組を決める（items：prepareGraphs のもの）。返すのは item → 組の名前（スライドの id を頭に付けたもの）
