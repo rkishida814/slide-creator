@@ -809,7 +809,8 @@ function setupFrame() {
     // 古いプレビューで書いていた（カーソルがあった）ときだけ、新しいプレビューでもカーソルを出す。
     // 選んだだけのとき（クリックした直後に描き直しが終わったなど）は、選んだ状態のまま書く欄を作り直す
     const pos = offsetsIn(oed);
-    rs = { path: S.inline.path, pos, focus: !!pos, inScript: caretInScript(oed) };
+    // Tab で隣へ移った直後は、古いプレビューからカーソルの位置を読めなくても、移った先にカーソルを出す
+    rs = { path: S.inline.path, pos, focus: !!pos || !!S.moveHold, inScript: caretInScript(oed) };
     S.support?.ctl.detach();
     S.inline = null;
   }
@@ -1019,7 +1020,12 @@ function setupFrame() {
   }
   if (!fitting && S.layer === 'main') snapshotImgW();
   // 細い空きのボックス（0.5 cm に満たないもの）を片付ける。ほかの自動の書き換えが済んでから、1 つずつ行う
-  if (!fitting && !histQuiet && S.layer === 'main') pruneThinEmpty();
+  if (!fitting && !histQuiet && S.layer === 'main') fitting = !!pruneThinEmpty();
+  // Tab で隣へ移っているあいだに打った文字を、描き直しが全部済んだところで入れる
+  if (!fitting && S.moveHold) {
+    S.moveHold = null;
+    releaseFit();
+  }
 }
 
 

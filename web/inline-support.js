@@ -1,4 +1,5 @@
 // インライン文字入力・リッチテキスト制御・書式サポートパネル
+import { moveByTab } from './app.js';
 import { ARROW_DEFAULT, LINE_LABEL, alignDefault } from '../src/core/layout.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
@@ -733,7 +734,7 @@ function textCtl(opts, onCommit) {
       ed.imeHooked = true;
       // ボックスを合わせて描き直すあいだに打った文字は、書く欄に入れずに覚えておき、描き直したあとに入れる
       ed.addEventListener('beforeinput', (e) => {
-        if (!S.fitPending || composing || e.isComposing) return;
+        if (!(S.fitPending || S.moveHold) || composing || e.isComposing) return;
         // 消す操作も、打った順に覚える（Alfred などのスニペットは、キーワードを Backspace で消してから貼り付ける）
         const t = e.inputType;
         if (t === 'insertText' && e.data) S.typeQueue.push(['text', e.data]);
@@ -1115,13 +1116,22 @@ function escapeScript(ed) {
 
 // ボックスを合わせ終えた（描き直した）。待たせていた文字を、書いている欄に入れる
 export function releaseFit() {
+  if (S.moveHold) return; // Tab で隣へ移っている途中：描き直しが全部済んでから入れる
   S.fitPending = false;
   const q = S.typeQueue.splice(0);
   const ed = S.inline?.ed;
   if (!ed || !q.length) return;
   const D = ed.ownerDocument;
   const CMD = { para: 'insertParagraph', del: 'delete', fdel: 'forwardDelete', text: 'insertText' };
-  for (const [k, v] of q) D.execCommand(CMD[k], false, v);
+  for (const [i, [k, v]] of q.entries()) {
+    if (k !== 'tab') D.execCommand(CMD[k], false, v);
+    else {
+      // 残りは、移った先に入れる（移ってから releaseFit が続きを処理する）
+      S.typeQueue.unshift(...q.slice(i + 1));
+      if (moveByTab(v)) return;
+      S.typeQueue.splice(0, q.length - i - 1); // 隣が無い：いまのボックスに続ける
+    }
+  }
 }
 
 // 書くのを終える。書いた文字を書き込み、プレビューを描き直して、文字の高さにボックスを合わせる

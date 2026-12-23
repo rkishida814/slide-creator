@@ -12,7 +12,7 @@ import './autofit.js';
 import { finishCurve, setTool, nudgeFree, removeFree, groupSelCheck, canMakeGroup, isFreeText, evenAxes, makeGroup, addGroupChild, leaveGroup, toggleEven } from './canvas-ops.js';
 import { redo, undo, fileChanged, within, openSplitGrid, mergeSelection, dupPlan, duplicateRow, removeSelection } from './history-split.js';
 import { openGraphEdit, cropDialog, copySelection, pasteSelection, renderProps } from './props.js';
-import { startInline, caretAtEnd } from './inline-support.js';
+import { startInline, caretAtEnd, releaseFit } from './inline-support.js';
 import './align.js';
 import { sbSelList, sbNudge } from './scalebar-ui.js';
 import { save, exitBgEdit, IDB, exportPPTX, exportPDF, exportPNG, setLayer, initReopen } from './layers-export.js';
@@ -74,6 +74,7 @@ export function onKey(e) {
     else undo();
     return;
   }
+  if (e.key === 'Tab' && e.target.isContentEditable && !mod && !e.altKey) return tabKey(e);
   if (['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable) return;
   // 曲線を引いている途中：Enter で確定、Esc でやめる
   if (S.curveDraw && (e.key === 'Enter' || e.key === 'Escape')) {
@@ -169,6 +170,47 @@ export function onKey(e) {
     if (S.layer === 'bg' && !(S.sel || []).length) return exitBgEdit();
     select(null);
   }
+}
+
+// 固定ボックスに書いている途中の Tab：右隣（Shift+Tab は左隣）のボックスに移り、続けて書けるようにする。隣が無ければ、そのまま書き続ける。
+// 変換中の Tab（候補選び）と、自由な位置のテキストボックスでは何もしない
+function tabKey(e) {
+  const path = S.inline?.path ?? S.inlineRestore?.path;
+  const box = path && S.layer === 'main' ? findBox(path) : null;
+  if (e.isComposing || e.keyCode === 229 || !box || box.free) return;
+  e.preventDefault();
+  const dx = e.shiftKey ? -1 : 1;
+  if (S.inline && !S.fitPending && !S.moveHold) return void moveByTab(dx);
+  // 描き直している途中：打った順に覚えておき、描き直したあとに移る
+  if (!S.fitPending && !S.moveHold) holdTyping();
+  S.typeQueue.push(['tab', dx]);
+}
+// 描き直しが終わるまで、打った文字を待たせる（終わらなかったときも、2 秒で入れる）
+function holdTyping() {
+  const t = {};
+  S.moveHold = t;
+  setTimeout(() => {
+    if (S.moveHold !== t) return;
+    S.moveHold = null;
+    releaseFit();
+  }, 2000);
+}
+// いま書いているボックスの隣へ移り、文字の末尾にカーソルを出す。移ったら true
+export function moveByTab(dx) {
+  const box = S.inline && findBox(S.inline.path);
+  const next = box && !box.free ? neighborBox(box, dx, 0) : null;
+  if (!next) return false;
+  // 移ると、書いていた文字を書き込んで描き直す。そのあいだに打った文字は待たせ、描き直したあとに移った先へ入れる
+  const h0 = S.hist?.[S.histI];
+  const dirty = S.inlineDirty;
+  holdTyping();
+  select(next.path);
+  startInline({ focus: true });
+  if (!dirty && S.hist?.[S.histI] === h0) {
+    S.moveHold = null; // 書き込むものが無く、描き直さない
+    releaseFit();
+  }
+  return true;
 }
 
 // 指定した向き (dx, dy) に隣接する固定ボックス（葉）を、画面上の位置関係だけで探す
