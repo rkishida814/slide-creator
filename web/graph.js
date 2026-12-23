@@ -153,20 +153,23 @@ async function renderAll(all, busy, tell, fixedPeers = []) {
   // 2. 端がそろうグラフどうしで、余白をいちばん広いものに合わせる（同じ組の固定済みグラフの余白も基準に含める）
   const EPS = 0.5; // px
   const pool = [...items, ...fixedPeers];
+  // 縦軸・横軸は、手で動かした位置（it.axis[side]：図の端 edge から軸の線まで）があれば、その位置にする。
+  // 図を画像の余白の中へ広げたグラフ（it.out[side]）は、広げた分だけ軸の線までの余白が増える（graph-axis.js）
+  const outOf = (it, side) => it.out?.[side] ?? 0;
   const groupMax = (edge, side) => {
     const out = new Map();
     for (const it of items) {
       const e = edge(it);
       // 余白をそろえるのは、同じ組（it.group）の中で端が同じグラフどうしだけ
       const peers = pool.filter((o) => (o.group ?? o.slide) === (it.group ?? it.slide) && Math.abs(edge(o) - e) < EPS);
-      out.set(it, Math.max(...peers.map((o) => o.natural?.[side] ?? 0)));
+      out.set(it, outOf(it, side) + Math.max(...peers.map((o) => Math.max((o.natural?.[side] ?? 0) - outOf(o, side), o.axis?.[side] ?? -Infinity))));
     }
     return out;
   };
-  const L = groupMax((it) => it.x, 'l');
+  const L = groupMax((it) => it.x + outOf(it, 'l'), 'l');
   const R = groupMax((it) => it.x + it.w, 'r');
   const T = groupMax((it) => it.y, 't');
-  const B = groupMax((it) => it.y + it.h, 'b');
+  const B = groupMax((it) => it.y + it.h - outOf(it, 'b'), 'b');
   // プロットの高さ・幅を、ボックスに記録した値（plot_height・plot_width）に揃える。
   // 変えるのは軸の長さのみ：高さは上の余白 T のみ、幅は右の余白 R のみを増減する。
   // 下の余白 B（横軸ラベル側のスペース）や左の余白 L（縦軸ラベル側のスペース）、軸ラベルには一切波及させない。

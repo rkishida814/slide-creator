@@ -1,7 +1,7 @@
 // プロジェクト読み込み・画像/HEIC/グラフ準備・再構築
 import { resolveDoc } from '../src/core/resolve.js';
 import { layoutDoc } from '../src/core/layout.js';
-import { toUnit, convert, isBgTree } from '../src/core/units.js';
+import { toUnit, convert, isBgTree, imagePadding, parseBox, graphOut } from '../src/core/units.js';
 import { isGraphSrc, renderGraphs } from './graph.js';
 import { parse, YAML } from './edit.js';
 import { tiffToPng } from './tiff.js';
@@ -153,7 +153,11 @@ function prepareGraphs(resolved) {
         const fixedName = gnode.graph_fixed && fixedMatches(String(gnode.graph_fixed), e.src) ? String(gnode.graph_fixed) : null;
         const groupName = gnode.graph_group != null ? String(gnode.graph_group) : null;
         const fixedMargins = Array.isArray(gnode.graph_fixed_margins) && gnode.graph_fixed_margins.length === 4 ? gnode.graph_fixed_margins.map((v) => toUnit(v, lay.unit)) : null;
-        const entry = { src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, fixedMargins, plotH: gnode.plot_height != null ? toUnit(gnode.plot_height, lay.unit) : null, plotW: gnode.plot_width != null ? toUnit(gnode.plot_width, lay.unit) : null };
+        // 手で動かした軸の位置（graph_axis）と、そのために図を画像の余白の中へ広げた長さ
+        const ax = gnode.graph_axis || {};
+        const axis = { l: ax.left != null ? toUnit(ax.left, lay.unit) : null, b: ax.bottom != null ? toUnit(ax.bottom, lay.unit) : null };
+        const out = graphOut(gnode, parseBox(imagePadding(gnode), lay.unit), lay.unit);
+        const entry = { axisCm: axis, outCm: out, src: e.src, path: e.path, key: e.key || graphKey(e.src, e.path), slide: sl.id, c: e.cell || e.rect, align: e.align, valign: e.valign, groupName, fixedName, fixedMargins, plotH: gnode.plot_height != null ? toUnit(gnode.plot_height, lay.unit) : null, plotW: gnode.plot_width != null ? toUnit(gnode.plot_width, lay.unit) : null };
         if (fixedName) fixedEntries.push(entry);
         else liveEntries.push(entry);
       }
@@ -213,6 +217,12 @@ function prepareGraphs(resolved) {
       if (it.fixedName) errs.push(`${it.fixedName}（固定したグラフの画像を読めません。graph-app で描きます）`);
       items.push({ ...it, text, doc });
     }));
+    // 固定済みのグラフのうち、軸の位置が分かるもの（固定したときの余白か、手で動かした位置の記録があるもの）
+    const fixedRefs = fixedEntries.filter((it) => (it.fixedMargins || it.axisCm.l != null || it.axisCm.b != null) && !fallbackEntries.includes(it));
+    const groupOf = graphGroups([...items, ...fixedRefs], pt);
+    for (const it of [...items, ...fixedRefs]) it.group = groupOf.get(it);
+    // 軸をドラッグで動かすとき（graph-axis.js）に、同じ線にそろうグラフを探すための控え：組と、画像の領域の左端・下端
+    S.graphAxisOf = new Map([...items, ...fixedRefs].map((it) => [it.path, { group: it.group, l: it.c.x + it.outCm.l, b: it.c.y + it.c.h - it.outCm.b }]));
     if (!items.length) {
       S.graphGroupOf = new Map();
       S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}` : '';
@@ -223,9 +233,10 @@ function prepareGraphs(resolved) {
     //   none       … そろえない（このグラフだけの倍率で描く）
     //   ほかの名前 … 同じ名前のグラフどうしで 1 つの組
     // 固定済みグラフ（余白記録あり）も同じ組に含め、未固定グラフの軸位置合わせの基準として参照する（固定済み自体は描き直さない）
-    const fixedRefs = fixedEntries.filter((it) => it.fixedMargins && !fallbackEntries.includes(it));
-    const groupOf = graphGroups([...items, ...fixedRefs], pt);
-    for (const it of [...items, ...fixedRefs]) it.group = groupOf.get(it);
+    const axisPx = (it, sc) => ({
+      axis: { l: it.axisCm.l != null ? pt(it.axisCm.l) / sc : null, b: it.axisCm.b != null ? pt(it.axisCm.b) / sc : null },
+      out: { l: pt(it.outCm.l) / sc, b: pt(it.outCm.b) / sc },
+    });
     // 倍率（graph-app の 1px をスライドの何 pt にするか）：グラフの幅が、YAML の図の幅（fig-width）の px になるようにする。
     // こうすると、graph-app の数値（文字の大きさ・線の太さ・マーカーの大きさ）は、graph-app で 1 枚の画像にしたときと同じ意味になる。
     // 高さはボックスの形に合わせる。組の中では文字・線の大きさをそろえるため、倍率を 1 つにする（組の中の倍率の真ん中の値）
@@ -233,7 +244,7 @@ function prepareGraphs(resolved) {
     for (const it of items) {
       const fw = graphFigWidth(it.doc);
       if (!ks.has(it.group)) ks.set(it.group, []);
-      ks.get(it.group).push(pt(it.c.w) / fw);
+      ks.get(it.group).push(pt(it.c.w - it.outCm.l) / fw); // 図を余白へ広げても、文字の大きさは変えない
     }
     const scales = new Map();
     for (const [g, arr] of ks) {
@@ -243,6 +254,7 @@ function prepareGraphs(resolved) {
     for (const it of items) {
       const sc = fixedScale || scales.get(it.group);
       Object.assign(it, { x: pt(it.c.x) / sc, y: pt(it.c.y) / sc, w: pt(it.c.w) / sc, h: pt(it.c.h) / sc, ptPerPx: sc });
+      Object.assign(it, axisPx(it, sc));
       if (it.plotH > 0) it.plotPx = pt(it.plotH) / sc; // 記録したプロットの高さ（graph-app の px）
       if (it.plotW > 0) it.plotWPx = pt(it.plotW) / sc; // 記録したプロットの幅（graph-app の px）
     }
@@ -250,7 +262,7 @@ function prepareGraphs(resolved) {
     for (const it of fixedRefs) {
       const sc = fixedScale || scales.get(it.group);
       if (!(sc > 0)) continue;
-      const [l, r, t, b] = it.fixedMargins;
+      const [l, r, t, b] = it.fixedMargins || [0, 0, 0, 0];
       fixedPeers.push({
         group: it.group,
         slide: it.slide,
@@ -258,7 +270,9 @@ function prepareGraphs(resolved) {
         y: pt(it.c.y) / sc,
         w: pt(it.c.w) / sc,
         h: pt(it.c.h) / sc,
-        natural: { l: pt(l) / sc, r: pt(r) / sc, t: pt(t) / sc, b: pt(b) / sc },
+        ...axisPx(it, sc),
+        // 手で動かした位置があれば、固定した絵の軸ではなく、その位置を基準にする
+        natural: { l: it.axisCm.l != null ? 0 : pt(l) / sc, r: pt(r) / sc, t: pt(t) / sc, b: it.axisCm.b != null ? 0 : pt(b) / sc },
       });
     }
     S.graphGroupOf = new Map(items.map((it) => [it.path, it.group]));
@@ -335,7 +349,7 @@ function graphGroups(items, pt) {
   // 片方の端だけが同じもの（幅の違うグラフの上端がそろっているなど）はつながない
   const par = auto.map((_, i) => i);
   const find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
-  const edges = (it) => [it.c.x, it.c.x + it.c.w, it.c.y, it.c.y + it.c.h];
+  const edges = (it) => [it.c.x + it.outCm.l, it.c.x + it.c.w, it.c.y, it.c.y + it.c.h - it.outCm.b];
   const EPS = 0.02; // キャンバスの単位（cm など）
   for (let i = 0; i < auto.length; i++) {
     for (let j = i + 1; j < auto.length; j++) {

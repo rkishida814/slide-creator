@@ -1,7 +1,7 @@
 // 配置の計算。layout.yaml（テンプレート展開済み）を受け取り、各ノードの枠と、
 // 描く要素（rect / image / text）の絶対座標をキャンバスの単位で返す。
 // ファイルやブラウザに依存しない（ブラウザ版でもそのまま使う）。
-import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, isBgTree, imageAdjOf } from './units.js';
+import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, graphOut, isBgTree, imageAdjOf } from './units.js';
 import { barPx, sbStyle, fmtLen, sbNatXY } from './scalebar.js';
 import { ptsBounds } from './linegeom.js';
 
@@ -153,6 +153,9 @@ function walk(node, rect, inherited, autoPath, ctx, depth, parent) {
   // 画像は、文字の余白（padding）とは別の、画像の余白（image_padding）の内側に置く
   if (kind === 'image') {
     const ip = parseBox(imagePadding(node, node.fit || style.fit), ctx.unit);
+    const go = graphOut(node, ip, ctx.unit); // グラフの軸を外側へ動かした分、図を余白の中へ広げる
+    ip.l -= go.l;
+    ip.b -= go.b;
     const ir = { x: rect.x + ip.l, y: rect.y + ip.t, w: rect.w - ip.l - ip.r, h: rect.h - ip.t - ip.b };
     if (ir.w > 0 && ir.h > 0) layoutImage(node, ir, style, path, ctx);
     else ctx.issues.push({ level: 'error', path, msg: 'image_padding が大きすぎて画像の領域が無い' });

@@ -13,6 +13,7 @@ import { finishCurve, setTool, nudgeFree, removeFree, groupSelCheck, canMakeGrou
 import { redo, undo, fileChanged, within, openSplitGrid, mergeSelection, dupPlan, duplicateRow, removeSelection } from './history-split.js';
 import { openGraphEdit, cropDialog, copySelection, pasteSelection, renderProps } from './props.js';
 import { startInline, caretAtEnd, caretAtStart, armInline, beginTyping, isArmed, edFocused, releaseFit } from './inline-support.js';
+import { clearCopyMark } from './copy-mark.js';
 import './align.js';
 import { sbSelList, sbNudge } from './scalebar-ui.js';
 import { save, exitBgEdit, IDB, exportPPTX, exportPDF, exportPNG, setLayer, initReopen } from './layers-export.js';
@@ -101,6 +102,7 @@ export function onKey(e) {
   }
   if (mod && e.code === 'KeyV' && ((S.sel || []).length || S.clip?.free)) {
     if (!S.clip) {
+      if (isArmed(e.target)) return; // コピーしてあるのは文字：ブラウザの貼り付けで、選んだボックスの文頭に入れる
       e.preventDefault();
       return status('先にコピーしてください（ボックスを選んで ⌘C）', true);
     }
@@ -167,6 +169,7 @@ export function onKey(e) {
     return;
   }
   if (e.key === 'Escape') {
+    clearCopyMark();
     if (S.tool) return setTool(null);
     if ((S.sbSel || []).length) {
       S.sbSel = [];

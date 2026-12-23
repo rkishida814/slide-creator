@@ -1,7 +1,7 @@
 // 左の設定欄・コピー＆ペースト・グラフ連携・画像補正・レイアウト取込・トリミング連携
 import { resolveDoc } from '../src/core/resolve.js';
 import { LINE_LABEL, alignDefault } from '../src/core/layout.js';
-import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, isBgTree, applyLum } from '../src/core/units.js';
+import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, graphOut, isBgTree, applyLum } from '../src/core/units.js';
 import { isGraphSrc, editGraph } from './graph.js';
 import { parse, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { openCrop } from './crop.js';
@@ -15,6 +15,8 @@ import { setSplitBelowMany, imageHasGap, fitImagesBelow, splitOffEnd, fitImageBe
 import { arrowFields, isFreeText, isEmptySpace } from './canvas-ops.js';
 import { edit, round2, fileChanged, splitEntries, round4, within, plain, retryAfterTranspose, writeEntries, setChildCount, editMany } from './history-split.js';
 import { startInline } from './inline-support.js';
+import { markCopiedBoxes } from './copy-mark.js';
+import { resetAxis } from './graph-axis.js';
 import { plotHeightOf, plotWidthOf, alignPlan } from './align.js';
 import { renderBgProps, renderBlockProps } from './layers-export.js';
 
@@ -554,7 +556,8 @@ function copyFree(boxes) {
   navigator.clipboard?.writeText(plainText).catch(() => {
     if (S.clip?.plain === plainText) S.clip.plain = null;
   });
-  status(`${all.length} 個をコピーしました。⌘V で貼り付けます`);
+  status('');
+  markCopiedBoxes(all.map((b) => b.path));
 }
 
 // コピーした自由な位置の要素を、いまのページに貼り付ける。同じページなら少しずらす。
@@ -656,7 +659,8 @@ export function copySelection() {
   navigator.clipboard?.writeText(plain).catch(() => {
     if (S.clip?.plain === plain) S.clip.plain = null; // クリップボードに書けなかった。⌘V では比べずにボックスを貼る
   });
-  status(`コピーしました（${fmt(r.w)} × ${fmt(r.h)} ${S.layout.unit}）`);
+  status('');
+  markCopiedBoxes(S.sel);
 }
 
 export function pasteSelection() {
@@ -1120,7 +1124,7 @@ function withImage(v, fn) {
 export async function setGraphFixed(box, on) {
   const src = String(box.node?.image || '');
   if (!on) {
-    await editMany(box, [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_fixed_plot_w', undefined], ['graph_fixed_margins', undefined]]);
+    await editMany(box, [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_fixed_plot_w', undefined], ['graph_fixed_margins', undefined], ['graph_fixed_out', undefined]]);
     return status('固定を外しました。graph-app で描き直します（保存した PNG のファイルは消していません）');
   }
   if (!S.source?.writable) return status('固定は、フォルダを開いているときだけできます（PNG のファイルを保存するため）', true);
@@ -1152,11 +1156,14 @@ export async function setGraphFixed(box, on) {
   const fm = L && r.ptPerPx > 0
     ? [L.ml, L.mr, L.mt, L.mb].map((v) => `${round2(convert(v * r.ptPerPx, 'pt', S.layout.unit))}${S.layout.unit}`)
     : undefined;
+  // 軸を外側へ動かすために図を広げていたら、その長さも（固定した絵の置き場所を保つため）
+  const out = graphOut(box.node, parseBox(imagePadding(box.node), S.layout.unit), S.layout.unit);
   await editMany(box, [
     ['graph_fixed', name],
     ['graph_fixed_plot', ph != null ? `${round2(ph)}${S.layout.unit}` : undefined],
     ['graph_fixed_plot_w', pw != null ? `${round2(pw)}${S.layout.unit}` : undefined],
     ['graph_fixed_margins', fm],
+    ['graph_fixed_out', out.l > 0 || out.b > 0 ? [out.l, out.b].map((v) => `${round2(v)}${S.layout.unit}`) : undefined],
   ]);
   status(`グラフを固定しました（${name.split('/').pop()} に保存）。graph-app に描かせないので、すぐ表示されます。ボックスの大きさを変えても描き直さず、同じ組の軸の位置合わせもしません`);
 }
@@ -1267,7 +1274,7 @@ export async function openGraphEdit(box) {
   S.mergeHist = false;
   // 直した内容を反映するため、固定を外す。以前の版が書いた graph_auto は使わないので消す
   // 「ボックスいっぱいに合わせる」で閉じたときは、プロットの高さ・幅の記録（plot_height・plot_width）も消す
-  const unset = [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_fixed_plot_w', undefined], ['graph_auto', undefined], ...(r.fitBox ? [['plot_height', undefined], ['plot_width', undefined]] : [])].filter(([k]) => box.node?.[k] !== undefined);
+  const unset = [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_fixed_plot_w', undefined], ['graph_fixed_margins', undefined], ['graph_fixed_out', undefined], ['graph_auto', undefined], ...(r.fitBox ? [['plot_height', undefined], ['plot_width', undefined]] : [])].filter(([k]) => box.node?.[k] !== undefined);
 
   if (unset.length) await editMany(box, unset);
   else await rebuild();
@@ -1329,6 +1336,7 @@ function graphGroupRow(box, node) {
   wrap.append(row('そろえる組', sel, note));
   const acts = h('div', 'actions');
   acts.append(btn('graph-app で編集…', () => openGraphEdit(box)));
+  if (node.graph_axis) acts.append(btn('軸の位置を自動に戻す', () => resetAxis(box)));
   wrap.append(acts);
   return wrap;
 }

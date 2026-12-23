@@ -14,6 +14,8 @@ import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, isA
 import { positionAlignBar, markImageSlack, syncAlignBar } from './align.js';
 import { installSbEdit, sbWriteFiles, drawSbSel } from './scalebar-ui.js';
 import { refreshAutoBlocks, blockRoots, pickAt, bgHoverAt, blocksLeaves, blockLeafPaths, switchBgHost, bgOwnerOf, bgHostOf, hasOwnBg } from './layers-export.js';
+import { drawCopyMark } from './copy-mark.js';
+import { axisAt, hoverAxis, axisDrag, moveAxis, showAxisLines, applyAxis } from './graph-axis.js';
 import { dblFromLast, onGlyph, openImageCrop, onKey, syncDupBtn } from './app.js';
 
 export function renderSlideTabs() {
@@ -85,6 +87,13 @@ html { background: #dfe3e8; }
 .ied.armed { caret-color: transparent; }
 .txt { cursor: default; }
 body.hov-edge, body.hov-edge * { cursor: move !important; }
+body.axis-l, body.axis-l * { cursor: ew-resize !important; }
+body.axis-b, body.axis-b * { cursor: ns-resize !important; }
+.axh { position: absolute; pointer-events: none; z-index: 12; box-sizing: border-box; background: rgba(234, 88, 12, .14); }
+.axl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 14; animation: axl .8s ease-in-out infinite alternate; }
+.axl line { stroke: #2563eb; stroke-width: var(--w); }
+.axl line.mine { stroke: #ea580c; stroke-width: calc(var(--w) * 1.5); }
+@keyframes axl { from { opacity: 1; } to { opacity: .25; } }
 body.hov-text, body.hov-text * { cursor: text !important; }
 body.tool-on, body.tool-on * { cursor: crosshair !important; caret-color: transparent !important; }
 body.bgedit .txt, body.bgedit .img:not(.bg) { opacity: .25; }
@@ -100,6 +109,11 @@ section.slide { position: absolute; left: 0; top: 0; box-shadow: 0 1px 6px rgba(
 .rotk-knob { position: absolute; left: 50%; transform: translateX(-50%); border-radius: 50%; background: #fff; border-style: solid; border-color: #2563eb; pointer-events: auto; cursor: grab; }
 .drop { z-index: 11; }
 .grab { z-index: 12; }
+.ants { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 14; }
+.ants path { fill: none; stroke-width: var(--w); }
+.ants .base { stroke: rgba(255, 255, 255, .85); }
+.ants .run { stroke: var(--c); stroke-dasharray: var(--dash) var(--gap); animation: ants .5s linear infinite; }
+@keyframes ants { to { stroke-dashoffset: var(--run); } }
 .rsz { position: absolute; display: none; z-index: 13; background: #fff; border-style: solid; border-color: #2563eb; box-sizing: border-box; cursor: nwse-resize; }
 `;
 
@@ -361,6 +375,20 @@ function setupFrame() {
       }
       return;
     }
+    // グラフの縦軸・横軸の部分：ドラッグで軸の位置を動かす。押したまま少し待つと、そろえている線を出す（押しただけなら、ふつうのクリック）
+    const ax = axisAt(e);
+    const ad = ax && axisDrag(ax);
+    if (ad) {
+      e.preventDefault();
+      const d0 = { axis: ad, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
+      d0.hold = setTimeout(() => {
+        if (drag !== d0) return;
+        d0.held = true;
+        showAxisLines(ad);
+      }, 250);
+      drag = d0;
+      return;
+    }
     // 背景では、いま開いている背景の枠だけをドラッグで選ぶ（別のボックスはクリックで開く）
     const b = S.layer === 'bg' ? leafAt(e) : pickAt(e);
     if (!b) return;
@@ -457,8 +485,14 @@ function setupFrame() {
         }
         const ed = splitEdgeAt(e);
         doc.body.style.cursor = ed ? (ed.dir === 'rows' ? 'row-resize' : 'col-resize') : '';
-        if (ed) return hover(null);
+        if (ed) {
+          hoverAxis(null);
+          return hover(null);
+        }
       }
+      const ax = axisAt(e);
+      hoverAxis(ax);
+      if (ax) return hover(null);
       const hb = S.layer === 'bg' ? bgHoverAt(e) : pickAt(e);
       if (!S.tool && S.layer === 'main' && hb && hb.free && hb.kind === 'arrow') {
         const vi = (S.sel || []).length === 1 && S.selected === hb.path ? vertexAt(hb, canvasPoint(e)) : null;
@@ -470,6 +504,11 @@ function setupFrame() {
       doc.body.classList.toggle('hov-edge', !!edgeH);
       doc.body.classList.toggle('hov-text', !!ft && !edgeH);
       return hover(hb);
+    }
+    if (drag.axis) {
+      if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 3) return;
+      drag.moving = true;
+      return moveAxis(drag.axis, canvasPoint(e), drag.p0);
     }
     if (drag.edge) {
       if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 2) return;
@@ -617,6 +656,12 @@ function setupFrame() {
     clearTimeout(d.hold);
     clearTimeout(d.slideArm);
     showGrab(null);
+    if (d.axis) {
+      showAxisLines(null);
+      hoverAxis(null);
+      dragged = d.moving || !!d.held;
+      return d.moving ? applyAxis(d.axis) : undefined;
+    }
     if (d.resize) {
       dragged = true;
       if (d.moving && d.resize.f && Math.abs(d.resize.f - 1) > 1e-3) return applyResize(d.resize, d.resize.f);
@@ -715,6 +760,7 @@ function setupFrame() {
   });
   doc.addEventListener('mouseleave', () => {
     hover(null);
+    if (!drag) hoverAxis(null);
     if (S.tool === 'line' && !drag) showGhost(null);
   });
   // Finder などから画像のファイルをドラッグしてきたら、離した先のボックスに画像を置く
@@ -1155,7 +1201,7 @@ function swapBoxes(a, b) {
 
 export const isLeaf = (b) => b.kind !== 'split' && b.kind !== 'grid';
 
-function unionRect(rs) {
+export function unionRect(rs) {
   const x = Math.min(...rs.map((r) => r.x));
   const y = Math.min(...rs.map((r) => r.y));
   const x2 = Math.max(...rs.map((r) => r.x + r.w));
@@ -1355,6 +1401,7 @@ export function applyView() {
   $('#btn-merge').disabled = !((S.sel || []).length > 1 && selectionUnit());
   drawLineHandles();
   drawSbSel();
+  drawCopyMark();
   syncSupport();
   syncAlignBar();
   S.selStable = [...(S.sel || [])];

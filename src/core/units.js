@@ -36,6 +36,14 @@ export function imagePadding(node, fit) {
   return (node && node.image_padding) ?? ((fit ?? node?.fit) === 'cover' || photo ? 0 : IMAGE_PADDING);
 }
 
+// グラフの図を、画像の余白（pad：parseBox した image_padding）の中へ広げる長さ { l, b }（軸を手で外側へ動かしたとき。graph_axis）。
+// 図として固定しているあいだは、固定したときの長さ（graph_fixed_out）を使う（記録だけが変わっても、固定した絵は動かさない）
+export function graphOut(node, pad, unit) {
+  const ax = node?.graph_axis || {};
+  const [l, b] = node?.graph_fixed != null ? node.graph_fixed_out || [0, 0] : [ax.left_out ?? 0, ax.bottom_out ?? 0];
+  return { l: Math.min(pad.l, Math.max(0, toUnit(l, unit))), b: Math.min(pad.b, Math.max(0, toUnit(b, unit))) };
+}
+
 // 背景の値が「背景を分けた木」かどうか。
 // 背景は "#RRGGBB"（色）、{ image, mode, color }（1 つの背景）、または
 // ボックスと同じ形の木（{ split, ratio, children } と、葉の { background: 背景 }）。

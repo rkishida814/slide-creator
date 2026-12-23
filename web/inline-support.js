@@ -1,5 +1,6 @@
 // インライン文字入力・リッチテキスト制御・書式サポートパネル
 import { moveByTab } from './app.js';
+import { markCopiedText, clearCopyMark, drawCopyMark } from './copy-mark.js';
 import { ARROW_DEFAULT, LINE_LABEL, alignDefault } from '../src/core/layout.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
@@ -559,6 +560,8 @@ function textCtl(opts, onCommit) {
     tmp.append(node);
     const clip = { rich: serializeRich(tmp), font: opts.boxFont?.() || {}, plain: sel.toString() };
     S.richClip = clip;
+    S.clip = null; // ⌘V で貼るのは、最後にコピーしたもの（前にコピーしたボックスではなく、この文字）
+    markCopiedText(ed);
     e.clipboardData.setData('text/plain', clip.plain);
     e.clipboardData.setData(CLIP_TYPE, JSON.stringify(clip));
     e.preventDefault();
@@ -719,6 +722,7 @@ function textCtl(opts, onCommit) {
         e.preventDefault();
         insertSoftBreak();
       } else if (e.key === 'Escape') {
+        clearCopyMark();
         // 書くのをやめて、選んだだけの状態に戻す（ボックスは選んだまま。もう一度 Esc で選択を外す）
         e.preventDefault();
         e.stopPropagation();
@@ -774,6 +778,7 @@ function textCtl(opts, onCommit) {
     ed.oninput = (e) => {
       clearTimeout(timer);
       supportAvoidTyping();
+      if (S.copyMark) drawCopyMark();
       dropTypedFont(ed);
       if (composing || e.isComposing) {
         imeFont(ed, e.data); // 字が入ったあと（カーソルの場所が決まってから）、画面に出る前に決める
@@ -801,7 +806,9 @@ function textCtl(opts, onCommit) {
       if (S.clip?.plain) e.clipboardData.setData('text/plain', S.clip.plain);
     };
     ed.oncut = (e) => {
-      if (copyRich(e)) D.execCommand('delete');
+      if (!copyRich(e)) return;
+      clearCopyMark(); // 切り取った文字は、もう無い
+      D.execCommand('delete');
     };
   };
   const detach = () => {
@@ -956,7 +963,7 @@ export function offsetsIn(ed) {
   };
   return { start: off(r.startContainer, r.startOffset), end: off(r.endContainer, r.endOffset), ps: para(r.startContainer, r.startOffset), pe: para(r.endContainer, r.endOffset) };
 }
-function rangeAt(ed, pos) {
+export function rangeAt(ed, pos) {
   const D = ed.ownerDocument;
   const at = (n, isStart) => {
     const w = D.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
