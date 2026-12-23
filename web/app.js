@@ -12046,6 +12046,16 @@ function onKey(e) {
     const step = toUnit(e.shiftKey ? '1cm' : '0.02cm', S.layout.unit);
     return nudgeFree(one1, dirK[0] * step, dirK[1] * step, e.altKey);
   }
+  // 固定ボックスを 1 つ選択中（文字カーソルが出ていないとき）：矢印キーでその向きに隣接する固定ボックスへ選択を移す
+  if (one1 && !mod && !e.altKey && !e.shiftKey && dirK && !one1.free) {
+    const fdoc = $('#frame')?.contentDocument;
+    if (!(S.inline?.ed && fdoc?.activeElement === S.inline.ed)) {
+      e.preventDefault();
+      const next = neighborBox(one1, dirK[0], dirK[1]);
+      if (next) select(next.path);
+      return;
+    }
+  }
   if (one1 && !mod && !e.altKey) {
     // 文字を打つと、カーソルを出して、今の文字の続き（末尾）に入れる（上書きはしない）。Enter・F2 は、末尾にカーソルを出すだけ
     // （ボタンなどにキーの入力が向いているときは打たない。プレビューか画面の地の部分に向いているときだけ）
@@ -12079,6 +12089,44 @@ function onKey(e) {
     if (S.layer === 'bg' && !(S.sel || []).length) return exitBgEdit();
     select(null);
   }
+}
+
+// 指定した向き (dx, dy) に隣接する固定ボックス（葉）を、画面上の位置関係だけで探す
+function neighborBox(box, dx, dy) {
+  const slide = curSlide();
+  if (!slide) return null;
+  const r = box.rect;
+  const eps = 0.05;
+  const rcx = r.x + r.w / 2;
+  const rcy = r.y + r.h / 2;
+  let best = null;
+  for (const b of slide.boxes || []) {
+    if (b.path === box.path || b.free || !isLeaf(b)) continue;
+    const c = b.rect;
+    let dist;
+    let overlap;
+    let cross;
+    let tie;
+    if (dx !== 0) {
+      if (dx > 0 ? c.x < r.x + r.w - eps : c.x + c.w > r.x + eps) continue;
+      overlap = Math.min(r.y + r.h, c.y + c.h) - Math.max(r.y, c.y);
+      if (overlap <= eps) continue;
+      dist = dx > 0 ? Math.max(0, c.x - (r.x + r.w)) : Math.max(0, r.x - (c.x + c.w));
+      cross = Math.abs(c.y + c.h / 2 - rcy);
+      tie = c.y;
+    } else {
+      if (dy > 0 ? c.y < r.y + r.h - eps : c.y + c.h > r.y + eps) continue;
+      overlap = Math.min(r.x + r.w, c.x + c.w) - Math.max(r.x, c.x);
+      if (overlap <= eps) continue;
+      dist = dy > 0 ? Math.max(0, c.y - (r.y + r.h)) : Math.max(0, r.y - (c.y + c.h));
+      cross = Math.abs(c.x + c.w / 2 - rcx);
+      tie = c.x;
+    }
+    if (!best || dist < best.dist - eps || (Math.abs(dist - best.dist) <= eps && (cross < best.cross - eps || (Math.abs(cross - best.cross) <= eps && tie < best.tie)))) {
+      best = { b, dist, cross, tie };
+    }
+  }
+  return best ? best.b : null;
 }
 
 // 選んだボックス（複数も）の中身を消して、空のテキストボックスにする。ボックスの大きさ・余白・背景・枠線・文字の設定は残す
