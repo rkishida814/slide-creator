@@ -8,7 +8,7 @@ import { canvasPoint, leafAt, isLeaf, setSel, applyView, select } from './previe
 import { textNeed, fitColumnBelow, splitOffStart, splitOffEnd } from './autofit.js';
 import { round2, within, fileChanged, round4, splitBox, plain, edit, editMany } from './history-split.js';
 import { renderProps, sizeCtrl } from './props.js';
-import { startInline } from './inline-support.js';
+import { startInline, armInline } from './inline-support.js';
 import { alignRectOf } from './align.js';
 
 // ---- 自由な位置の要素（スライドの free:。テキストボックスと矢印）
@@ -1175,6 +1175,7 @@ export async function addFree(item) {
   if (item.arrow == null) {
     startInline({ focus: false });
     $('#frame').focus({ preventScroll: true });
+    armInline();
   }
 }
 // ドラッグで動かした自由な要素を書き込む。end：線のその番号の点だけを動かす（0 は始点）。shift：横か縦にまっすぐ

@@ -12,7 +12,7 @@ import './autofit.js';
 import { finishCurve, setTool, nudgeFree, removeFree, groupSelCheck, canMakeGroup, isFreeText, evenAxes, makeGroup, addGroupChild, leaveGroup, toggleEven } from './canvas-ops.js';
 import { redo, undo, fileChanged, within, openSplitGrid, mergeSelection, dupPlan, duplicateRow, removeSelection } from './history-split.js';
 import { openGraphEdit, cropDialog, copySelection, pasteSelection, renderProps } from './props.js';
-import { startInline, caretAtEnd, releaseFit } from './inline-support.js';
+import { startInline, caretAtEnd, caretAtStart, armInline, beginTyping, isArmed, edFocused, releaseFit } from './inline-support.js';
 import './align.js';
 import { sbSelList, sbNudge } from './scalebar-ui.js';
 import { save, exitBgEdit, IDB, exportPPTX, exportPDF, exportPNG, setLayer, initReopen } from './layers-export.js';
@@ -63,9 +63,11 @@ export function onKey(e) {
   }
   const tag = (e.target.tagName || '').toLowerCase();
   const mod = e.metaKey || e.ctrlKey;
+  // 書く欄でカーソルを出して書いているか（選んだだけの状態なら、キーはボックスの操作にする）
+  const writing = e.target.isContentEditable && !isArmed(e.target);
   // ⌘Z・⌘⇧Z：文字を打つ欄で、打ちかけ（まだ書き込んでいない）なら、その欄の中の取り消しにする。
   // それ以外（選択肢・チェック・色・ボタン、打ちかけでない欄）では、アプリの「元に戻す」「やり直す」にする
-  if (mod && (e.code === 'KeyZ' || e.code === 'KeyY') && !e.target.isContentEditable) {
+  if (mod && (e.code === 'KeyZ' || e.code === 'KeyY') && !writing) {
     const typing = (tag === 'textarea' || (tag === 'input' && /^(text|number|search|url|email|tel|password|)$/.test(e.target.type || ''))) && e.target.value !== e.target.dataset.v0;
     if (typing) return;
     e.preventDefault();
@@ -74,8 +76,8 @@ export function onKey(e) {
     else undo();
     return;
   }
-  if (e.key === 'Tab' && e.target.isContentEditable && !mod && !e.altKey) return tabKey(e);
-  if (['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable) return;
+  if (e.key === 'Tab' && writing && !mod && !e.altKey) return tabKey(e);
+  if (['input', 'textarea', 'select'].includes(tag) || writing) return;
   // 曲線を引いている途中：Enter で確定、Esc でやめる
   if (S.curveDraw && (e.key === 'Enter' || e.key === 'Escape')) {
     e.preventDefault();
@@ -124,8 +126,7 @@ export function onKey(e) {
   }
   // 固定ボックスを 1 つ選択中（文字カーソルが出ていないとき）：矢印キーでその向きに隣接する固定ボックスへ選択を移す
   if (one1 && !mod && !e.altKey && !e.shiftKey && dirK && !one1.free) {
-    const fdoc = $('#frame')?.contentDocument;
-    if (!(S.inline?.ed && fdoc?.activeElement === S.inline.ed)) {
+    if (!edFocused()) {
       e.preventDefault();
       const next = neighborBox(one1, dirK[0], dirK[1]);
       if (next) {
@@ -133,27 +134,31 @@ export function onKey(e) {
         // クリックで選んだときと同じ「選んだだけの状態」にし、移動先ですぐ文字入力・Enter・F2 ができるようにする
         startInline({ focus: false });
         $('#frame')?.focus({ preventScroll: true });
+        armInline();
       }
       return;
     }
   }
   if (one1 && !mod && !e.altKey) {
-    // 文字を打つと、カーソルを出して、今の文字の続き（末尾）に入れる（上書きはしない）。Enter・F2 は、末尾にカーソルを出すだけ
+    // 文字を打つと、カーソルを出して、文頭から入れる（上書きはしない）。Enter・F2 は、末尾にカーソルを出すだけ
     // （ボタンなどにキーの入力が向いているときは打たない。プレビューか画面の地の部分に向いているときだけ）
-    const onBody = e.target === e.target.ownerDocument?.body || e.target === e.target.ownerDocument?.documentElement || e.target === $('#frame');
+    const armed = isArmed(e.target);
+    const onBody = armed || e.target === e.target.ownerDocument?.body || e.target === e.target.ownerDocument?.documentElement || e.target === $('#frame');
     if (S.inline && S.inline.path === one1.path && !e.isComposing && onBody) {
       if (e.key === 'Enter' || e.key === 'F2') {
         e.preventDefault();
         return caretAtEnd();
       }
+      // 書く欄で文字を待っているとき：打った文字は、ブラウザがそのまま書く欄の文頭に入れる（日本語入力の変換も始まる）
+      if (armed && (e.key.length === 1 || e.key === 'Process' || e.keyCode === 229)) return beginTyping(e.target);
       if (e.key.length === 1) {
         e.preventDefault();
-        caretAtEnd();
+        caretAtStart();
         S.inline?.ed.ownerDocument.execCommand('insertText', false, e.key);
         return;
       }
       // 日本語入力：カーソルを出し、変換はその欄で続ける
-      if (e.key === 'Process') return caretAtEnd();
+      if (e.key === 'Process') return caretAtStart();
     }
   }
   if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && (S.sel || []).length && S.layer !== 'bg') {

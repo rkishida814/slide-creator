@@ -60,7 +60,7 @@ function textCtl(opts, onCommit) {
   // ボタンを押しても、テキストの欄の選択を保つ（mousedown で preventDefault）。▾ のメニューを開くときは選択を覚えておき、付けるときに戻す
   let saved = null;
   const saveSel = () => {
-    if (!ed) return;
+    if (!ed || isArmed(ed)) return;
     const sel = D.getSelection();
     if (sel.rangeCount && ed.contains(sel.getRangeAt(0).commonAncestorContainer)) saved = sel.getRangeAt(0).cloneRange();
   };
@@ -220,7 +220,7 @@ function textCtl(opts, onCommit) {
   };
   // テキストの欄で選んだ範囲を覚えておき（大きさの欄を押すと欄の選択が外れるため）、大きさの欄にその大きさを出す
   const onSel = () => {
-    if (!bar.isConnected || !ed) return;
+    if (!bar.isConnected || !ed || isArmed(ed)) return;
     const sel = D.getSelection();
     if (!sel.rangeCount || !ed.contains(sel.getRangeAt(0).startContainer)) return;
     saved = sel.getRangeAt(0).cloneRange();
@@ -652,7 +652,7 @@ function textCtl(opts, onCommit) {
   const bulletTargets = () => {
     if (!ed) return [];
     const sel = D.getSelection();
-    if (!sel.rangeCount || !ed.contains(sel.getRangeAt(0).commonAncestorContainer)) return [...ed.children];
+    if (isArmed(ed) || !sel.rangeCount || !ed.contains(sel.getRangeAt(0).commonAncestorContainer)) return [...ed.children];
     return blocksIn(sel.getRangeAt(0));
   };
   // ボタン：通常の箇条書きを付ける。全部が箇条書きなら外す
@@ -706,6 +706,11 @@ function textCtl(opts, onCommit) {
       S.scriptLive = false;
     };
     ed.onkeydown = (e) => {
+      // 選んだだけの状態：キーはボックスの操作として onKey が扱う（⌘A で見えない選択を作らない）
+      if (isArmed(ed)) {
+        if ((e.metaKey || e.ctrlKey) && e.code === 'KeyA') e.preventDefault();
+        return;
+      }
       // 上付き・下付きの文字のすぐ後ろで打った文字は、x²・x₂ を押して入れたばかりのとき以外、上付き・下付きの外に入れる
       // （ブラウザは、上付き・下付きの末尾にカーソルを置くと、続きも上付き・下付きにしてしまう）
       if (!composing && !e.metaKey && !e.ctrlKey && (e.key.length === 1 || e.key === 'Process') && !S.scriptLive) escapeScript(ed);
@@ -734,6 +739,11 @@ function textCtl(opts, onCommit) {
       ed.imeHooked = true;
       // ボックスを合わせて描き直すあいだに打った文字は、書く欄に入れずに覚えておき、描き直したあとに入れる
       ed.addEventListener('beforeinput', (e) => {
+        // 選んだだけの状態で文字が入ってきたら、文頭から書き始める。文字を入れる以外（消す・書式など）は受け付けない
+        if (isArmed(ed)) {
+          if (/^insert(Text|CompositionText|ReplacementText|FromDictation)$/.test(e.inputType)) beginTyping(ed);
+          else return e.preventDefault();
+        }
         if (!(S.fitPending || S.moveHold) || composing || e.isComposing) return;
         // 消す操作も、打った順に覚える（Alfred などのスニペットは、キーワードを Backspace で消してから貼り付ける）
         const t = e.inputType;
@@ -746,6 +756,7 @@ function textCtl(opts, onCommit) {
         e.preventDefault();
       });
       ed.addEventListener('compositionstart', () => {
+        beginTyping(ed);
         composing = true;
         clearTimeout(timer);
       });
@@ -777,7 +788,10 @@ function textCtl(opts, onCommit) {
       timer = setTimeout(() => !composing && commit(), 600);
     };
     ed.onblur = commit;
-    ed.onpaste = pasteRich;
+    ed.onpaste = (e) => {
+      beginTyping(ed);
+      return pasteRich(e);
+    };
     ed.oncopy = (e) => {
       if (copyRich(e)) return;
       // 文字を選んでいない（カーソルだけ）ときの ⌘C は、ボックスごとのコピーにする（自由な位置のテキストボックスも）
@@ -1009,6 +1023,7 @@ export function placeCaret(ed, how) {
     // そのときは、文字の位置を 1 文字ずつ測って、押した位置にいちばん近い文字の切れ目を探す
     if (!r) r = caretByRects(ed, how.point.x, how.point.y);
   }
+  if (!r && how.start) r = startRange(ed);
   if (!r && how.pos) r = rangeAt(ed, how.pos);
   if (!r && (how.point || how.focus)) {
     r = D.createRange();
@@ -1016,7 +1031,9 @@ export function placeCaret(ed, how) {
     r.collapse(false);
   }
   if (how.focus === false && !how.point) {
-    // 選んだだけの状態：書く欄からカーソルを外す
+    // 選んだだけの状態。プレビューにキーの入力が向いていれば、カーソルを見せずに書く欄で待つ
+    if (armInline()) return;
+    // 向いていなければ、書く欄からカーソルを外す
     if (D.activeElement === ed) ed.blur();
     if (r) {
       D.getSelection().removeAllRanges();
@@ -1025,6 +1042,7 @@ export function placeCaret(ed, how) {
     return;
   }
   const frame = $('#frame');
+  ed.classList.remove('armed');
   if (document.activeElement !== frame) frame.focus({ preventScroll: true });
   ed.focus({ preventScroll: true });
   if (r) {
@@ -1076,10 +1094,50 @@ export function caretInScript(ed) {
 // カーソルを出して書いているか（選んだだけの状態でないか）
 export function edFocused() {
   const ed = S.inline?.ed;
-  return !!(ed && ed.ownerDocument.activeElement === ed);
+  return !!(ed && !isArmed(ed) && ed.ownerDocument.activeElement === ed);
 }
-// 選んだだけの状態から、末尾にカーソルを出す
-export function caretAtEnd() {
+// 選んだだけの状態で、書く欄が文字を待っているか。カーソルは見せず（.armed）、キーはボックスの操作として扱う。
+// 書く欄にキーの入力を向けておくのは、打ち始めの 1 文字目から日本語入力を効かせるため
+// （書く欄の外で打つと、日本語入力が働かず、1 文字目だけ英字で入る）
+export const isArmed = (el) => !!el?.classList?.contains('armed');
+// 選んだだけの状態で、文字を待つ。プレビューにキーの入力が向いていないとき（設定欄を使っているなど）は、奪わずに false
+export function armInline() {
+  const ed = S.inline?.ed;
+  if (!ed || !ed.isConnected || S.layer !== 'main' || S.tool || document.activeElement !== $('#frame')) return false;
+  ed.classList.add('armed');
+  ed.focus({ preventScroll: true });
+  setCaret(ed, startRange(ed));
+  S.support?.ctl.setSaved?.(null); // 書式のボタンは、ボックス全体に効く
+  return true;
+}
+// 待っている状態から、文頭で書き始める
+export function beginTyping(ed) {
+  if (!isArmed(ed)) return;
+  ed.classList.remove('armed');
+  const r = startRange(ed);
+  const sel = ed.ownerDocument.getSelection();
+  const c = sel.rangeCount ? sel.getRangeAt(0) : null;
+  // すでに文頭にあるカーソルは置き直さない（始まりかけた日本語の変換を切らないため）
+  if (!c || !c.collapsed || c.startContainer !== r.startContainer || c.startOffset !== r.startOffset) setCaret(ed, r);
+}
+function setCaret(ed, r) {
+  const sel = ed.ownerDocument.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+// 文頭（最初の段落の先頭）
+function startRange(ed) {
+  const D = ed.ownerDocument;
+  const p = ed.firstElementChild || ed;
+  const r = D.createRange();
+  r.setStart(D.createTreeWalker(p, NodeFilter.SHOW_TEXT).nextNode() || p, 0);
+  r.collapse(true);
+  return r;
+}
+// 選んだだけの状態から、カーソルを出す（Enter・F2 は末尾、文字を打ち始めたときは文頭）
+export const caretAtEnd = () => caretFromSelected({ focus: true });
+export const caretAtStart = () => caretFromSelected({ start: true });
+function caretFromSelected(how) {
   if (!S.inline) return;
   // 書く欄が、入れ替えで消えた古いプレビューにあれば、いまのプレビューで作り直す
   if (!S.inline.ed.isConnected || !S.inline.ed.ownerDocument.getSelection()) {
@@ -1088,7 +1146,7 @@ export function caretAtEnd() {
     startInline({ focus: false });
     if (!S.inline) return;
   }
-  placeCaret(S.inline.ed, { focus: true });
+  placeCaret(S.inline.ed, how);
 }
 // カーソルが上付き・下付きの末尾にあれば、その外（すぐ後ろ）に出す。続けて打った文字が上付き・下付きにならないように。
 // Chrome は要素の後ろの位置を中の末尾に寄せてしまうので、後ろに幅の無い空白（書き出すときに消す）を置き、その後ろに出す
@@ -1145,7 +1203,7 @@ export function finishInline() {
   S.support?.ctl.commit(); // S.inline を外してから書き込むので、プレビューも描き直す
   S.support?.ctl.detach();
   inl.ed.contentEditable = 'false';
-  inl.ed.classList.remove('ied');
+  inl.ed.classList.remove('ied', 'armed');
   if (S.histI === before && S.inlineDirty) renderPreview(); // 書き込みは済んでいて、描き直しだけが残っている
   S.inlineDirty = false;
 }
@@ -1379,7 +1437,7 @@ function caretRect(fr) {
   if (!ed || ed.ownerDocument !== $('#frame').contentDocument) return null;
   const sel = ed.ownerDocument.getSelection();
   let r = null;
-  if (sel && sel.rangeCount && ed.contains(sel.getRangeAt(0).endContainer)) {
+  if (!isArmed(ed) && sel && sel.rangeCount && ed.contains(sel.getRangeAt(0).endContainer)) {
     const rg = sel.getRangeAt(0).cloneRange();
     rg.collapse(false);
     r = rg.getClientRects()[0] || (rg.endContainer.nodeType === 1 ? rg.endContainer.getBoundingClientRect() : rg.endContainer.parentElement?.getBoundingClientRect());

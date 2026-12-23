@@ -10,7 +10,7 @@ import { textNeed, fitTextBelow, growDown, freeFitSize, fitImageBelow, imageHasG
 import { resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineBoxes, lineGuide, rotatedPts, resizeFactor, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, normRect, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
 import { fileChanged, within, rowSwapPlan, rowDropTarget, edit, round2, swapRows, editMany, canRemove } from './history-split.js';
 import { renderProps, hasFiles, imageDropTarget, dropImage, sizeCtrl, snapCoverHeights, commonAncestor, selectionUnit } from './props.js';
-import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, startInline, placeCaret, releaseFit, syncSupport } from './inline-support.js';
+import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, isArmed, armInline, startInline, placeCaret, releaseFit, syncSupport } from './inline-support.js';
 import { positionAlignBar, markImageSlack, syncAlignBar } from './align.js';
 import { installSbEdit, sbWriteFiles, drawSbSel } from './scalebar-ui.js';
 import { refreshAutoBlocks, blockRoots, pickAt, bgHoverAt, blocksLeaves, blockLeafPaths, switchBgHost, bgOwnerOf, bgHostOf, hasOwnBg } from './layers-export.js';
@@ -82,6 +82,7 @@ const FRAME_CSS = `
 @keyframes graph-busy { to { background-position: 12px 0, -12px 100%, 0 -12px, 100% 12px; } }
 html { background: #dfe3e8; }
 .ied { outline: none; cursor: text; }
+.ied.armed { caret-color: transparent; }
 .txt { cursor: default; }
 body.hov-edge, body.hov-edge * { cursor: move !important; }
 body.hov-text, body.hov-text * { cursor: text !important; }
@@ -119,7 +120,7 @@ export function renderPreview() {
   if (S.inline) {
     const ed = S.inline.ed;
     // カーソルが上付き・下付きの中にあったかも覚える（描き直したあと、文字数だけで戻すと、外にいたのに中に戻ることがある）
-    S.inlineRestore = { path: S.inline.path, pos: offsetsIn(ed), focus: ed.ownerDocument.activeElement === ed, inScript: caretInScript(ed) };
+    S.inlineRestore = { path: S.inline.path, pos: isArmed(ed) ? null : offsetsIn(ed), focus: edFocused(), inScript: caretInScript(ed) };
     S.support?.ctl.detach();
     S.inline = null;
   }
@@ -128,6 +129,7 @@ export function renderPreview() {
   if (document.activeElement === frame && !S.inlineRestore?.focus) {
     frame.blur();
     window.focus();
+    S.refocusFrame = true; // 描き直したあと、キーの入力をプレビューに戻す
   }
   showShield(frame);
   // 新しいプレビューは、見えない 2 枚目の枠で作り、画像まで読み込み終わってから今の枠と差し替える。
@@ -196,6 +198,8 @@ function hideShield() {
   if (sh) sh.style.display = 'none';
 }
 
+// このボックスだけを選んでいるか
+const soleSel = (b) => (S.sel || []).length === 1 && S.selected === b.path;
 // 選択。1 つならその枠の設定、2 つ以上なら比率と背景を出す
 export function setSel(paths) {
   if (S.inline && !(paths.length === 1 && paths[0] === S.inline.path)) finishInline();
@@ -325,10 +329,10 @@ function setupFrame() {
     const fb = !S.tool && S.layer === 'main' ? pickAt(e) : null;
     const edgeHit = fb && onFreeEdge(fb, e);
     if (edgeHit && edFocused() && S.inline?.path === fb.path) S.inline.ed.blur();
-    // テキストボックスの内側（縁でない所）：押した位置に文字のカーソルを出す（選んでいなくても 1 回で。⌘ を押していれば複数選び）
-    if (fb && !edgeHit && isFreeText(fb) && !(e.metaKey || e.ctrlKey || e.shiftKey) && !(edFocused() && S.inline?.path === fb.path)) {
+    // 選んでいるテキストボックスの内側（縁でない所）：押した位置に文字のカーソルを出す（⌘ を押していれば複数選び）。
+    // まだ選んでいなければ、下のふつうのボックスの操作へ（クリックで選ぶ・ドラッグで動かす）
+    if (fb && !edgeHit && isFreeText(fb) && soleSel(fb) && !(e.metaKey || e.ctrlKey || e.shiftKey) && !(edFocused() && S.inline?.path === fb.path)) {
       e.preventDefault();
-      if (S.selected !== fb.path || (S.sel || []).length !== 1) select(fb.path);
       startInline({ point: { x: e.clientX, y: e.clientY } });
       downInEd = true;
       return;
@@ -460,9 +464,9 @@ function setupFrame() {
         const vi = (S.sel || []).length === 1 && S.selected === hb.path ? vertexAt(hb, canvasPoint(e)) : null;
         doc.body.style.cursor = vi != null ? lineEndCursor(hb, vi) : 'move';
       }
-      // テキストボックス：縁は移動の矢印、内側は文字のカーソル
+      // テキストボックス：縁とまだ選んでいないものは移動の矢印、選んでいるものの内側は文字のカーソル
       const ft = !S.tool && S.layer === 'main' && isFreeText(hb);
-      const edgeH = ft && onFreeEdge(hb, e);
+      const edgeH = ft && (!soleSel(hb) || onFreeEdge(hb, e));
       doc.body.classList.toggle('hov-edge', !!edgeH);
       doc.body.classList.toggle('hov-text', !!ft && !edgeH);
       return hover(hb);
@@ -785,14 +789,12 @@ function setupFrame() {
     // ⌘クリック：ボックスを足して（選んでいれば外して）いくつも選ぶ。選んだ順を覚える（最初に選んだものが、揃えるときの基準）
     if ((e.metaKey || e.ctrlKey) && S.layer === 'main' && b) return groupMultiSelect(b);
     select(b ? b.path : null);
-    // ボックスを選んだだけでは、カーソルを出さない（ダブルクリックか、文字を打ったときに出す）。
+    // ボックスを選んだだけでは、文字の上を押したときも、カーソルを出さない（選んだあとに文字を押すか、文字を打ったときに出す）。
     // 打った文字がプレビューに届くよう、プレビューにキーの入力を向ける
     if (b && S.layer === 'main') {
       startInline({ focus: false });
-      // 文字の上を押したときは、1 回のクリックで押した位置にカーソルを出す（テキストボックスと同じ）。文字の外（余白・画像）なら選ぶだけ
-      const ed = S.inline?.path === b.path ? S.inline.ed : null;
-      if (ed && !(e.metaKey || e.ctrlKey || e.shiftKey) && onGlyph(ed, e)) return placeCaret(ed, { point: { x: e.clientX, y: e.clientY } });
       frame.focus({ preventScroll: true });
+      armInline();
     }
   });
   doc.addEventListener('keydown', onKey);
@@ -808,13 +810,21 @@ function setupFrame() {
     const oed = S.inline.ed;
     // 古いプレビューで書いていた（カーソルがあった）ときだけ、新しいプレビューでもカーソルを出す。
     // 選んだだけのとき（クリックした直後に描き直しが終わったなど）は、選んだ状態のまま書く欄を作り直す
-    const pos = offsetsIn(oed);
+    const pos = isArmed(oed) ? null : offsetsIn(oed);
     // Tab で隣へ移った直後は、古いプレビューからカーソルの位置を読めなくても、移った先にカーソルを出す
     rs = { path: S.inline.path, pos, focus: !!pos || !!S.moveHold, inScript: caretInScript(oed) };
     S.support?.ctl.detach();
     S.inline = null;
   }
   if (S.support && S.layer === 'main') startInline(rs && rs.path === S.support.path ? { pos: rs.pos, focus: rs.focus, inScript: rs.inScript } : { focus: false });
+  // 描き直す前にプレビューにキーの入力が向いていたら戻す（そのあいだに設定欄などを使い始めていれば、そのまま）
+  if (S.refocusFrame) {
+    S.refocusFrame = false;
+    if (S.inline && document.activeElement === document.body) {
+      frame.focus({ preventScroll: true });
+      armInline();
+    }
+  }
   if (S.fitPending) releaseFit();
   // ⌘Z・⌘⇧Z で移ったあとは、次に自分で書き換えるまで、自動の書き換え（高さ合わせ・詰めるなど）を一切しない。
   // しないと、戻した変更を自動の処理がまた当て、新しい記録になって、戻せなくなる
