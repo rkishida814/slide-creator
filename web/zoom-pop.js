@@ -103,7 +103,8 @@ function build() {
     ['直線を引く', svg('M5 19L19 5'), line('line')],
     ['矢印を引く', svg('M5 19L19 5M10 5h9v9'), line('arrow')],
     ['曲線を引く（点をクリックし、ダブルクリックで終える）', svg('M4 17C8 3 13 21 20 7'), line('curve')],
-    ['ボックスの線を表示', '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.6 2"><path d="M4 4h16v16H4zM12 4v16M4 12h16"/></svg>', () => {
+    // 点線の刻みを、角と交点に必ず線が来るようにそろえる
+    ['ボックスの線を表示', '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2 1.5" stroke-dashoffset="0.35"><path d="M1.35 2h15.3M1.35 9h15.3M1.35 16h15.3M2 1.35v15.3M9 1.35v15.3M16 1.35v15.3"/></svg>', () => {
       $('#chk-outline').click();
       syncTools();
     }],
