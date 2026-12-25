@@ -1,9 +1,9 @@
-// カーソルを図の上に 0.8 秒止めると、近くに薄い虫眼鏡を出す。乗せると小さなバーになり、ドラッグで図を拡大・縮小する。
+// カーソルを図の上に 0.5 秒止めると、近くに薄い虫眼鏡を出す。乗せると小さなバーになり、ドラッグで図を拡大・縮小する。
 // 拡大の中心は、カーソルを止めた場所（図の上の点）。ドラッグ中もバーは動かさない
 import { S, $, h } from './state.js';
 import { zoomBy } from './preview.js';
 
-const WAIT = 800; // 止めてから出すまで（ミリ秒）
+const WAIT = 500; // 止めてから出すまで（ミリ秒）
 const STILL = 3; // この距離（px）までの揺れは、止まっているとみなす
 const AWAY = 40; // 虫眼鏡からこの距離（px）より離れたら消す
 const CLOSE = 500; // バーから離れて消すまで（ミリ秒）
@@ -12,7 +12,9 @@ const SIZE = { w: 28, open: 28 + TRACK + 74, h: 28 };
 
 let el = null;
 let at = null; // 止めた場所：プレビューの中の位置 x・y と、図の上の点 c
-let last = null; // 最後に「動いた」とみなした位置
+let last = null; // 最後に「動いた」とみなした位置（図の外に出た・ボタンを押している間は null）
+let ready = false; // 止まっていれば出してよいか（キーを押したあとは、次にカーソルを動かすまで出さない）
+let cur = null; // いまのプレビューの document
 let waiting = null;
 let closing = null;
 let dragging = false;
@@ -74,25 +76,42 @@ export function hideZoomPop() {
 }
 function hideSoon() {
   clearTimeout(closing);
-  closing = setTimeout(() => dragging || el.matches(':hover') || hideZoomPop(), CLOSE);
+  closing = setTimeout(() => {
+    if (dragging || el.matches(':hover')) return;
+    hideZoomPop();
+    arm(); // 消えたときにカーソルが図の上で止まっていれば、また待つ
+  }, CLOSE);
+}
+// 止まっている場所で、出すのを待ち始める
+function arm() {
+  clearTimeout(waiting);
+  if (ready && last && cur) waiting = setTimeout(() => last && (show(cur, last.x, last.y) || arm()), WAIT); // 出せなければ、止まっているあいだ、出せるようになるのを待つ
+}
+function onKey() {
+  hideZoomPop();
+  ready = false;
 }
 
-// その場所で出してよいか：図の外・道具を使っている間・文字を書いている間・つかんで動かせるものの上では出さない
+// その場所で出してよいか：図の外・道具を使っている間・カーソルを入れて書いている文字の上・つかんで動かせるものの上では出さない
 function allowed(doc, x, y) {
   if (S.tool || S.curveDraw || !S.view || document.querySelector('dialog[open]')) return false;
   const ae = doc.activeElement;
-  if (document.activeElement === $('#frame') && ae?.isContentEditable && !ae.classList.contains('armed')) return false;
+  if (document.activeElement === $('#frame') && ae?.isContentEditable && !ae.classList.contains('armed')) {
+    const q = ae.getBoundingClientRect();
+    if (x >= q.left && x <= q.right && y >= q.top && y <= q.bottom) return false;
+  }
   const r = doc.querySelector('section.slide')?.getBoundingClientRect();
   if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
   const c = doc.body.classList;
-  if (doc.body.style.cursor || ['hov-edge', 'axis-l', 'axis-b', 'axis-no'].some((k) => c.contains(k))) return false;
+  if (doc.body.style.cursor || ['axis-l', 'axis-b', 'axis-no'].some((k) => c.contains(k))) return false;
   const t = doc.elementFromPoint(x, y);
   return !t?.closest?.('.rsz, .rotk-knob');
 }
 
-// カーソルの右下（入らない・パネルやつまみに重なるなら、左下・右上・左上）に出す。どこにも出せなければ出さない
+// カーソルの右下（入らない・パネルやつまみに重なるなら、左下・右上・左上）に出す。出したら true。
+// 開いたバーがどこでも重なるなら、虫眼鏡だけが重ならない所に出す（バーは、使っている間だけパネルの上に重なる）
 function show(doc, x, y) {
-  if (!allowed(doc, x, y)) return;
+  if (!allowed(doc, x, y)) return false;
   if (!el) build();
   const fr = $('#frame').getBoundingClientRect();
   const X = fr.left + x;
@@ -104,32 +123,40 @@ function show(doc, x, y) {
     if (r.width) panels.push({ left: fr.left + r.left, right: fr.left + r.right, top: fr.top + r.top, bottom: fr.top + r.bottom });
   }
   const gap = 14;
-  for (const [left, up] of [[false, false], [true, false], [false, true], [true, true]]) {
-    const x0 = left ? X - gap - SIZE.open : X + gap;
-    const y0 = up ? Y - gap - SIZE.h : Y + gap;
-    const x1 = x0 + SIZE.open;
-    const y1 = y0 + SIZE.h;
-    if (x0 < fr.left || y0 < fr.top || x1 > fr.right || y1 > fr.bottom) continue;
-    if (panels.some((p) => x0 < p.right && p.left < x1 && y0 < p.bottom && p.top < y1)) continue;
-    const v = S.view;
-    const win = doc.defaultView;
-    at = { x, y, c: { x: (win.scrollX + x - v.offX) / v.s, y: (win.scrollY + y - v.offY) / v.s } };
-    el.classList.toggle('left', left);
-    Object.assign(el.style, { top: `${y0}px`, left: left ? 'auto' : `${x0}px`, right: left ? `${document.documentElement.clientWidth - x1}px` : 'auto' });
-    el.hidden = false;
-    return;
+  const sides = [[false, false], [true, false], [false, true], [true, true]];
+  for (const whole of [true, false]) {
+    for (const [left, up] of sides) {
+      const x0 = left ? X - gap - SIZE.open : X + gap;
+      const y0 = up ? Y - gap - SIZE.h : Y + gap;
+      const x1 = x0 + SIZE.open;
+      const y1 = y0 + SIZE.h;
+      if (x0 < fr.left || y0 < fr.top || x1 > fr.right || y1 > fr.bottom) continue;
+      const a = whole || !left ? x0 : x1 - SIZE.w;
+      const b = whole || left ? x1 : x0 + SIZE.w;
+      if (panels.some((p) => a < p.right && p.left < b && y0 < p.bottom && p.top < y1)) continue;
+      const v = S.view;
+      const win = doc.defaultView;
+      at = { x, y, c: { x: (win.scrollX + x - v.offX) / v.s, y: (win.scrollY + y - v.offY) / v.s } };
+      el.classList.toggle('left', left);
+      Object.assign(el.style, { top: `${y0}px`, left: left ? 'auto' : `${x0}px`, right: left ? `${document.documentElement.clientWidth - x1}px` : 'auto' });
+      el.hidden = false;
+      return true;
+    }
   }
+  return false;
 }
 
 // プレビューを作り直すたびに呼ぶ
 export function installZoomPop(doc) {
   hideZoomPop();
+  cur = doc;
+  arm(); // カーソルを止めている間に描き直しても、出るように
   doc.addEventListener('mousemove', (e) => {
     const x = e.clientX;
     const y = e.clientY;
     if (dragging) return;
     if (e.buttons) {
-      last = { x, y };
+      last = null;
       return hideZoomPop();
     }
     if (el && !el.hidden) {
@@ -137,15 +164,32 @@ export function installZoomPop(doc) {
       const r = el.getBoundingClientRect();
       const dx = Math.max(r.left - fr.left - x, x - (r.right - fr.left), 0);
       const dy = Math.max(r.top - fr.top - y, y - (r.bottom - fr.top), 0);
-      if (el.classList.contains('open') || Math.hypot(dx, dy) <= AWAY) return;
+      if (el.classList.contains('open') || Math.hypot(dx, dy) <= AWAY) {
+        last = { x, y };
+        return;
+      }
       hideZoomPop();
     }
     if (last && Math.hypot(x - last.x, y - last.y) <= STILL) return;
     last = { x, y };
-    clearTimeout(waiting);
-    waiting = setTimeout(() => show(doc, x, y), WAIT);
-  });
-  for (const t of ['mousedown', 'keydown', 'wheel']) doc.addEventListener(t, hideZoomPop, { capture: true, passive: true });
+    ready = true;
+    arm();
+  }, true);
+  doc.addEventListener('mousedown', () => {
+    hideZoomPop();
+    last = null;
+  }, true);
+  // ボタンを離した・ホイールを回し終えたあとは、カーソルを動かさなくても、また待つ
+  const again = (e) => {
+    hideZoomPop();
+    if (e.buttons) return;
+    last = { x: e.clientX, y: e.clientY };
+    ready = true;
+    arm();
+  };
+  doc.addEventListener('mouseup', again, true);
+  doc.addEventListener('wheel', again, { capture: true, passive: true });
+  doc.addEventListener('keydown', onKey, true);
   doc.documentElement.addEventListener('mouseleave', () => {
     clearTimeout(waiting);
     last = null;
@@ -153,4 +197,4 @@ export function installZoomPop(doc) {
   });
 }
 window.addEventListener('resize', hideZoomPop);
-document.addEventListener('keydown', hideZoomPop, true);
+document.addEventListener('keydown', onKey, true);
