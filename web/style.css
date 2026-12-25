@@ -330,7 +330,7 @@ legend { padding: 0 4px 0 0; }
 .support-more summary { cursor: pointer; color: var(--muted); font-size: 12px; margin: 4px 0; }
 .support-more .row, .support-fonts .row { grid-template-columns: var(--label-w, 7em) minmax(0, 1fr); }
 .rich-glow span { font-family: 'Times New Roman', serif; font-size: 16px; text-shadow: 0 0 3px #f5b400, 0 0 6px #f5b400; }
-.rich-glow.on { background: #fff6c2; }
+.rich-turn.on, .rich-glow.on { background: #fff6c2; }
 .rich-sup.on, .rich-sub.on { background: #dbe8fb; border-color: #4a7fd6; }
 .rich-image { gap: 2px; }
 .rich-image .arr { font-size: 10px; }
@@ -445,6 +445,7 @@ dialog.graph-edit .ge-fix { font-size: 13px; display: flex; align-items: center;
 .align-bar[hidden] { display: none; }
 .align-bar.pass { pointer-events: none; opacity: .35; }
 .align-bar .ab-cross { display: grid; grid-template-columns: repeat(3, 24px); grid-template-rows: repeat(3, 24px); }
+.align-bar .ab-sbfmt[hidden] { display: none; }
 .align-bar .ab-sizes { display: grid; grid-template-columns: repeat(2, 24px); gap: 4px; }
 .align-bar .ab-btn { width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: none; color: #1f2937; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .align-bar .ab-btn:hover:not(:disabled) { background: #e0e7ff; border-color: #93c5fd; }

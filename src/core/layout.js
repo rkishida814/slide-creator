@@ -1,7 +1,7 @@
 // 配置の計算。layout.yaml（テンプレート展開済み）を受け取り、各ノードの枠と、
 // 描く要素（rect / image / text）の絶対座標をキャンバスの単位で返す。
 // ファイルやブラウザに依存しない（ブラウザ版でもそのまま使う）。
-import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, graphOut, isBgTree, imageAdjOf } from './units.js';
+import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, graphOut, isBgTree, imageAdjOf, imageTurnOf } from './units.js';
 import { barPx, sbStyle, fmtLen, sbNatXY } from './scalebar.js';
 import { ptsBounds } from './linegeom.js';
 
@@ -300,8 +300,9 @@ function layoutImage(node, rect, style, path, ctx) {
   // 補正（明るさ・コントラスト・透明度）
   const adjErrs = [];
   const adj = imageAdjOf(node, adjErrs);
+  const turn = imageTurnOf(node, adjErrs);
   for (const m of adjErrs) ctx.issues.push({ level: 'error', path, msg: m });
-  ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, fit, align, valign, crop: [l, t, r, b], natural: nat, dpi: Math.round(dpi), ...(adj ? { adj } : {}) });
+  ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, fit, align, valign, crop: [l, t, r, b], natural: nat, dpi: Math.round(dpi), ...(adj ? { adj } : {}), ...(turn ? { turn } : {}) });
   // スケールバー：元画像の画素の位置を、表示している画像の位置に直して描く
   const sb = node.scalebar;
   if (sb && typeof sb === 'object') {

@@ -13,7 +13,7 @@ import { isFreeText, isEmptySpace, isBlankLeaf, arrowEl, movedPts } from './canv
 import { editMany, round2, within, round4, plain, fileChanged } from './history-split.js';
 import { sizeCtrl, resizeAlong, renderProps } from './props.js';
 import { isGraphBusy } from './loader.js';
-import { showSbAlignPreview, runSbAlign, sbSelList, sbAlignState, sbUnionRect } from './scalebar-ui.js';
+import { showSbAlignPreview, runSbAlign, sbFormatState, runSbFormat, sbSelList, sbAlignState, sbUnionRect } from './scalebar-ui.js';
 
 // ---------------------------------------------------------------- 揃える（複数選んだとき）
 // 最初に選んだボックスを基準に、ほかのボックスの上・下・左・右の端を合わせる（動かす。大きさは変えない）か、高さ・幅を合わせる。
@@ -406,27 +406,35 @@ function textFormatPairs(a, b) {
   if (!sameVal(bg, plain(bn.text_bg))) pairs.push(['text_bg', bg ?? undefined]);
   return pairs;
 }
-function padAlignPairs(a, b) {
+// 合わせる先：文字の余白と書式は、選んだ順でいちばん先の、文字のあるボックス。画像の余白は、いちばん先の、画像のあるボックス。
+// どちらも無ければ、その項目はそろえない（文字も画像も無ければ、最初に選んだボックスの文字の余白だけ）
+function padAlignRefs(bs) {
+  const text = bs.find((b) => hasBoxText(b.node)) || null;
+  const image = bs.find((b) => b.node?.image != null) || null;
+  return { text, image, pad: text || (image ? null : bs[0]) };
+}
+function padAlignPairs(refs, b) {
   const pairs = [];
-  for (const key of ['padding', 'image_padding']) {
+  for (const [key, a] of [['padding', refs.pad], ['image_padding', refs.image]]) {
+    if (!a || a === b) continue;
     const v = boxPad4(a, key);
     if (!padEq(boxPad4(b, key), v)) pairs.push([key, padForNode(b, key, v)]);
   }
-  return [...pairs, ...textFormatPairs(a, b)];
+  return refs.text && refs.text !== b ? [...pairs, ...textFormatPairs(refs.text, b)] : pairs;
 }
 function padAlignState(bs) {
   if (bs.length < 2 || bs.some((b) => !b.src || b.kind === 'arrow')) return { ok: false, why: 'ボックスだけを選んでください' };
-  const [a, ...rest] = bs;
-  return rest.some((b) => padAlignPairs(a, b).length) ? { ok: true } : { ok: false, why: '余白と文字の書式はもう揃っています' };
+  const refs = padAlignRefs(bs);
+  return bs.some((b) => padAlignPairs(refs, b).length) ? { ok: true } : { ok: false, why: '余白と文字の書式はもう揃っています' };
 }
 export async function runPadAlign() {
   const bs = (S.sel || []).map(findBox).filter(Boolean);
   if (!padAlignState(bs).ok) return;
-  const [a, ...rest] = bs;
+  const refs = padAlignRefs(bs);
   const files = new Set();
   const refit = [];
-  for (const b of rest) {
-    const pairs = padAlignPairs(a, b);
+  for (const b of bs) {
+    const pairs = padAlignPairs(refs, b);
     if (!pairs.length) continue;
     for (const [k, v] of pairs) setProp(S.files[b.src.file].doc, b.src.path, k, v);
     files.add(b.src.file);
@@ -810,7 +818,7 @@ export const ALIGN_ICONS = {
 const ALIGN_TITLES = {
   plotH: 'グラフの、有意差の記号などを含めたプロットの高さ（記号のいちばん上から横軸まで）を、最初に選んだグラフに揃える。縦軸の長さのみ増減し、軸ラベルや下の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
   plotW: 'グラフのプロットの幅（横軸の長さ）を、最初に選んだグラフに揃える。横軸の長さのみ増減し、軸ラベルや左の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
-  pad: '文字の余白・画像の余白と、文字の書式（大きさ・色・光彩・太字・斜体・フォント・下地・行間・段落の間隔）を、最初に選んだボックスと同じにする。一部の文字だけに付けた書式は残す',
+  pad: '文字の余白・画像の余白と、文字の書式（大きさ・色・光彩・太字・斜体・フォント・下地・行間・段落の間隔）を、最初に選んだボックスと同じにする（文字の書式は、選んだ中でいちばん先の、文字のあるボックスに合わせる）。一部の文字だけに付けた書式は残す',
   distH: '左右に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   distV: '上下に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   pairH: '左右の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',
@@ -877,7 +885,13 @@ function alignBar() {
     edgeGrid.append(b);
   }
   edgeWrap.append(edgeTitle, edgeGrid);
-  el.append(cross, sizes, dist, edgeWrap);
+  // スケールバーを 2 つ以上選んでいるとき：設定をそろえるボタン
+  const sbFmt = h('button', 'ab-btn ab-sbfmt');
+  sbFmt.type = 'button';
+  sbFmt.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13l4-10 4 10"/><path d="M9.5 9.5h5"/><path d="M3 19h18"/><path d="M3 16.5v5M21 16.5v5"/></svg>';
+  sbFmt.onmousedown = (e) => e.preventDefault();
+  sbFmt.onclick = () => runSbFormat();
+  el.append(cross, sbFmt, sizes, dist, edgeWrap);
   // 修飾キーを押したまま押したときは、パネルのボタンではなく、下のボックスを押したことにする
   // （パネルの上でクリックが済んだときに、押す・離す・クリックをまとめて渡す。押した所で渡すと、選択が変わってパネルが動き、離したときのクリックが二重に届く）
   // 押せない状態のボタンにはマウスのイベントが届かないので、ポインターのイベントで受ける
@@ -908,6 +922,8 @@ export function syncAlignBar() {
   // スケールバーを 2 つ以上選んでいるとき：上下左右と真ん中で揃える
   const sbn = S.layer === 'main' ? sbSelList().length : 0;
   S.sbAlignMode = sbn >= 2;
+  const sbFmt = el.querySelector('.ab-sbfmt');
+  sbFmt.hidden = !S.sbAlignMode;
   el.querySelector('.ab-sizes').hidden = S.sbAlignMode;
   el.querySelector('.ab-dist').hidden = S.sbAlignMode;
   el.querySelector('.ab-edge').hidden = S.sbAlignMode;
@@ -917,7 +933,10 @@ export function syncAlignBar() {
     el.hidden = false;
     showAlignPreview(null);
     S.sbAlignState = sbAlignState();
-    for (const b of el.querySelectorAll('.ab-btn')) b.disabled = !S.sbAlignState[b.dataset.kind]?.ok;
+    for (const b of el.querySelectorAll('.ab-btn[data-kind]')) b.disabled = !S.sbAlignState[b.dataset.kind]?.ok;
+    const fs = sbFormatState();
+    sbFmt.disabled = !fs.ok;
+    sbFmt.title = `スケールバーの設定（長さ・色・光彩・文字の大きさ・太字・バーの太さ・数値とバーの間・テキストの表示）を、最初に選んだバーと同じにする${fs.ok ? '' : `\n${fs.why}`}`;
     return positionAlignBar();
   }
   showSbAlignPreview(null);
@@ -938,7 +957,7 @@ export function syncAlignBar() {
   el.querySelector('.ab-dot').hidden = true;
   el.querySelector('.ab-center').hidden = false;
   S.alignState = alignState();
-  for (const b of el.querySelectorAll('.ab-btn')) {
+  for (const b of el.querySelectorAll('.ab-btn[data-kind]')) {
     const st = S.alignState[b.dataset.kind];
     b.disabled = !st?.ok;
     // 押せない理由を、マウスを乗せたときの説明に出す

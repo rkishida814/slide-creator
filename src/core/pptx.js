@@ -2,7 +2,7 @@
 // 画像は元画像をそのまま埋め込み、トリミングは PowerPoint の「トリミング」（srcRect）で表す。
 // 文字はテキストボックス（余白0・自動調整なし）。
 // ファイルに依存しない。Node・ブラウザの両方から使う。
-import { PER_INCH } from './units.js';
+import { PER_INCH, turnCrop } from './units.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, pptxFontName, glowOf } from './html.js';
 import { parseRich, hasRich, paragraphs, bulletType, paraSpaceOf } from './richtext.js';
 import { lineSegs, ptsBounds } from './linegeom.js';
@@ -102,7 +102,8 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
         slide.addShape(pres.ShapeType.rect, { ...box, fill: { color: 'FFDDDD' }, line: { color: 'FF0000', width: 1 } });
         slide.addText(`画像が無い: ${e.src}`, { ...box, fontSize: 10, color: 'CC0000', align: 'center', valign: 'middle' });
       } else if (e.type === 'image') {
-        const [l, t, r, b] = e.crop;
+        // PowerPoint のトリミングは、裏返す前の画像の中の範囲
+        const [l, t, r, b] = turnCrop(e.crop, e.turn);
         const full = { w: box.w / (r - l), h: box.h / (b - t) }; // 切り抜く前の全体の大きさ
         const cropped = l > 1e-6 || t > 1e-6 || r < 1 - 1e-6 || b < 1 - 1e-6;
         // 明るさ・コントラストは、imageRef が画素に焼き込んだ画像を返す（第 2 引数の要素の adj を見る）。
@@ -115,6 +116,8 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
           ...(cropped
             ? { w: full.w, h: full.h, sizing: { type: 'crop', x: l * full.w, y: t * full.h, w: box.w, h: box.h } }
             : { w: box.w, h: box.h }),
+          ...(e.turn?.h ? { flipH: true } : {}),
+          ...(e.turn?.v ? { flipV: true } : {}),
           altText: e.path,
           ...rotOpt,
         });

@@ -223,7 +223,7 @@ function renderElement(e, L, opts) {
       filt = `;filter:url(#${id})`;
     }
     const op = a && a.a ? `;opacity:${+(1 - a.a).toFixed(4)}` : '';
-    return `<div ${data} class="img${e.background ? ' bg' : ''}" style="${pos(e.rect, L)}${op}">${defs}<img src="${esc(url)}" style="left:${L(-l * fw)};top:${L(-t * fh)};width:${L(fw)};height:${L(fh)}${filt}"></div>`;
+    return `<div ${data} class="img${e.background ? ' bg' : ''}" style="${pos(e.rect, L)}${op}">${defs}<img src="${esc(url)}" style="left:${L(-l * fw)};top:${L(-t * fh)};width:${L(fw)};height:${L(fh)}${e.turn ? `;transform:scale(${e.turn.h ? -1 : 1},${e.turn.v ? -1 : 1})` : ''}${filt}"></div>`;
   }
   if (e.type === 'text') {
     const f = e.font;

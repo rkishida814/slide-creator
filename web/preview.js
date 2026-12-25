@@ -7,7 +7,7 @@ import { sbRelXY } from '../src/core/scalebar.js';
 import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, realSlide } from './state.js';
 import { markGraphBusy } from './loader.js';
 import { textNeed, fitTextBelow, growDown, freeFitSize, fitImageBelow, imageHasGap, pruneThinEmpty } from './autofit.js';
-import { oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineBoxes, lineGuide, rotatedPts, resizeFactor, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, normRect, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
+import { oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, normRect, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
 import { fileChanged, within, rowSwapPlan, rowDropTarget, edit, round2, swapRows, editMany, canRemove } from './history-split.js';
 import { renderProps, hasFiles, imageDropTarget, dropImage, sizeCtrl, snapCoverHeights, commonAncestor, selectionUnit } from './props.js';
 import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, isArmed, armInline, startInline, placeCaret, releaseFit, syncSupport } from './inline-support.js';
@@ -378,7 +378,7 @@ function setupFrame() {
       drag = { draw: S.tool, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
       if (S.tool === 'line') {
         drag.box = lineTarget(e);
-        drag.p0 = snapToEdges(drag.p0);
+        drag.p0 = canvasPoint(e);
       }
       return;
     }
@@ -544,7 +544,8 @@ function setupFrame() {
       const p = canvasPoint(e);
       const dir = lineDir(drag.p0, p);
       drag.moving = !!dir;
-      return showGhost(dir ? { guides: lineBoxes(drag.box, drag.p0, p, dir).map((b) => lineGuide(b, drag.p0, dir)) } : null);
+      const at = dir && lineCut(drag.p0, p, dir);
+      return showGhost(dir ? { guides: lineBoxes(drag.box, at, p, dir).map((b) => lineGuide(b, at, dir)) } : null);
     }
     // テキストボックスを回す：真ん中から見たマウスの向きの変わった分だけ回す（Shift で 15° ずつ）
     if (drag.spin) {
@@ -737,9 +738,10 @@ function setupFrame() {
       doc.body.style.cursor = 'crosshair';
       const dir = lineDir(d.p0, canvasPoint(e));
       if (!dir) return status('横か縦にドラッグしてください（横に引くと上下に、縦に引くと左右に分けます）', true);
-      const bs = lineBoxes(d.box, d.p0, canvasPoint(e), dir);
+      const at = lineCut(d.p0, canvasPoint(e), dir);
+      const bs = lineBoxes(d.box, at, canvasPoint(e), dir);
       if (!bs.length) return status('線が通る、分けられるボックスがありません', true);
-      return splitAtLines(bs, d.p0, dir);
+      return splitAtLines(bs, at, dir);
     }
     if (d.draw) {
       // クリックだけ（ドラッグしなかった）なら、決まった大きさ・長さで置く

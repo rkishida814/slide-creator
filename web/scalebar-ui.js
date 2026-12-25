@@ -1,6 +1,6 @@
 // プレビュー上のスケールバー選択・移動・書式パネル・整列
 import { setProp } from './edit.js';
-import { sbStyle, SB_DEFAULT, sbNatXY, sbRelXY, sbPeer, sbPeerX, sbPeerWhy } from '../src/core/scalebar.js';
+import { sbStyle, barPx, metersPerPx, SB_DEFAULT, sbNatXY, sbRelXY, sbPeer, sbPeerX, sbPeerWhy } from '../src/core/scalebar.js';
 import { findBox, S, $, h, curSlide, status, numEl, selectEl } from './state.js';
 import { canvasPoint, placeIn, applyView, setSel, hover } from './preview.js';
 import { fileChanged } from './history-split.js';
@@ -485,6 +485,56 @@ export async function runSbAlign(kind) {
   const st = sbAlignState()[kind];
   if (!st?.ok) return;
   await sbMoveWrite(st.items.map((it) => ({ path: it.path, dx: it.dx, dy: it.dy })));
+}
+
+// 設定をそろえる：サポートパネルの項目（長さ・色・光彩・文字・太字・線の太さ・数値とバーの間・テキストの表示）を、最初に選んだバーと同じにする。
+// 長さは、両方とも較正してあるときだけ合わせる（較正していないバーは、長さの数字だけを変えると誤った表示になるため）。
+// 長さが変わるときは、画像の右半分にあるバーは右端を、左半分にあるバーは左端を動かさない
+const SB_LOOK = ['color', 'glow', 'size', 'bold', 'width', 'gap', 'hide_text'];
+function sbFormatPlan() {
+  const [p0, ...rest] = sbSelList();
+  const a = p0 && findBox(p0)?.node.scalebar;
+  if (!a) return { items: [], skip: [] };
+  const look = (sb) => JSON.stringify({ ...sbStyle(sb), dx: 0 });
+  const skip = [];
+  const items = rest.map((path) => {
+    const b = findBox(path);
+    const sb = b.node.scalebar;
+    const pairs = look(a) === look(sb) ? [] : SB_LOOK.map((k) => [k, a[k]]);
+    if (a.len > 0 && a.unit && (sb.len !== a.len || sb.unit !== a.unit)) {
+      const im = sbImageEl(path);
+      const L = sbLineRect(path);
+      const now = barPx(sb);
+      const next = barPx({ ...sb, len: a.len, unit: a.unit });
+      const w = L && now > 0 ? (L.w * next) / now : 0;
+      if (!metersPerPx(a.calib) || !metersPerPx(sb.calib)) skip.push('較正していない');
+      else if (!im || !L || w > im.rect.w) skip.push('バーが画像からはみ出す');
+      else {
+        const I = im.rect;
+        const x = Math.max(I.x, Math.min(I.x + I.w - w, L.x + L.w / 2 > I.x + I.w / 2 ? L.x + L.w - w : L.x));
+        const n = sbNatXY(sb, b.node.crop);
+        const o = sbRelXY(n.x + ((x - L.x) / I.w) * (im.crop[2] - im.crop[0]), n.y, b.node.crop);
+        pairs.push(['len', a.len], ['unit', a.unit], ...Object.entries(o));
+      }
+    }
+    return { b, pairs };
+  }).filter((x) => x.pairs.length);
+  return { items, skip };
+}
+export function sbFormatState() {
+  const { items, skip } = sbFormatPlan();
+  return items.length ? { ok: true } : { ok: false, why: skip.length ? `長さをそろえられません（${[...new Set(skip)].join('、')}）` : '設定はもう揃っています' };
+}
+export async function runSbFormat() {
+  const { items, skip } = sbFormatPlan();
+  if (!items.length) return;
+  const files = new Set();
+  for (const { b, pairs } of items) {
+    for (const [k, v] of pairs) setProp(S.files[b.src.file].doc, b.src.path, ['scalebar', k], v);
+    files.add(b.src.file);
+  }
+  await sbWriteFiles(files);
+  status(`スケールバー ${items.length} 個の設定を、最初に選んだバーと同じにしました（⌘Z で戻せます）${skip.length ? `。長さは ${skip.length} 個そろえていません（${[...new Set(skip)].join('、')}）` : ''}`);
 }
 
 // 別のページの、同じ場所の画像のバーと位置を合わせる：ページごとに、選んだバーそれぞれの動く量と、動かせない理由を求める

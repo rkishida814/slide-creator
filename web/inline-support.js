@@ -13,7 +13,7 @@ import { select, setSel, renderPreview, isLeaf, placeIn, frameEl } from './previ
 import { refitImageHeights, fitTextBelow, unfitTextBelow, SPLIT_SIDES, setSplitSide } from './autofit.js';
 import { arrowEl, setLineKind, HEAD_OPTS, HEAD_SIZE_OPTS, isFreeText, rotField } from './canvas-ops.js';
 import { plain, redo, undo, edit, editOne, fileChanged, editMany } from './history-split.js';
-import { pickImageFile, pasteFree, pasteSelection, copySelection, pickBtn, setBoxImage, adjMenuContent, padValue, setGraphFixed } from './props.js';
+import { pickImageFile, pasteFree, pasteSelection, copySelection, pickBtn, setBoxImage, adjMenuContent, turnImage, padValue, setGraphFixed } from './props.js';
 import { ALIGN_ICONS } from './align.js';
 import { sbSelList, buildSbSupport, fitSupportLabels } from './scalebar-ui.js';
 
@@ -1707,12 +1707,23 @@ function buildSupport(box) {
     menu.append(sw, line);
   };
   const glowObj = () => (typeof font().glow === 'object' ? plain(font().glow) : {});
-  const glowDrop = ctl.dropMenu('光彩の色', (menu, close) => {
+  const glowDrop = ctl.dropMenu('光彩の色と大きさ', (menu, close) => {
     swatchMenu(menu, '光彩の色', ['#FFFFFF', '#000000', '#FFFF00'], glowObj().color || '#ffffff', (c) => {
       close();
       glowBtn.classList.add('on');
       set(['font', 'glow'], { ...glowObj(), color: c });
     });
+    // 大きさ（pt）。光彩を付けていなければ、付ける
+    const sz = numEl(glowOf(font())?.size ?? 6, '', (v) => {
+      if (!(+v > 0)) return;
+      glowBtn.classList.add('on');
+      set(['font', 'glow'], { ...glowObj(), size: +v });
+    }, 0.5);
+    sz.min = '0.5';
+    sz.className = 'tb-alpha';
+    const line = h('div', 'rich-menu-row');
+    line.append(h('span', null, '大きさ'), sz, h('span', null, 'pt'));
+    menu.append(line);
   });
   glowDrop.prepend(glowBtn);
 
@@ -1814,10 +1825,11 @@ function buildSupport(box) {
       setProp(od, other.src.path, 'image', mine);
       setProp(od, other.src.path, 'crop', n0.crop != null ? plain(n0.crop) : undefined);
       setProp(od, other.src.path, 'scalebar', n0.scalebar != null ? plain(n0.scalebar) : undefined);
+      for (const x of ['image_rotate', 'image_flip']) setProp(od, other.src.path, x, n0[x] ?? undefined);
       setProp(od, other.src.path, 'graph_fixed', n0.graph_fixed != null ? String(n0.graph_fixed) : undefined);
       if (other.src.file !== b.src.file) fileChanged(other.src.file);
       S.mergeHist = true;
-      return editMany(b, [['image', p], ['crop', on.crop != null ? plain(on.crop) : undefined], ['scalebar', on.scalebar != null ? plain(on.scalebar) : undefined], ['graph_fixed', on.graph_fixed != null ? String(on.graph_fixed) : undefined]]).then(() => {
+      return editMany(b, [['image', p], ['crop', on.crop != null ? plain(on.crop) : undefined], ['scalebar', on.scalebar != null ? plain(on.scalebar) : undefined], ['image_rotate', on.image_rotate ?? undefined], ['image_flip', on.image_flip ?? undefined], ['graph_fixed', on.graph_fixed != null ? String(on.graph_fixed) : undefined]]).then(() => {
         S.mergeHist = false;
         status(`${String(p).split('/').pop()} と ${mine.split('/').pop()} を、2 つのボックスで入れ換えました（⌘Z で戻せます）`);
       });
@@ -1925,6 +1937,19 @@ function buildSupport(box) {
   const SUN = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>';
   const CHECKER = '<svg viewBox="0 0 24 24" width="18" height="18"><rect x="3" y="3" width="18" height="18" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 3h6v6H3zM15 3h6v6h-6zM9 9h6v6H9zM3 15h6v6H3zM15 15h6v6h-6z" fill="currentColor" opacity=".45"/></svg>';
   const adjDrops = node().image != null ? [adjDrop('lum', '明るさ/コントラスト', SUN), adjDrop('alpha', '透明度', CHECKER)] : [];
+  // 画像の 180 度回転・左右反転（もう一度押すと戻る）。グラフは描き直されるので対象にしない
+  const turnBtn = (kind, title, icon) => {
+    const on = () => (kind === 'rotate' ? Number(node().image_rotate) === 180 : node().image_flip === true);
+    const b = ctl.iconBtn('rich-turn', icon, title, () => {
+      const bx = cur();
+      if (bx) Promise.resolve(turnImage(bx, kind)).then(() => b.classList.toggle('on', on()));
+    });
+    b.classList.toggle('on', on());
+    return b;
+  };
+  const ROT180 = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 16 0"/><path d="M16.8 9.2L20 12.4l3-3.2"/><text x="12" y="21" text-anchor="middle" font-size="8.5" font-family="Arial, sans-serif" font-weight="700" fill="currentColor" stroke="none">180°</text></svg>';
+  const FLIP = '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3v18" fill="none" stroke-dasharray="2.5 2.2"/><path d="M9.5 6.5v11H2.5z" fill="none"/><path d="M14.5 6.5v11h7z" fill="currentColor"/></svg>';
+  const turnBtns = node().image != null && !isGraphSrc(node().image) ? [turnBtn('rotate', '画像を 180° 回転（もう一度押すと戻る）', ROT180), turnBtn('flip', '画像を左右反転（もう一度押すと戻る）', FLIP)] : [];
   // 余白：文字の余白（padding）と画像の余白（image_padding）。上下左右に同じ値。書いていなければ 0.5 cm
   const u0 = S.layout.unit;
   const padOf = (p) => {
@@ -2002,21 +2027,18 @@ function buildSupport(box) {
     h('span', 'pad-sub', '画像'), padField(imgPadIn, padDrop('image_padding', () => imagePadding(node()), false, imgPadIn)),
     h('span', 'pad-unit', u0),
   );
-  // 並び：1 行目 文字の飾り・色・大きさ ／ 2 行目 箇条書き・揃え方・下地・光彩・画像 ／ 3 行目 余白
+  // 並び：1 行目 文字の飾り・色・大きさ・箇条書き・揃え方 ／ 2 行目 下地・光彩・画像（補正・回転・反転） ／ 3 行目 余白
   const n00 = node();
   const i00 = inh();
   const k00 = cur()?.kind;
   const alignH = alignPick('align', ALIGN_ICONS, H_OPTS, '揃え方（横）', n00.align ?? i00.align ?? alignDefault(k00, n00, 'align'));
   const alignV = alignPick('valign', VALIGN_ICONS, V_OPTS, '揃え方（縦）', n00.valign ?? i00.valign ?? alignDefault(k00, n00, 'valign'));
   // 行ごとに入れ物を分け、行の中では折り返さない（パネルの幅は、いちばん長い行に合わせる）
-  const bulletGrp = ctl.bar.querySelector('.rich-bullet')?.parentElement;
-  const kids = [...ctl.bar.children];
-  const k2 = bulletGrp ? kids.indexOf(bulletGrp) : kids.length;
   const line1 = h('div', 'rich-row');
   const line2 = h('div', 'rich-row');
   const line3 = h('div', 'rich-row');
-  line1.append(...kids.slice(0, k2));
-  line2.append(...kids.slice(k2), alignH, alignV, h('span', 'rich-sep'), hlDrop, glowDrop, imgWrap, ...adjDrops);
+  line1.append(...ctl.bar.children, alignH, alignV);
+  line2.append(hlDrop, glowDrop, h('span', 'rich-sep'), imgWrap, ...adjDrops, ...turnBtns);
   line3.append(grpPad);
   // 回転は余白とは別の項目：区切りの縦線を挟む
   if (isFreeText(cur())) line3.append(h('span', 'rich-sep'), rotField(cur()));

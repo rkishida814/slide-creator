@@ -734,19 +734,35 @@ export async function applySlide(plan, d) {
   applyView();
   renderProps();
 }
+// 分ける位置：引いた線が横切るボックスの端が近く（6px 以内）にあれば、その端の位置ちょうどにする。
+// 線が横切らないボックスの端には寄せない（列ごとに段の高さがわずかに違うとき、別の列の端に合ってしまうため）
+export function lineCut(raw, p, dir) {
+  const [a, c] = dir === 'rows' ? ['x', 'y'] : ['y', 'x'];
+  const [la, lc] = dir === 'rows' ? ['w', 'h'] : ['h', 'w'];
+  const lo = Math.min(raw[a], p[a]) + pxToUnit(2);
+  const hi = Math.max(raw[a], p[a]) - pxToUnit(2);
+  let best = null;
+  for (const { rect: r } of (curSlide()?.boxes || []).filter((b) => isLeaf(b) && !b.free)) {
+    if (r[a] + r[la] <= lo || r[a] >= hi) continue;
+    for (const v of [r[c], r[c] + r[lc]]) if (Math.abs(v - raw[c]) <= pxToUnit(6) && (best == null || Math.abs(v - raw[c]) < Math.abs(best - raw[c]))) best = v;
+  }
+  return best == null ? raw : { ...raw, [c]: best };
+}
 // 線が通るボックス：分ける位置（横に引けば始めた高さ）で、引いた範囲にかかるボックス。
-// 始めた位置はボックスの中でなくてよい（境界の上・スライドの外から引き始めてよい）。端に触れるだけのボックスは分けない
+// 始めた位置はボックスの中でなくてよい（境界の上・スライドの外から引き始めてよい）。端に触れるだけのボックスと、
+// 線がボックスの端のすぐ近く（6px 以内）を通るボックスは分けない（列ごとに段の高さがわずかに違うとき、境目に沿って引いた線で、隣のボックスが薄く切れるため）
 export function lineBoxes(b0, p0, p, dir) {
   const slide = curSlide();
   const out = [];
-  const eps = 1e-6;
   const touch = pxToUnit(2);
   const lo = Math.min(dir === 'rows' ? p0.x : p0.y, dir === 'rows' ? p.x : p.y);
   const hi = Math.max(dir === 'rows' ? p0.x : p0.y, dir === 'rows' ? p.x : p.y);
   for (const b of slide?.boxes || []) {
     if (S.layer !== 'main' || !b.src || b.free || !['text', 'image', 'empty'].includes(b.kind)) continue;
     const r = b.rect;
-    const on = dir === 'rows' ? r.y + eps < p0.y && p0.y < r.y + r.h - eps : r.x + eps < p0.x && p0.x < r.x + r.w - eps;
+    const [s0, len, v] = dir === 'rows' ? [r.y, r.h, p0.y] : [r.x, r.w, p0.x];
+    const edge = Math.min(pxToUnit(6), len / 4);
+    const on = s0 + edge < v && v < s0 + len - edge;
     const [a0, a1] = dir === 'rows' ? [r.x, r.x + r.w] : [r.y, r.y + r.h];
     if (on && a1 > lo + touch && a0 < hi - touch) out.push(b);
   }
@@ -821,7 +837,7 @@ export async function splitAtLines(boxes, p0, dir) {
 }
 function splitAtLine(b, p0, dir, at = null) {
   const r = b.rect;
-  const t = Math.max(0.05, Math.min(0.95, dir === 'rows' ? (p0.y - r.y) / r.h : (p0.x - r.x) / r.w));
+  const t = dir === 'rows' ? (p0.y - r.y) / r.h : (p0.x - r.x) / r.w; // 引いた線の位置ちょうどで分ける
   setSel([]);
   // 中身（文字・画像）は、見えている位置の中心が線のどちら側にあるかで残す側を決める（測れないときは広い方に残す）
   if (at == null) {

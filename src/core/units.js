@@ -87,6 +87,19 @@ export function imageAdjOf(node, errs = []) {
   const a = get('image_transparency', 0, 100);
   return b || c || a ? { b, c, a } : null;
 }
+// 画像の回転・反転。image_rotate: 180（180 度回す）、image_flip: true（左右を反転する）。
+// 返すのは { h, v }（左右・上下を裏返すか）。どちらも無ければ null。errs に誤りを足す。crop は、回転・反転した後の画像の中の割合
+export function imageTurnOf(node, errs = []) {
+  const rot = node?.image_rotate;
+  if (rot != null && ![0, 180].includes(Number(rot))) errs.push(`image_rotate は 0 か 180: ${JSON.stringify(rot)}`);
+  const v = Number(rot) === 180;
+  const h = v !== (node?.image_flip === true);
+  return h || v ? { h, v } : null;
+}
+// トリミングの範囲を、左右・上下に裏返した画像の中の範囲に直す
+export function turnCrop([l, t, r, b], turn) {
+  return [turn?.h ? 1 - r : l, turn?.v ? 1 - b : t, turn?.h ? 1 - l : r, turn?.v ? 1 - t : b];
+}
 // 明るさ b・コントラスト c（割合）を、画素の値（0〜1）の直線の変換 v → slope × v + intercept にする（結果は 0〜1 に収める）。
 //   コントラスト：中間の灰色（0.5）を中心に、正なら 1 / (1 - c) 倍に広げ、負なら (1 + c) 倍に縮める
 //   明るさ：全体に b を足す（+40% なら、黒が 40% の灰色になる）

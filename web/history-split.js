@@ -113,6 +113,10 @@ export function editMany(box, pairs) {
   if (img && n0.scalebar != null && String(img[1] ?? '') !== String(n0.image ?? '') && !pairs.some(([k]) => k === 'scalebar')) {
     pairs = [...pairs, ['scalebar', undefined]];
   }
+  // 回転・反転も、前の画像に付けたものなので外す
+  if (img && String(img[1] ?? '') !== String(n0.image ?? '')) {
+    for (const x of ['image_rotate', 'image_flip']) if (n0[x] != null && !pairs.some(([k]) => k === x)) pairs = [...pairs, [x, undefined]];
+  }
   for (const [k, v] of pairs) setProp(S.files[file].doc, path, k, v);
   return fileChanged(file);
 }
@@ -127,7 +131,7 @@ export function plain(node) {
   return out;
 }
 
-export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'crop', 'scalebar', 'text'];
+export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'image_rotate', 'image_flip', 'crop', 'scalebar', 'text'];
 
 function changeKind(box, kind, imagePath) {
   const { file, path, mode } = box.src;

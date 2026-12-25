@@ -1,13 +1,13 @@
 // 左の設定欄・コピー＆ペースト・グラフ連携・画像補正・レイアウト取込・トリミング連携
 import { resolveDoc } from '../src/core/resolve.js';
 import { LINE_LABEL, alignDefault } from '../src/core/layout.js';
-import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, graphOut, isBgTree, applyLum } from '../src/core/units.js';
+import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, graphOut, isBgTree, applyLum, imageTurnOf, turnCrop } from '../src/core/units.js';
 import { isGraphSrc, editGraph } from './graph.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { scaleLengths, canvasFactors } from '../src/core/resize-canvas.js';
 import { openCrop } from './crop.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
-import { sbStyle, metersPerPx, barPx, sbPeer } from '../src/core/scalebar.js';
+import { sbStyle, metersPerPx, barPx, sbPeer, sbCrop, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
 import { $, S, findBox, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
@@ -1417,12 +1417,12 @@ const adjThumbBases = new Map(); // 画像の URL と切り抜き → 縮小画�
 async function adjThumbBase(el) {
   const url = S.imageURLs.get(el.key ?? el.src);
   if (!url) return null;
-  const k = `${url}\u0000${el.crop.join(',')}`;
+  const k = `${url}\u0000${el.crop.join(',')}\u0000${JSON.stringify(el.turn ?? null)}`;
   if (adjThumbBases.has(k)) return adjThumbBases.get(k);
   const im = new Image();
   im.src = url;
   await im.decode();
-  const [l, t, r, b] = el.crop;
+  const [l, t, r, b] = turnCrop(el.crop, el.turn); // 裏返す前の画像の中の範囲
   const sw = (r - l) * im.naturalWidth;
   const sh = (b - t) * im.naturalHeight;
   let th = 46;
@@ -1436,6 +1436,7 @@ async function adjThumbBase(el) {
   cv.height = Math.max(1, th);
   const g = cv.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingQuality = 'high';
+  if (el.turn) g.setTransform(el.turn.h ? -1 : 1, 0, 0, el.turn.v ? -1 : 1, el.turn.h ? cv.width : 0, el.turn.v ? cv.height : 0);
   g.drawImage(im, l * im.naturalWidth, t * im.naturalHeight, sw, sh, 0, 0, cv.width, cv.height);
   const data = g.getImageData(0, 0, cv.width, cv.height);
   adjThumbBases.set(k, data);
@@ -1583,14 +1584,51 @@ async function doImport(box, file, page) {
   }
 }
 
+// 画像を 180 度回す（'rotate'）・左右に反転する（'flip'）。もう一度押すと戻る。見えている部分をその場で裏返し、大きさと、スケールバーの位置は変えない
+export function turnImage(box, kind) {
+  const n = box.node || {};
+  const el = curSlide()?.elements.find((e) => e.path === box.path && e.type === 'image' && !e.background && !e.icon);
+  const step = { h: true, v: kind === 'rotate' };
+  const r5 = (v) => Math.round(v * 1e5) / 1e5;
+  const pairs = [kind === 'rotate' ? ['image_rotate', Number(n.image_rotate) === 180 ? undefined : 180] : ['image_flip', n.image_flip === true ? undefined : true]];
+  const c0 = sbCrop(n.crop);
+  // 「ボックスいっぱいに広げる」で片側だけが切れているときは、裏返すと反対側が見えてしまうので、見えている範囲をトリミングとして書く
+  const uneven = (a, z) => Math.abs(el.crop[a] - c0[a] - (c0[z] - el.crop[z])) > 1e-4;
+  const c = el && (uneven(0, 2) || (step.v && uneven(1, 3))) ? el.crop : c0;
+  const full = c.every((v, i) => Math.abs(v - (i < 2 ? 0 : 1)) < 1e-6);
+  const next = full ? undefined : turnCrop(c, step).map(r5);
+  if (next || n.crop != null) pairs.push(['crop', next]);
+  if (c !== c0 && n.scalebar && typeof n.scalebar === 'object') {
+    const p = sbNatXY(n.scalebar, n.crop);
+    for (const [k, v] of Object.entries(sbRelXY(p.x, p.y, c))) pairs.push([['scalebar', k], v]);
+  }
+  return editMany(box, pairs);
+}
+// 裏返した画像の URL（トリミング画面で、スライドと同じ向きに見せるため）。使い終わったら URL.revokeObjectURL で捨てる
+async function turnedURL(url, turn) {
+  const im = new Image();
+  im.src = url;
+  await im.decode();
+  const cv = document.createElement('canvas');
+  cv.width = im.naturalWidth;
+  cv.height = im.naturalHeight;
+  const g = cv.getContext('2d');
+  g.setTransform(turn.h ? -1 : 1, 0, 0, turn.v ? -1 : 1, turn.h ? cv.width : 0, turn.v ? cv.height : 0);
+  g.drawImage(im, 0, 0);
+  return URL.createObjectURL(await new Promise((r) => cv.toBlob(r, 'image/webp', 0.95)));
+}
+
 export async function cropDialog(box, node, el) {
   const nat = S.imageSizes.get(String(node.image));
   if (!nat) return status(`画像を読めません：${S.imageErrors.get(String(node.image)) || '理由は分かりません'}`, true);
   const cell = el?.cell || box.rect;
   const sbc = scalebarCtx(box);
+  const turn = imageTurnOf(node);
+  const url0 = S.imageURLs.get(String(node.image));
+  const url = turn && url0 ? await turnedURL(url0, turn) : url0;
   const result = await openCrop({
     src: String(node.image),
-    url: S.imageURLs.get(String(node.image)),
+    url,
     natural: nat,
     crop: node.crop || [0, 0, 1, 1],
     cellAspect: cell.w / cell.h,
@@ -1618,6 +1656,7 @@ export async function cropDialog(box, node, el) {
     boxFitOpt: !isGraphSrc(node.image),
     graphSwitch: isGraphSrc(node.image),
   });
+  if (url !== url0) URL.revokeObjectURL(url);
   if (!result) return;
   if (result.switchTo === 'graph') return openGraphEdit(box);
   // 画像を削除：ボックスから画像とトリミングを外す（フォルダの画像のファイルは残す）
