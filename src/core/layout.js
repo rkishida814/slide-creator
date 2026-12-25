@@ -41,10 +41,11 @@ export function layoutDoc(doc, env) {
   }
   const slides = (doc.slides || []).map((slide, i) => {
     const id = slide.id || `s${i + 1}`;
-    const ctx = { unit, minDpi, env, boxes: [], bgBoxes: {}, elements: [], issues: [], ids: new Set(), slideId: id };
+    const ctx = { unit, minDpi, env, boxes: [], bgBoxes: {}, elements: [], borders: [], issues: [], ids: new Set(), slideId: id };
     const inh = pickInherit(doc.defaults || {}, {});
     pushBackground(slide.background ?? doc.background, { x: 0, y: 0, w: W, h: H }, id, ctx);
     walk(slide.root, { x: 0, y: 0, w: W, h: H }, inh, `${id}`, ctx, 0, null);
+    flushBorders(ctx);
     // 自由な位置の要素は、分割の木の上に重ねる（後に書いたものほど上）
     (slide.free || []).forEach((f, k) => layoutFree(f, k, inh, ctx));
     return { id, rect: { x: 0, y: 0, w: W, h: H }, boxes: ctx.boxes, bgBoxes: ctx.bgBoxes, elements: ctx.elements, issues: ctx.issues };
@@ -57,7 +58,8 @@ export function layoutDoc(doc, env) {
 
 // 自由な位置の要素。テキストボックス {x, y, w, h, text, …}（ふつうのボックスと同じ設定が書ける）と、
 // 線 {arrow: [x1, y1, x2, y2, …]（2 点以上の点の列）, curve: true（点を通る曲線）, width（pt）, color,
-//      head: end | start | both | none（none は直線）, head_size: sm | med | lg（矢じりの大きさ。PowerPoint の小・中・大）, glow}
+//      head: end | start | both | none（none は直線）, head_size: sm | med | lg（矢じりの大きさ。PowerPoint の小・中・大）,
+//      dash: 点線の間隔（pt。書かなければ実線）, glow}
 export const ARROW_DEFAULT = { width: 3, color: '#000000', head: 'end', head_size: 'med' };
 export const lineKindOf = (f) => (f?.curve ? 'curve' : (f?.head ?? ARROW_DEFAULT.head) === 'none' ? 'line' : 'arrow');
 export const LINE_LABEL = { arrow: '矢印', line: '直線', curve: '曲線' };
@@ -88,13 +90,14 @@ function layoutFree(f, k, inh, ctx) {
     const box = { path, id: f.id || null, kind: 'arrow', line: lineKindOf(f), rect: bb(m), depth: 1, parent: null, src: f.__src || null, template: null, free: true };
     Object.defineProperties(box, { node: { value: f }, inherited: { value: inh }, style: { value: inh } });
     ctx.boxes.push(box);
-    ctx.elements.push({ type: 'arrow', path, rect: bb(mg), pts, curve, x1, y1, x2, y2, width, wu: convert(width, 'pt', u), color: f.color ?? ARROW_DEFAULT.color, head, headSize, glow, glowU: glow ? convert(glow.size, 'pt', u) : 0 });
+    ctx.elements.push({ type: 'arrow', path, rect: bb(mg), pts, curve, x1, y1, x2, y2, width, wu: convert(width, 'pt', u), dash: dashOf(f.dash), dashU: convert(dashOf(f.dash) || 0, 'pt', u), color: f.color ?? ARROW_DEFAULT.color, head, headSize, glow, glowU: glow ? convert(glow.size, 'pt', u) : 0 });
     return;
   }
   const rect = { x: toUnit(f.x ?? 0, u), y: toUnit(f.y ?? 0, u), w: toUnit(f.w ?? 5, u), h: toUnit(f.h ?? 2, u) };
   const n0 = ctx.boxes.length;
   const e0 = ctx.elements.length;
   walk(f, rect, inh, path, ctx, 1, null);
+  flushBorders(ctx);
   if (ctx.boxes[n0]) ctx.boxes[n0].free = true;
   // rotate（度、時計回り）：ボックスの真ん中を中心に、中の要素（文字・背景・画像）をまとめて回す
   const rot = Number(f.rotate) || 0;
@@ -106,6 +109,22 @@ function layoutFree(f, k, inh, ctx) {
       e.rotC = C;
     }
   }
+}
+
+// 点線の間隔（pt）。書いていない・0 以下は実線（null）
+export const dashOf = (v) => (Number(v) > 0 ? Number(v) : null);
+// 枠線（border・image_border）。r の端を中心に、太さの半分ずつ内と外に広がる。太さが 0 なら無し
+function borderEl(b, r, path, of, ctx) {
+  if (!b || typeof b !== 'object') return null;
+  const width = Number(b.width ?? 1);
+  if (!(width > 0) || !(r.w > 0 && r.h > 0)) return null;
+  const dash = dashOf(b.dash);
+  return { type: 'rect', path, rect: r, fill: null, of, border: { color: b.color ?? '#000000', width, dash }, wu: convert(width, 'pt', ctx.unit), dashU: dash ? convert(dash, 'pt', ctx.unit) : 0 };
+}
+// 枠線は、隣のボックスの画像・背景に外側の半分が隠れないように、木を描き終えてから上に重ねる
+function flushBorders(ctx) {
+  ctx.elements.push(...ctx.borders);
+  ctx.borders.length = 0;
 }
 
 function pickInherit(node, base) {
@@ -140,7 +159,8 @@ function walk(node, rect, inherited, autoPath, ctx, depth, parent) {
   const bgRect = (node.background_inset || ctx.bg) && inner.w > 0 && inner.h > 0 ? inner : rect;
   if (isBgTree(node.background)) layoutBgTree(node.background, bgRect, path, ctx);
   else pushBackground(node.background, bgRect, path, ctx);
-  if (node.border) ctx.elements.push({ type: 'rect', path, rect: bgRect, fill: null, border: node.border });
+  const bd = borderEl(node.border, bgRect, path, 'box', ctx);
+  if (bd) (ctx.bg ? ctx.elements : ctx.borders).push(bd); // 背景を分けた木の枠線は、中身の下に描く
   if (inner.w <= 0 || inner.h <= 0) {
     ctx.issues.push({ level: 'error', path, msg: 'padding が大きすぎて中身の領域が無い' });
     return;
@@ -303,6 +323,8 @@ function layoutImage(node, rect, style, path, ctx) {
   const turn = imageTurnOf(node, adjErrs);
   for (const m of adjErrs) ctx.issues.push({ level: 'error', path, msg: m });
   ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, fit, align, valign, crop: [l, t, r, b], natural: nat, dpi: Math.round(dpi), ...(adj ? { adj } : {}), ...(turn ? { turn } : {}) });
+  const bd = ctx.bg ? null : borderEl(node.image_border, disp, path, 'image', ctx);
+  if (bd) ctx.borders.push(bd);
   // スケールバー：元画像の画素の位置を、表示している画像の位置に直して描く
   const sb = node.scalebar;
   if (sb && typeof sb === 'object') {

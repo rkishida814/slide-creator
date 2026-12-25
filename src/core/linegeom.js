@@ -55,6 +55,11 @@ export function polyLen(ps) {
   return L;
 }
 
+// 点線の、線の部分の長さ（太さの倍数）。間隔は dash（pt）で決める
+export const DASH_LEN = 3;
+// SVG の stroke-dasharray。wu：太さ、dashU：間隔（どちらも同じ単位）
+export const dashArray = (wu, dashU) => `${+(wu * DASH_LEN).toFixed(5)} ${+dashU.toFixed(5)}`;
+
 // 矢じりの大きさ（PowerPoint の小・中・大）。長さ・幅とも、線の太さの倍数
 export const HEAD_SIZE = { sm: 2, med: 3, lg: 5 };
 

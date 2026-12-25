@@ -150,9 +150,9 @@ function renderPropsInner() {
   line.append(h('span', null, '背景色'), swatchEl(bgColor, (v) => edit(box, 'background', v || undefined)));
   line.append(h('span', 'box-gap'), h('span', null, '枠線'));
   line.append(
-    numEl(node.border?.width ?? 0, '', (v) => edit(box, 'border', +v > 0 ? { width: +v, color: node.border?.color || '#333333' } : undefined)),
+    numEl(node.border?.width ?? 0, '', (v) => edit(box, 'border', +v > 0 ? { ...plain(node.border || {}), width: +v, color: node.border?.color || '#333333' } : undefined)),
     h('span', null, 'pt'),
-    swatchEl(node.border?.width ? node.border.color || '#333333' : null, (v) => edit(box, 'border', v ? { width: node.border?.width || 1, color: v } : undefined)),
+    swatchEl(node.border?.width ? node.border.color || '#333333' : null, (v) => edit(box, 'border', v ? { ...plain(node.border || {}), width: node.border?.width || 1, color: v } : undefined)),
   );
   el.append(line);
 }

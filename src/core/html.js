@@ -1,6 +1,6 @@
 // 配置結果 → HTML。PDF/PNG 出力（Chrome）とブラウザ版の表示で共用する。
 import { richToHTML, paragraphs, bulletType, paraSpaceOf, glowShadowCSS } from './richtext.js';
-import { lineGeom, segsPath } from './linegeom.js';
+import { lineGeom, segsPath, dashArray } from './linegeom.js';
 import { lumMap } from './units.js';
 // 長さはキャンバスの単位をそのまま CSS の単位として使う（cm, mm, in, pt, px）。
 
@@ -166,7 +166,7 @@ function arrowSVG(e, L) {
   const filt = g ? `filter:${[0.25, 0.5, 1].map((k) => `drop-shadow(0 0 ${L(e.glowU * k)} ${rgba(g.color, g.opacity, '#ffff00')})`).join(' ')};` : '';
   const pts = (t) => t.map((p) => p.map(r4).join(',')).join(' ');
   return `<svg data-path="${esc(e.path)}" class="arw" xmlns="http://www.w3.org/2000/svg" viewBox="${r4(R.x)} ${r4(R.y)} ${r4(R.w)} ${r4(R.h)}" style="position:absolute;${pos(R, L)};overflow:visible;pointer-events:none;${filt}">`
-    + (segs.length ? `<path d="${segsPath(segs, r4)}" fill="none" stroke="${col}" stroke-width="${r4(e.wu)}" stroke-linecap="butt" stroke-linejoin="round"/>` : '')
+    + (segs.length ? `<path d="${segsPath(segs, r4)}" fill="none" stroke="${col}" stroke-width="${r4(e.wu)}" stroke-linecap="butt" stroke-linejoin="round"${e.dashU ? ` stroke-dasharray="${dashArray(e.wu, e.dashU)}"` : ''}/>` : '')
     + heads.map((t) => `<polygon points="${pts(t)}" fill="${col}"/>`).join('')
     + '</svg>';
 }
@@ -199,9 +199,11 @@ function rotated(e, html, L) {
 function renderElement(e, L, opts) {
   const data = `data-path="${esc(e.path)}"`;
   if (e.type === 'rect') {
-    const bw = e.border ? `${e.border.width ?? 1}pt` : '0';
-    const bc = e.border ? color(e.border.color) : 'transparent';
-    return `<div ${data} style="${pos(e.rect, L)};background:${e.fill ? color(e.fill) : 'transparent'};border:${bw} solid ${bc}"></div>`;
+    // 枠線：端を中心に、内と外へ半分ずつ広がる（PowerPoint の図形の枠線と同じ）
+    if (e.border) {
+      return `<svg ${data} class="bdr" data-of="${e.of}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${r4(e.rect.w)} ${r4(e.rect.h)}" preserveAspectRatio="none" style="position:absolute;${pos(e.rect, L)};overflow:visible;pointer-events:none"><rect width="${r4(e.rect.w)}" height="${r4(e.rect.h)}" fill="none" stroke="${color(e.border.color)}" stroke-width="${+e.wu.toFixed(5)}"${e.dashU ? ` stroke-dasharray="${dashArray(e.wu, e.dashU)}"` : ''}/></svg>`;
+    }
+    return `<div ${data} style="${pos(e.rect, L)};background:${e.fill ? color(e.fill) : 'transparent'}"></div>`;
   }
   if (e.type === 'arrow') return arrowSVG(e, L);
   if (e.type === 'scalebar') return scalebarHTML(e, L);

@@ -5,7 +5,7 @@
 import { PER_INCH, turnCrop } from './units.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, pptxFontName, glowOf } from './html.js';
 import { parseRich, hasRich, paragraphs, bulletType, paraSpaceOf } from './richtext.js';
-import { lineSegs, ptsBounds } from './linegeom.js';
+import { lineSegs, ptsBounds, DASH_LEN } from './linegeom.js';
 
 const hex = (c, fb) => {
   if (!c) return fb;
@@ -49,8 +49,10 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
           ...box,
           ...rotOpt,
           fill: e.fill ? { color: hex(e.fill) } : { type: 'none' },
-          line: e.border ? { color: hex(e.border.color, '000000'), width: e.border.width ?? 1 } : { type: 'none' },
+          line: e.border ? { color: hex(e.border.color, '000000'), width: e.border.width } : { type: 'none' },
+          ...(e.border ? { objectName: `${e.path} ${e.of === 'image' ? '画像の枠線' : '枠線'}` } : {}),
         });
+        if (e.border) (pres.__lineStyles ||= {})[`${e.path} ${e.of === 'image' ? '画像の枠線' : '枠線'}`] = { width: e.border.width, dash: e.border.dash, miter: true };
       } else if (e.type === 'arrow') {
         // 線は PowerPoint の線（矢じりは「三角」）。2 点の直線は「直線」の図形で、右上・左下に向かう線は上下か左右を反転して表す。
         // 3 点以上の折れ線・曲線は、フリーフォーム（点を通る 3 次ベジェ）にする
@@ -79,6 +81,7 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
           slide.addShape(pres.ShapeType.custGeom, { x: B.x * k, y: B.y * k, w: Math.max(B.w * k, 0.001), h: Math.max(B.h * k, 0.001), points, line, objectName: e.path });
         }
         // 光彩・矢じりの大きさは pptxgenjs で付けられないので、書き出した後で足す（finishPPTX）
+        if (e.dash) (pres.__lineStyles ||= {})[e.path] = { width: e.width, dash: e.dash };
         if (e.glow) (pres.__shapeGlows ||= {})[e.path] = e.glow;
         if (e.head !== 'none' && e.headSize && e.headSize !== 'med') (pres.__headSizes ||= {})[e.path] = e.headSize;
       } else if (e.type === 'scalebar') {
@@ -238,6 +241,13 @@ export async function finishPPTX(pres, JSZip, type, onProgress) {
       const q = nm.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const eff = `<a:effectLst><a:glow rad="${Math.round(g.size * 12700)}"><a:srgbClr val="${hex(g.color, 'FFFF00').toUpperCase()}"><a:alpha val="${Math.round(Math.max(0, Math.min(1, g.opacity)) * 100000)}"/></a:srgbClr></a:glow></a:effectLst>`;
       xml = xml.replace(new RegExp(`(<p:sp>(?:(?!<\\/p:sp>)[\\s\\S])*?name="${q}"(?:(?!<\\/p:sp>)[\\s\\S])*?)(<\\/p:spPr>)`), (m, a, b) => a.replace(/<a:effectLst\/>|<a:effectLst>[\s\S]*?<\/a:effectLst>/, '') + eff + b);
+    }
+    // 点線（間隔を太さに対する割合で書く「ユーザー設定の点線」）と、枠線の角（とがった角）：名前で図形を探して書く
+    for (const [nm, st] of Object.entries(pres.__lineStyles || {})) {
+      const q = nm.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const dash = st.dash ? `<a:custDash><a:ds d="${DASH_LEN * 100000}" sp="${Math.round((st.dash / st.width) * 100000)}"/></a:custDash>` : '<a:prstDash val="solid"/>';
+      xml = xml.replace(new RegExp(`<p:sp>(?:(?!<\\/p:sp>)[\\s\\S])*?name="${q}"(?:(?!<\\/p:sp>)[\\s\\S])*?<\\/p:sp>`), (m) =>
+        m.replace(/<a:prstDash val="[^"]*"\/>/, `${dash}${st.miter ? '<a:miter lim="800000"/>' : ''}`));
     }
     // 矢じりの大きさ：名前で図形を探し、矢じり（headEnd・tailEnd）に幅と長さを書く
     for (const [nm, sz] of Object.entries(pres.__headSizes || {})) {

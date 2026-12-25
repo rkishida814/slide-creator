@@ -86,7 +86,10 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
       if (v == null || SKIP.has(k)) continue;
       if (key === 'fill' || key === 'templates') walk(v, key === 'fill' ? 'fill' : 'node', null); // 項目名は、差し込み口の id・テンプレートの名前
       else if (k === 'font' && YAML.isMap(v)) font(v);
-      else if (k === 'border' && YAML.isMap(v)) pt(v, 'width', 1);
+      else if ((k === 'border' || k === 'image_border') && YAML.isMap(v)) {
+        pt(v, 'width', 1);
+        pt(v, 'dash');
+      }
       else if (k === 'scalebar') {
         if (!YAML.isMap(v)) continue;
         for (const x of ['width', 'gap']) pt(v, x, SB_DEFAULT[x]);
@@ -117,6 +120,7 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
     if (place === 'free' && js.arrow != null) {
       if (js.width != null) pt(node, 'width');
       else node.set('width', r3(ARROW_DEFAULT.width * km));
+      pt(node, 'dash');
       glow(node);
       return;
     }

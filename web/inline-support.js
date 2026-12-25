@@ -1,10 +1,11 @@
 // インライン文字入力・リッチテキスト制御・書式サポートパネル
 import { moveByTab } from './app.js';
 import { markCopiedText, clearCopyMark, drawCopyMark } from './copy-mark.js';
-import { ARROW_DEFAULT, LINE_LABEL, alignDefault } from '../src/core/layout.js';
+import { ARROW_DEFAULT, LINE_LABEL, alignDefault, dashOf } from '../src/core/layout.js';
+import { dashArray } from '../src/core/linegeom.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
-import { defaultPadding, imagePadding, parseBox } from '../src/core/units.js';
+import { defaultPadding, imagePadding, parseBox, convert } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp } from './edit.js';
 import { DEFAULT_SIZE, h, S, normColor, numEl, usedColors, row, status, $, findBox, selectEl, curSlide, btn, checkEl, H_OPTS, V_OPTS, FONT_OPTS, JA_FONT_OPTS } from './state.js';
@@ -1456,7 +1457,42 @@ function caretRect(fr) {
   return { right: fr.left + r.right, top: fr.top + r.top, height: r.height };
 }
 
-// 線（矢印・直線・曲線）のサポートパネル：種類・太さ・色・矢じり・矢じりの大きさ
+// 点線の設定：チェックと、間隔（pt）のスライダー。width()：いまの太さ、value：いまの間隔（実線は null）、
+// target()：プレビューの中の線（ドラッグ中は、書き込まずに見た目だけ変える）、onCommit(間隔 か undefined)
+function dashField({ value, width, target, onCommit }) {
+  let v = dashOf(value);
+  const wrap = h('span', 'dash-field');
+  const range = document.createElement('input');
+  range.type = 'range';
+  range.min = '0.5';
+  range.max = String(Math.max(30, v || 0));
+  range.step = '0.5';
+  range.title = '点線の間隔（ドラッグで変える）';
+  const val = h('span', 'pad-unit');
+  const show = () => {
+    range.disabled = !v;
+    range.value = String(v || Math.max(2, width() * 2));
+    val.textContent = v ? `${v} pt` : '';
+  };
+  const chk = checkEl('点線', !!v, (on) => {
+    v = on ? Math.min(30, Math.max(2, Math.round(width() * 4) / 2)) : null;
+    show();
+    onCommit(v || undefined);
+  });
+  range.oninput = () => {
+    v = +range.value;
+    val.textContent = `${v} pt`;
+    const u = S.layout.unit;
+    target()?.setAttribute('stroke-dasharray', dashArray(convert(width(), 'pt', u), convert(v, 'pt', u)));
+  };
+  range.onchange = () => onCommit(v);
+  show();
+  wrap.append(chk, h('span', 'pad-title pad-gap', '間隔'), range, val);
+  return wrap;
+}
+const previewEl = (q) => $('#frame').contentDocument?.querySelector(q);
+
+// 線（矢印・直線・曲線）のサポートパネル：種類・太さ・色・点線・矢じり・矢じりの大きさ
 function buildLineSupport(box) {
   const wasOpen = !!S.supportOpen;
   const prevPos = supportPos(box.path);
@@ -1509,6 +1545,12 @@ function buildLineSupport(box) {
   body.append(
     line(h('span', 'pad-title', '種類'), kind, h('span', 'pad-title pad-gap', '太さ'), width, h('span', 'pad-unit', 'pt')),
     line(h('span', 'pad-title', '色'), sw, pick),
+    line(dashField({
+      value: node.dash,
+      width: () => Number(cur()?.node?.width ?? ARROW_DEFAULT.width),
+      target: () => previewEl(`svg.arw[data-path="${CSS.escape(path)}"] path`),
+      onCommit: (v) => set('dash', v),
+    })),
     line(h('span', 'pad-title', '矢じり'), headSel, h('span', 'pad-title pad-gap', '大きさ'), sizeSel),
   );
   const pen = h('button', 'support-pen');
@@ -1950,6 +1992,71 @@ function buildSupport(box) {
   const ROT180 = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 16 0"/><path d="M16.8 9.2L20 12.4l3-3.2"/><text x="12" y="21" text-anchor="middle" font-size="8.5" font-family="Arial, sans-serif" font-weight="700" fill="currentColor" stroke="none">180°</text></svg>';
   const FLIP = '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3v18" fill="none" stroke-dasharray="2.5 2.2"/><path d="M9.5 6.5v11H2.5z" fill="none"/><path d="M14.5 6.5v11h7z" fill="currentColor"/></svg>';
   const turnBtns = node().image != null && !isGraphSrc(node().image) ? [turnBtn('rotate', '画像を 180° 回転（もう一度押すと戻る）', ROT180), turnBtn('flip', '画像を左右反転（もう一度押すと戻る）', FLIP)] : [];
+  // 枠線：▾ のメニューで、対象（画像・ボックス）と、太さ・色・点線を選ぶ。画像とボックスの枠線は別々に付けられる
+  let bdOf = node().image != null ? 'image' : 'box';
+  const bdKey = () => (bdOf === 'image' ? 'image_border' : 'border');
+  const bdCur = () => {
+    const b = node()[bdKey()];
+    return b && typeof b === 'object' && Number(b.width ?? 1) > 0 ? { width: 1, color: '#000000', ...plain(b) } : null;
+  };
+  const bdMark = () => bdArrow.classList.toggle('on', [node().image != null && node().image_border, node().border].some((b) => b && Number(b.width ?? 1) > 0));
+  const bdWrite = (patch) => {
+    const next = { ...(bdCur() || { width: 1, color: '#000000' }), ...patch };
+    if (!next.dash) delete next.dash;
+    return Promise.resolve(set(bdKey(), next.width > 0 ? next : undefined)).then(bdMark);
+  };
+  const borderDrop = ctl.dropMenu('枠線', function build(menu, close) {
+    const again = () => {
+      menu.innerHTML = '';
+      build(menu, close);
+      fitMenu(menu);
+    };
+    menu.classList.add('border-menu');
+    menu.append(h('div', 'rich-menu-label', '枠線'));
+    const line = (...kids) => {
+      const d = h('div', 'rich-menu-row');
+      d.append(...kids);
+      menu.append(d);
+    };
+    if (node().image != null) {
+      line(h('span', null, '対象'), selectEl([['image', '画像'], ['box', 'ボックス']], bdOf, (v) => {
+        bdOf = v;
+        again();
+      }));
+    }
+    const w = numEl(bdCur()?.width ?? 0, '0', (v) => {
+      if (!(+v >= 0)) return;
+      const had = !!bdCur();
+      bdWrite({ width: +v }).then(() => {
+        if (had === !!bdCur() || menu.hidden) return;
+        again(); // 付いた・外れたときは「枠線を外す」の有無が変わる
+        menu.querySelector('input[type=number]').focus();
+      });
+    }, 0.5);
+    w.min = '0';
+    w.className = 'tb-alpha';
+    w.title = '太さ。0 にすると枠線を外す';
+    line(h('span', null, '太さ'), w, h('span', null, 'pt'));
+    swatchMenu(menu, '色', ['#000000', '#FFFFFF', '#FF0000', '#0070C0', '#FFC000', '#00B050'], bdCur()?.color || '#000000', (c) => bdWrite({ color: c }).then(again));
+    line(dashField({
+      value: bdCur()?.dash,
+      width: () => bdCur()?.width || 1,
+      target: () => previewEl(`svg.bdr[data-of="${bdOf}"][data-path="${CSS.escape(path)}"] rect`),
+      onCommit: (v) => {
+        const fresh = !bdCur();
+        bdWrite({ dash: v }).then(() => fresh && again());
+      },
+    }));
+    if (bdCur()) menu.append(ctl.iconBtn('rich-item', '枠線を外す', '', () => {
+      close();
+      Promise.resolve(set(bdKey(), undefined)).then(bdMark);
+    }));
+  });
+  const bdArrow = borderDrop.querySelector('.rich-arrow');
+  bdArrow.classList.add('rich-iconsel');
+  borderDrop.classList.add('near');
+  bdArrow.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"><rect x="4" y="4" width="16" height="16" stroke-width="3"/></svg><span class="arr">▾</span>';
+  bdMark();
   // 余白：文字の余白（padding）と画像の余白（image_padding）。上下左右に同じ値。書いていなければ 0.5 cm
   const u0 = S.layout.unit;
   const padOf = (p) => {
@@ -2027,7 +2134,7 @@ function buildSupport(box) {
     h('span', 'pad-sub', '画像'), padField(imgPadIn, padDrop('image_padding', () => imagePadding(node()), false, imgPadIn)),
     h('span', 'pad-unit', u0),
   );
-  // 並び：1 行目 文字の飾り・色・大きさ・箇条書き・揃え方 ／ 2 行目 下地・光彩・画像（補正・回転・反転） ／ 3 行目 余白
+  // 並び：1 行目 文字の飾り・色・大きさ・箇条書き・揃え方 ／ 2 行目 下地・光彩・画像（補正・回転・反転）・枠線 ／ 3 行目 余白
   const n00 = node();
   const i00 = inh();
   const k00 = cur()?.kind;
@@ -2038,7 +2145,7 @@ function buildSupport(box) {
   const line2 = h('div', 'rich-row');
   const line3 = h('div', 'rich-row');
   line1.append(...ctl.bar.children, alignH, alignV);
-  line2.append(hlDrop, glowDrop, h('span', 'rich-sep'), imgWrap, ...adjDrops, ...turnBtns);
+  line2.append(hlDrop, glowDrop, h('span', 'rich-sep'), imgWrap, ...adjDrops, ...turnBtns, h('span', 'rich-sep'), borderDrop);
   line3.append(grpPad);
   // 回転は余白とは別の項目：区切りの縦線を挟む
   if (isFreeText(cur())) line3.append(h('span', 'rich-sep'), rotField(cur()));

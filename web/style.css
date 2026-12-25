@@ -529,13 +529,18 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .zoom-pop { position: fixed; z-index: 60; display: flex; align-items: center; height: 28px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: #374151; opacity: .5; user-select: none; touch-action: none; }
 .zoom-pop[hidden] { display: none; }
 .zoom-pop.left { flex-direction: row-reverse; }
-.zoom-pop.open { opacity: 1; box-shadow: 0 2px 10px rgba(0, 0, 0, .2); }
+.zoom-pop.open { z-index: 61; opacity: 1; box-shadow: 0 2px 10px rgba(0, 0, 0, .2); }
 /* カーソルの左上に出すページのアイコン。乗せると、前・次のページのボタンになる */
 .pp-btn { display: none; width: 32px; height: 26px; align-items: center; justify-content: center; cursor: pointer; }
 .page-pop.open .zp-icon { display: none; }
 .page-pop.open .pp-btn, .page-pop.open .pp-list { display: inline-flex; }
 .pp-list { display: none; width: 26px; height: 26px; align-items: center; justify-content: center; cursor: pointer; border-radius: 13px 0 0 13px; }
 .page-pop .pp-btn:nth-child(4) { border-radius: 0 13px 13px 0; }
+.tool-pop .pp-btn { width: 31px; }
+.tool-pop .pp-btn:nth-child(4) { border-radius: 0; }
+.tool-pop .pp-btn:nth-child(2) { border-radius: 13px 0 0 13px; }
+.tool-pop .pp-btn:last-child { border-radius: 0 13px 13px 0; }
+.pp-btn.on { background: #dbeafe; color: #1d4ed8; }
 .pp-btn:hover, .pp-list:hover { background: #e5e7eb; }
 .pp-btn:active, .pp-list:active { background: #d1d5db; }
 .page-list { position: absolute; display: grid; grid-template-columns: repeat(auto-fit, 142px); width: max-content; max-width: min(450px, calc(100vw - 16px)); box-sizing: border-box; gap: 4px; padding: 6px; overflow-y: auto; overscroll-behavior: contain; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .2); }
@@ -552,3 +557,10 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .zoom-pop.open .zp-val { display: block; width: 44px; margin: 0 5px; text-align: right; font-size: 13px; flex: none; }
 .zp-line { position: absolute; left: 0; right: 0; top: 11px; height: 4px; border-radius: 2px; background: #d1d5db; }
 .zp-knob { position: absolute; top: 6px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #2563eb; }
+
+/* 点線の間隔のスライダー（枠線・線のサポートパネル） */
+.dash-field { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.dash-field input[type=range] { width: 110px; }
+.dash-field .pad-unit { min-width: 3.4em; }
+.rich-bar .rich-drop.near .border-menu { left: auto; right: 0; width: max-content; max-width: 290px; }
+.rich-btn.rich-iconsel.on { background: #fef3c7; }

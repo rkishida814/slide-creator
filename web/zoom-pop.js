@@ -1,6 +1,7 @@
 // カーソルを図の上に 0.5 秒止めると、近くに薄い虫眼鏡を出す。乗せると小さなバーになり、ドラッグで図を拡大・縮小する。
 // 同時に、カーソルの左上にページのアイコンも出す。乗せると「前のページ」「次のページ」のボタンになり、続けて押せる。
-// その左の「▾」を押すと、サムネイル付きのページの一覧を開く
+// その左の「▾」を押すと、サムネイル付きのページの一覧を開く。
+// 右上には道具のアイコンを出す。乗せると、テキストボックス・線（直線・矢印・曲線）・ボックスの線の表示のボタンになる
 // 拡大の中心は、カーソルを止めた場所（図の上の点）。ドラッグ中もバーは動かさない
 import { S, $, h } from './state.js';
 import { zoomBy, stepPage, pageBeside } from './preview.js';
@@ -17,7 +18,9 @@ let el = null;
 let pg = null; // ページのアイコン（乗せると、前・次のページのボタンになる）
 const PG = { w: 28, open: 92, h: 28 };
 let list = null; // 開いているページの一覧
-const pops = () => [el, pg].filter((p) => p && !p.hidden);
+let tl = null; // 道具のアイコン
+const TL = { w: 28, open: 159, h: 28 };
+const pops = () => [el, pg, tl].filter((p) => p && !p.hidden);
 const onPop = () => pops().some((p) => p.matches(':hover'));
 let at = null; // 止めた場所：プレビューの中の位置 x・y と、図の上の点 c
 let last = null; // 最後に「動いた」とみなした位置（図の外に出た・ボタンを押している間は null）
@@ -40,12 +43,7 @@ function build() {
     e.stopPropagation();
   });
   el.addEventListener('mouseenter', () => {
-    clearTimeout(closing);
-    if (list) {
-      closeList();
-      pg.classList.remove('open');
-    }
-    el.classList.add('open');
+    enter(el);
     sync();
   });
   el.addEventListener('mouseleave', () => fold(el));
@@ -81,10 +79,7 @@ function build() {
     e.preventDefault();
     e.stopPropagation();
   });
-  pg.addEventListener('mouseenter', () => {
-    clearTimeout(closing);
-    pg.classList.add('open');
-  });
+  pg.addEventListener('mouseenter', () => enter(pg));
   pg.addEventListener('mouseleave', () => fold(pg));
   for (const b of pg.querySelectorAll('.pp-btn')) {
     b.addEventListener('click', () => {
@@ -94,6 +89,52 @@ function build() {
   }
   pg.querySelector('.pp-list').addEventListener('click', () => (list ? closeList() : openList()));
   document.body.append(pg);
+
+  // 道具：上の帯の同じボタンを押したのと同じ動きにする
+  tl = h('div', 'zoom-pop page-pop tool-pop');
+  tl.hidden = true;
+  const line = (kind) => () => {
+    const sel = $('#line-kind');
+    sel.value = kind;
+    sel.dispatchEvent(new Event('change'));
+  };
+  const tools = [
+    ['テキストボックス（置く範囲をドラッグ）', svg('M5 7V5h14v2M12 5v14M9 19h6'), () => $('#btn-add-text').click()],
+    ['直線を引く', svg('M5 19L19 5'), line('line')],
+    ['矢印を引く', svg('M5 19L19 5M10 5h9v9'), line('arrow')],
+    ['曲線を引く（点をクリックし、ダブルクリックで終える）', svg('M4 17C8 3 13 21 20 7'), line('curve')],
+    ['ボックスの線を表示', '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.6 2"><path d="M4 4h16v16H4zM12 4v16M4 12h16"/></svg>', () => {
+      $('#chk-outline').click();
+      syncTools();
+    }],
+  ];
+  tl.innerHTML = `<span class="zp-icon">${svg('M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-8 8l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 8-8z')}</span>`;
+  for (const [title, icon, run] of tools) {
+    const b = h('span', 'pp-btn');
+    b.title = title;
+    b.innerHTML = icon;
+    b.addEventListener('click', () => {
+      run();
+      if (S.tool) hideZoomPop(); // 道具を選んだら、図の上の操作の邪魔にならないように消す
+    });
+    tl.append(b);
+  }
+  tl.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  tl.addEventListener('mouseenter', () => enter(tl));
+  tl.addEventListener('mouseleave', () => fold(tl));
+  document.body.append(tl);
+}
+// 乗せたら開く。ほかのアイコンで開いていたものは折りたたむ
+function enter(p) {
+  clearTimeout(closing);
+  if (p !== pg) closeList();
+  for (const q of pops()) q.classList.toggle('open', q === p);
+}
+function syncTools() {
+  tl.lastChild.classList.toggle('on', !!$('#chk-outline').checked);
 }
 // 一覧は、ボタンのすぐ下（下が狭ければ上）に開く。ボタンの中の要素にして、一覧の上にいる間は「乗せている」とみなす
 function openList() {
@@ -134,9 +175,10 @@ export function hideZoomPop() {
   dragging = false;
   if (!el) return;
   closeList();
-  for (const p of pops()) p.hidden = true;
-  el.classList.remove('open');
-  pg.classList.remove('open');
+  for (const p of pops()) {
+    p.hidden = true;
+    p.classList.remove('open');
+  }
 }
 // 離れたら、すぐアイコンに折りたたむ（バーをドラッグしている間は、外に出ても開いたまま）
 function fold(p) {
@@ -198,7 +240,7 @@ function allowed(doc, x, y) {
   return !t?.closest?.('.rsz, .rotk-knob');
 }
 
-// カーソルの右下（入らない・パネルやつまみに重なるなら、左下・右上・左上）に虫眼鏡を、左上にページのアイコンを出す。どちらか出したら true。
+// カーソルの右下（入らない・パネルやつまみに重なるなら、左下・右上・左上）に虫眼鏡を、左上にページのアイコンを、右上に道具のアイコンを出す。どれか出したら true。
 // 開いたバーがどこでも重なるなら、虫眼鏡だけが重ならない所に出す（バーは、使っている間だけパネルの上に重なる）
 function show(doc, x, y) {
   if (!allowed(doc, x, y)) return false;
@@ -215,23 +257,35 @@ function show(doc, x, y) {
   const gap = 14;
   const box = placeZoom(doc, x, y, X, Y, fr, panels, gap);
   if (box) panels.push(box);
-  if (pageBeside(-1) || pageBeside(1)) placePages(X, Y, fr, panels, gap);
+  if (pageBeside(-1) || pageBeside(1)) placePill(pg, PG, -1, X, Y, fr, panels, gap);
+  placePill(tl, TL, 1, X, Y, fr, panels, gap);
+  syncPages();
+  syncTools();
   return pops().length > 0;
 }
-// ページのアイコンを置く。カーソルの左上。入らない・重なるなら、左の真横・左下、それも無理なら右側。開いたボタンの分も空いている所に置く
-function placePages(X, Y, fr, panels, gap) {
-  const tops = [Y - gap - PG.h, Y - PG.h / 2, Y + gap];
-  const near = Math.max(fr.left, X - gap - PG.w);
-  // [開いたときの左端, 左へ開くか]
-  const spots = [...tops.flatMap((t) => [[X - gap - PG.open, true, t], [near, false, t]]), ...tops.map((t) => [X + gap, false, t])];
-  for (const [left, toLeft, top] of spots) {
-    const q = { left, right: left + PG.open, top, bottom: top + PG.h };
-    if (q.left < fr.left || q.right > fr.right || q.top < fr.top || q.bottom > fr.bottom) continue;
-    if (q.left < X + 4 && X - 4 < q.right && q.top < Y + 4 && Y - 4 < q.bottom) continue; // カーソルの真上には置かない
-    if (panels.some((p) => q.left < p.right && p.left < q.right && q.top < p.bottom && p.top < q.bottom)) continue;
-    Object.assign(pg.style, { top: `${top}px`, left: toLeft ? 'auto' : `${left}px`, right: toLeft ? `${document.documentElement.clientWidth - q.right}px` : 'auto' });
-    pg.hidden = false;
-    return syncPages();
+// ページ・道具のアイコンを置く。side：-1 はカーソルの左上、1 は右上。入らない・重なるなら、同じ側の真横・下、それも無理なら反対側。
+// 開いたボタンの分も空いている所を先に探し、無ければ、アイコンだけが重ならない所に置く（開いている間だけ、ほかのものの上に重なる）
+function placePill(p, size, side, X, Y, fr, panels, gap) {
+  const tops = [Y - gap - size.h, Y - size.h / 2, Y + gap];
+  // [アイコンの左端, 左へ開くか]
+  const at1 = (sd, t) => {
+    const x = Math.max(fr.left, Math.min(fr.right - size.w, sd < 0 ? X - gap - size.w : X + gap));
+    return [[x, sd < 0, t], [x, sd > 0, t]];
+  };
+  const spots = [side, -side].flatMap((sd) => tops.flatMap((t) => at1(sd, t)));
+  for (const whole of [true, false]) {
+    for (const [x, toLeft, top] of spots) {
+      const left = toLeft ? x + size.w - size.open : x;
+      const q = { left, right: left + size.open, top, bottom: top + size.h };
+      if (q.left < fr.left || q.right > fr.right || q.top < fr.top || q.bottom > fr.bottom) continue;
+      const c = whole ? q : { ...q, left: x, right: x + size.w };
+      if (c.left < X + 4 && X - 4 < c.right && c.top < Y + 4 && Y - 4 < c.bottom) continue; // カーソルの真上には置かない
+      if (panels.some((r) => c.left < r.right && r.left < c.right && c.top < r.bottom && r.top < c.bottom)) continue;
+      Object.assign(p.style, { top: `${top}px`, left: toLeft ? 'auto' : `${left}px`, right: toLeft ? `${document.documentElement.clientWidth - q.right}px` : 'auto' });
+      p.hidden = false;
+      panels.push(c);
+      return;
+    }
   }
 }
 // 虫眼鏡を置く。置いた範囲（開いたバーの分も含む）を返す。置けなければ null
@@ -261,8 +315,8 @@ function placeZoom(doc, x, y, X, Y, fr, panels, gap) {
 
 // プレビューを作り直すたびに呼ぶ
 export function installZoomPop(doc) {
-  // ページのボタンを押して描き直したときは、続けて押せるように、乗せている間は残す
-  if (pg && !pg.hidden && pg.matches(':hover')) syncPages();
+  // ページのボタンやボックスの線の表示を押して描き直したときは、続けて押せるように、乗せている間は残す
+  if ([pg, tl].some((p) => p && !p.hidden && p.matches(':hover'))) syncPages();
   else hideZoomPop();
   cur = doc;
   arm(); // カーソルを止めている間に描き直しても、出るように

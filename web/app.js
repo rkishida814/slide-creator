@@ -260,7 +260,7 @@ function neighborBox(box, dx, dy) {
 }
 
 // 選んだボックス（複数も）の中身を消して、空のテキストボックスにする。ボックスの大きさ・余白・背景・枠線・文字の設定は残す
-const CLEAR_KEYS = ['image', 'image_padding', 'image_brightness', 'image_contrast', 'image_transparency', 'image_rotate', 'image_flip', 'crop', 'scalebar', 'fit', 'split', 'children', 'ratio', 'gap', 'grid', 'items', 'icon', 'icon_size', 'text_bg', 'from_layout'];
+const CLEAR_KEYS = ['image', 'image_padding', 'image_border', 'image_brightness', 'image_contrast', 'image_transparency', 'image_rotate', 'image_flip', 'crop', 'scalebar', 'fit', 'split', 'children', 'ratio', 'gap', 'grid', 'items', 'icon', 'icon_size', 'text_bg', 'from_layout'];
 function clearSelection() {
   const one = S.selected ? findBox(S.selected) : null;
   if (one?.free) return removeFree(one); // 自由な位置の要素は、要素ごと消す
