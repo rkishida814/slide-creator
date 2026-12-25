@@ -30,16 +30,35 @@ export function renderSlideTabs() {
       sel.value = S.slideId;
       return v === '__del' ? deleteSlide() : addSlide(v === '__dup');
     }
-    S.slideId = v;
-    S.bgEdit = null;
-    if (S.layer === 'block') refreshAutoBlocks();
-    setSel([]);
-    setZoom(1);
-    renderPreview();
-    renderProps();
+    openPage(v);
   });
   sel.className = 'page-select';
   el.append(sel);
+}
+// ページを開く。縮尺と、見ている位置はそのまま
+function openPage(id) {
+  S.slideId = id;
+  S.bgEdit = null;
+  if (S.layer === 'block') refreshAutoBlocks();
+  setSel([]);
+  renderPreview();
+  renderProps();
+}
+// いまのページから d だけ先（負なら前）のページの id。無ければ null
+export function pageBeside(d) {
+  const slides = S.layout?.slides || [];
+  const i = slides.findIndex((s) => s.id === S.slideId);
+  return (i >= 0 && slides[i + d]?.id) || null;
+}
+export function stepPage(d) {
+  const id = pageBeside(d);
+  if (!id) return;
+  // 設定欄に入力の途中なら、いまのページに書き込んでから移る
+  const ae = document.activeElement;
+  if (ae && ae !== document.body && ae !== $('#frame')) ae.blur();
+  openPage(id);
+  const sel = $('.page-select');
+  if (sel) sel.value = id;
 }
 
 // ページを足す（dup：いまのページを複製する。でなければ、何も無いページ）。いまのページのすぐ後ろに入れて、そのページを開く

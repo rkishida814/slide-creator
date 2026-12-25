@@ -1,7 +1,8 @@
 // カーソルを図の上に 0.5 秒止めると、近くに薄い虫眼鏡を出す。乗せると小さなバーになり、ドラッグで図を拡大・縮小する。
+// 同時に、カーソルの左上にページのアイコンも出す。乗せると「前のページ」「次のページ」のボタンになり、続けて押せる
 // 拡大の中心は、カーソルを止めた場所（図の上の点）。ドラッグ中もバーは動かさない
 import { S, $, h } from './state.js';
-import { zoomBy } from './preview.js';
+import { zoomBy, stepPage, pageBeside } from './preview.js';
 
 const WAIT = 500; // 止めてから出すまで（ミリ秒）
 const STILL = 3; // この距離（px）までの揺れは、止まっているとみなす
@@ -11,6 +12,10 @@ const TRACK = 130; // バーの長さ（px）
 const SIZE = { w: 28, open: 28 + TRACK + 74, h: 28 };
 
 let el = null;
+let pg = null; // ページのアイコン（乗せると、前・次のページのボタンになる）
+const PG = { w: 28, open: 66, h: 28 };
+const pops = () => [el, pg].filter((p) => p && !p.hidden);
+const onPop = () => pops().some((p) => p.matches(':hover'));
 let at = null; // 止めた場所：プレビューの中の位置 x・y と、図の上の点 c
 let last = null; // 最後に「動いた」とみなした位置（図の外に出た・ボタンを押している間は null）
 let ready = false; // 止まっていれば出してよいか（キーを押したあとは、次にカーソルを動かすまで出さない）
@@ -54,12 +59,36 @@ function build() {
   const end = () => {
     if (!dragging) return;
     dragging = false;
-    if (!el.matches(':hover')) hideSoon();
+    if (!onPop()) hideSoon();
   };
   track.addEventListener('pointerup', end);
   track.addEventListener('pointercancel', end);
   track.addEventListener('lostpointercapture', end);
   document.body.append(el);
+  const svg = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+  pg = h('div', 'zoom-pop page-pop');
+  pg.hidden = true;
+  pg.innerHTML = `<span class="zp-icon">${svg('M8 7l-5 5 5 5M16 7l5 5-5 5')}</span><span class="pp-btn" data-d="-1" title="前のページ">${svg('M15 5l-7 7 7 7')}</span><span class="pp-btn" data-d="1" title="次のページ">${svg('M9 5l7 7-7 7')}</span>`;
+  pg.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  pg.addEventListener('mouseenter', () => {
+    clearTimeout(closing);
+    pg.classList.add('open');
+  });
+  pg.addEventListener('mouseleave', () => hideSoon());
+  for (const b of pg.querySelectorAll('.pp-btn')) {
+    b.addEventListener('click', () => {
+      stepPage(+b.dataset.d);
+      syncPages();
+    });
+  }
+  document.body.append(pg);
+}
+// 移る先のページが無いボタンは、押せない見た目にする（ボタンは動かさない。続けて押している途中で、別のボタンに替わらないように）
+function syncPages() {
+  for (const b of pg.querySelectorAll('.pp-btn')) b.classList.toggle('off', !pageBeside(+b.dataset.d));
 }
 function sync() {
   const z = S.zoom || 1;
@@ -71,13 +100,14 @@ export function hideZoomPop() {
   clearTimeout(closing);
   dragging = false;
   if (!el) return;
-  el.hidden = true;
+  for (const p of pops()) p.hidden = true;
   el.classList.remove('open');
+  pg.classList.remove('open');
 }
 function hideSoon() {
   clearTimeout(closing);
   closing = setTimeout(() => {
-    if (dragging || el.matches(':hover')) return;
+    if (dragging || onPop()) return;
     hideZoomPop();
     arm(); // 消えたときにカーソルが図の上で止まっていれば、また待つ
   }, CLOSE);
@@ -108,7 +138,7 @@ function allowed(doc, x, y) {
   return !t?.closest?.('.rsz, .rotk-knob');
 }
 
-// カーソルの右下（入らない・パネルやつまみに重なるなら、左下・右上・左上）に出す。出したら true。
+// カーソルの右下（入らない・パネルやつまみに重なるなら、左下・右上・左上）に虫眼鏡を、左上にページのアイコンを出す。どちらか出したら true。
 // 開いたバーがどこでも重なるなら、虫眼鏡だけが重ならない所に出す（バーは、使っている間だけパネルの上に重なる）
 function show(doc, x, y) {
   if (!allowed(doc, x, y)) return false;
@@ -123,6 +153,29 @@ function show(doc, x, y) {
     if (r.width) panels.push({ left: fr.left + r.left, right: fr.left + r.right, top: fr.top + r.top, bottom: fr.top + r.bottom });
   }
   const gap = 14;
+  const box = placeZoom(doc, x, y, X, Y, fr, panels, gap);
+  if (box) panels.push(box);
+  if (pageBeside(-1) || pageBeside(1)) placePages(X, Y, fr, panels, gap);
+  return pops().length > 0;
+}
+// ページのアイコンを置く。カーソルの左上。入らない・重なるなら、左の真横・左下、それも無理なら右側。開いたボタンの分も空いている所に置く
+function placePages(X, Y, fr, panels, gap) {
+  const tops = [Y - gap - PG.h, Y - PG.h / 2, Y + gap];
+  const near = Math.max(fr.left, X - gap - PG.w);
+  // [開いたときの左端, 左へ開くか]
+  const spots = [...tops.flatMap((t) => [[X - gap - PG.open, true, t], [near, false, t]]), ...tops.map((t) => [X + gap, false, t])];
+  for (const [left, toLeft, top] of spots) {
+    const q = { left, right: left + PG.open, top, bottom: top + PG.h };
+    if (q.left < fr.left || q.right > fr.right || q.top < fr.top || q.bottom > fr.bottom) continue;
+    if (q.left < X + 4 && X - 4 < q.right && q.top < Y + 4 && Y - 4 < q.bottom) continue; // カーソルの真上には置かない
+    if (panels.some((p) => q.left < p.right && p.left < q.right && q.top < p.bottom && p.top < q.bottom)) continue;
+    Object.assign(pg.style, { top: `${top}px`, left: toLeft ? 'auto' : `${left}px`, right: toLeft ? `${document.documentElement.clientWidth - q.right}px` : 'auto' });
+    pg.hidden = false;
+    return syncPages();
+  }
+}
+// 虫眼鏡を置く。置いた範囲（開いたバーの分も含む）を返す。置けなければ null
+function placeZoom(doc, x, y, X, Y, fr, panels, gap) {
   const sides = [[false, false], [true, false], [false, true], [true, true]];
   for (const whole of [true, false]) {
     for (const [left, up] of sides) {
@@ -140,15 +193,17 @@ function show(doc, x, y) {
       el.classList.toggle('left', left);
       Object.assign(el.style, { top: `${y0}px`, left: left ? 'auto' : `${x0}px`, right: left ? `${document.documentElement.clientWidth - x1}px` : 'auto' });
       el.hidden = false;
-      return true;
+      return { left: x0, right: x1, top: y0, bottom: y1 };
     }
   }
-  return false;
+  return null;
 }
 
 // プレビューを作り直すたびに呼ぶ
 export function installZoomPop(doc) {
-  hideZoomPop();
+  // ページのボタンを押して描き直したときは、続けて押せるように、乗せている間は残す
+  if (pg && !pg.hidden && pg.matches(':hover')) syncPages();
+  else hideZoomPop();
   cur = doc;
   arm(); // カーソルを止めている間に描き直しても、出るように
   doc.addEventListener('mousemove', (e) => {
@@ -159,12 +214,13 @@ export function installZoomPop(doc) {
       last = null;
       return hideZoomPop();
     }
-    if (el && !el.hidden) {
+    if (pops().length) {
       const fr = $('#frame').getBoundingClientRect();
-      const r = el.getBoundingClientRect();
-      const dx = Math.max(r.left - fr.left - x, x - (r.right - fr.left), 0);
-      const dy = Math.max(r.top - fr.top - y, y - (r.bottom - fr.top), 0);
-      if (el.classList.contains('open') || Math.hypot(dx, dy) <= AWAY) {
+      const away = Math.min(...pops().map((p) => {
+        const r = p.getBoundingClientRect();
+        return Math.hypot(Math.max(r.left - fr.left - x, x - (r.right - fr.left), 0), Math.max(r.top - fr.top - y, y - (r.bottom - fr.top), 0));
+      }));
+      if (pops().some((p) => p.classList.contains('open')) || away <= AWAY) {
         last = { x, y };
         return;
       }
@@ -193,7 +249,7 @@ export function installZoomPop(doc) {
   doc.documentElement.addEventListener('mouseleave', () => {
     clearTimeout(waiting);
     last = null;
-    if (el && !el.hidden) hideSoon();
+    if (pops().length) hideSoon();
   });
 }
 window.addEventListener('resize', hideZoomPop);
