@@ -7,7 +7,7 @@ import { zoomBy, stepPage, pageBeside } from './preview.js';
 const WAIT = 500; // 止めてから出すまで（ミリ秒）
 const STILL = 3; // この距離（px）までの揺れは、止まっているとみなす
 const AWAY = 40; // 虫眼鏡からこの距離（px）より離れたら消す
-const CLOSE = 500; // バーから離れて消すまで（ミリ秒）
+const CLOSE = 500; // バーから離れて折りたたんだあと、カーソルが遠くにあるときに消すまで（ミリ秒）
 const TRACK = 130; // バーの長さ（px）
 const SIZE = { w: 28, open: 28 + TRACK + 74, h: 28 };
 
@@ -23,6 +23,7 @@ let cur = null; // いまのプレビューの document
 let waiting = null;
 let closing = null;
 let dragging = false;
+let folded = false; // 折りたたんだ直後（CLOSE のあいだは、カーソルが遠くても消さない）
 
 function build() {
   el = h('div', 'zoom-pop');
@@ -40,7 +41,7 @@ function build() {
     el.classList.add('open');
     sync();
   });
-  el.addEventListener('mouseleave', () => hideSoon());
+  el.addEventListener('mouseleave', () => fold(el));
   // 倍率は比で割りふる（どこでも、同じ長さを動かせば同じ割合だけ大きくなる）
   const set = (e) => {
     const r = track.getBoundingClientRect();
@@ -59,7 +60,7 @@ function build() {
   const end = () => {
     if (!dragging) return;
     dragging = false;
-    if (!onPop()) hideSoon();
+    if (!el.matches(':hover')) fold(el);
   };
   track.addEventListener('pointerup', end);
   track.addEventListener('pointercancel', end);
@@ -77,7 +78,7 @@ function build() {
     clearTimeout(closing);
     pg.classList.add('open');
   });
-  pg.addEventListener('mouseleave', () => hideSoon());
+  pg.addEventListener('mouseleave', () => fold(pg));
   for (const b of pg.querySelectorAll('.pp-btn')) {
     b.addEventListener('click', () => {
       stepPage(+b.dataset.d);
@@ -96,6 +97,7 @@ function sync() {
   el.querySelector('.zp-val').textContent = `${Math.round(z * 100)}%`;
 }
 export function hideZoomPop() {
+  folded = false;
   clearTimeout(waiting);
   clearTimeout(closing);
   dragging = false;
@@ -104,10 +106,26 @@ export function hideZoomPop() {
   el.classList.remove('open');
   pg.classList.remove('open');
 }
+// 離れたら、すぐアイコンに折りたたむ（バーをドラッグしている間は、外に出ても開いたまま）
+function fold(p) {
+  if (dragging) return;
+  p.classList.remove('open');
+  folded = true;
+  hideSoon();
+}
+// プレビューの中の位置 x・y が、出ているアイコンの近くか
+function near(x, y) {
+  const fr = $('#frame').getBoundingClientRect();
+  return pops().some((p) => {
+    const r = p.getBoundingClientRect();
+    return Math.hypot(Math.max(r.left - fr.left - x, x - (r.right - fr.left), 0), Math.max(r.top - fr.top - y, y - (r.bottom - fr.top), 0)) <= AWAY;
+  });
+}
 function hideSoon() {
   clearTimeout(closing);
   closing = setTimeout(() => {
-    if (dragging || onPop()) return;
+    folded = false;
+    if (dragging || onPop() || (last && near(last.x, last.y))) return;
     hideZoomPop();
     arm(); // 消えたときにカーソルが図の上で止まっていれば、また待つ
   }, CLOSE);
@@ -215,12 +233,7 @@ export function installZoomPop(doc) {
       return hideZoomPop();
     }
     if (pops().length) {
-      const fr = $('#frame').getBoundingClientRect();
-      const away = Math.min(...pops().map((p) => {
-        const r = p.getBoundingClientRect();
-        return Math.hypot(Math.max(r.left - fr.left - x, x - (r.right - fr.left), 0), Math.max(r.top - fr.top - y, y - (r.bottom - fr.top), 0));
-      }));
-      if (pops().some((p) => p.classList.contains('open')) || away <= AWAY) {
+      if (folded || near(x, y)) {
         last = { x, y };
         return;
       }
