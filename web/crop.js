@@ -1,6 +1,6 @@
 // トリミング画面。元画像の上で範囲を動かし、[左, 上, 右, 下]（0〜1）を返す。
 // 戻り値：{ crop: 配列 | 'clear'（全体）, fit: 収め方, ... }（適用）/ { remove: true }（画像を削除）/ null（戻る）
-import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_DEFAULT, sbNatXY, sbRelXY, sbPeerWhy } from '../src/core/scalebar.js';
+import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_DEFAULT, sbNatXY, sbRelXY, sbPeerX, sbPeerWhy } from '../src/core/scalebar.js';
 
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -644,7 +644,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     if (!g || pageWhy(i)) return;
     const { peer } = sbPages[i];
     const r5 = (v) => Math.round(v * 100000) / 100000;
-    sb.x = r5(g.vl + peer.x / (natural.w * g.kx));
+    sb.x = r5(g.vl + sbPeerX(peer, g.len) / (natural.w * g.kx));
     sb.y = r5(g.vt + peer.y / (natural.h * g.ky));
     setTarget('sb');
     drawSB();

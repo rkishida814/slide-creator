@@ -1,6 +1,6 @@
 // プレビュー上のスケールバー選択・移動・書式パネル・整列
 import { setProp } from './edit.js';
-import { sbStyle, SB_DEFAULT, sbNatXY, sbRelXY, sbPeer, sbPeerWhy } from '../src/core/scalebar.js';
+import { sbStyle, SB_DEFAULT, sbNatXY, sbRelXY, sbPeer, sbPeerX, sbPeerWhy } from '../src/core/scalebar.js';
 import { findBox, S, $, h, curSlide, status, numEl, selectEl } from './state.js';
 import { canvasPoint, placeIn, applyView, setSel, hover } from './preview.js';
 import { fileChanged } from './history-split.js';
@@ -353,7 +353,7 @@ export function buildSbSupport(paths, key) {
   if (pages.length) {
     const sel = selectEl([['', '選ぶ…'], ...pages.map((m) => [m.page, `${m.page}ページ${!m.moves.length ? `（${m.whys}）` : m.moves.length < m.total ? `（${m.total} 個中 ${m.moves.length} 個）` : ''}`])], '', (v) => v && sbMatchPage(+v));
     pages.forEach((m, i) => (sel.options[i + 1].disabled = !m.moves.length));
-    sel.title = '選んだページの、同じ場所にある画像のスケールバーと同じ位置に動かす（1 回だけ。画像の大きさとバーの長さが同じときだけ使える）';
+    sel.title = '選んだページの、同じ場所にある画像のスケールバーと同じ位置に動かす（1 回だけ。バーの長さが違うときは、画像の右側にあるバーは右端を、左側にあるバーは左端を合わせる。画像の大きさが同じときだけ使える）';
     body.append(line(lab('同じ位置にするページ'), sel));
   }
   mountSupport(el, head, body, key, prevPos, () => sbUnionRect());
@@ -496,7 +496,7 @@ function sbPageMatches() {
       const peer = sbPeer(slide, m.I);
       let why = sbPeerWhy({ w: m.I.w, h: m.I.h, len: m.L.w }, peer);
       if (why) return { path: m.path, why };
-      const dx = m.I.x + peer.x - m.L.x;
+      const dx = m.I.x + sbPeerX(peer, m.L.w) - m.L.x;
       const dy = m.I.y + peer.y - (m.L.y + m.L.h / 2);
       if (Math.abs(dx) < 1e-3 && Math.abs(dy) < 1e-3) why = 'もう同じ位置';
       else if (dx < m.rg.lx - 1e-3 || dx > m.rg.hx + 1e-3 || dy < m.rg.ly - 1e-3 || dy > m.rg.hy + 1e-3) why = '文字が画像からはみ出す';
