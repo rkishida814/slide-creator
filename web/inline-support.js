@@ -1254,13 +1254,14 @@ function syncGraphFixed(box) {
 export function supportPos(path) {
   const sp = S.support;
   if (!sp || sp.path !== path || !sp.el.style.left) return null;
-  return { left: sp.el.style.left, top: sp.el.style.top, moved: sp.moved };
+  return { left: sp.el.style.left, top: sp.el.style.top, moved: sp.moved, hold: sp.hold };
 }
 export function restoreSupportPos(p) {
   if (!p || !S.support) return;
   S.support.el.style.left = p.left;
   S.support.el.style.top = p.top;
   S.support.moved = p.moved;
+  S.support.hold = p.hold;
 }
 export function closeSupport() {
   if (!S.support) return;
@@ -1379,6 +1380,8 @@ function supportTargetScreen() {
 function keepSupportClear() {
   const sp = S.support;
   if (!sp || sp.el.classList.contains('collapsed')) return;
+  // パネルの欄で値を変えたことによる描き直しでは動かさない（操作している欄がマウスの下から逃げないように）
+  if (sp.hold) return;
   // マウスがパネルの上にあるとき（開いた直後に描き直して、前の位置のまま開き直したときなど）は、
   // マウスの位置をパネルの中に残す向きにだけ動かす（パネルがマウスの下から逃げて閉じないように）
   if (sp.el.matches(':hover')) {
@@ -1409,7 +1412,7 @@ function keepSupportClear() {
 }
 // 畳んだパネル（鉛筆）を開いたとき、編集している対象に重なれば、広げる向きを変える（右下 → 右上 → 左下 → 左上）。
 // マウスが乗っている鉛筆（anchor）は、パネルの中に残す（パネルがマウスの下から逃げて閉じないように）
-function openAvoidTarget(el, anchor) {
+export function openAvoidTarget(el, anchor) {
   const B = supportTargetScreen();
   if (!B || !anchor) return;
   const r = el.getBoundingClientRect();

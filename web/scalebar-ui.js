@@ -5,7 +5,7 @@ import { findBox, S, $, h, curSlide, status, numEl, selectEl } from './state.js'
 import { canvasPoint, placeIn, applyView, setSel, hover } from './preview.js';
 import { fileChanged } from './history-split.js';
 import { renderProps } from './props.js';
-import { supportPos, closeSupport, restoreSupportPos, positionSupport } from './inline-support.js';
+import { supportPos, closeSupport, restoreSupportPos, positionSupport, openAvoidTarget } from './inline-support.js';
 import { ALIGN_DIR, dirEdge, alignDelta } from './align.js';
 
 // ---------------------------------------------------------------- スケールバー（プレビューの上で選ぶ・動かす・揃える）
@@ -122,6 +122,7 @@ function sbHover(p) {
 }
 // スケールバーを動かした分（キャンバスの単位）を、画像の中の位置（割合）に直して書く。⌘Z 1 回で戻るよう 1 回として記録する
 async function sbMoveWrite(moves) {
+  if (S.support) S.support.hold = false; // バーを動かしたら、パネルは重なりを避けてよい
   const files = new Set();
   const r4 = (v) => Math.round(v * 10000) / 10000;
   for (const { path, dx, dy } of moves) {
@@ -179,6 +180,7 @@ export async function sbWriteFiles(files) {
 }
 // 選んだスケールバーすべての設定を書く（[[キー, 値], ...]）
 async function sbSetAll(pairs) {
+  if (S.support) S.support.hold = true; // パネルで値を変えているあいだは、バーの大きさが変わってもパネルを動かさない
   const files = new Set();
   for (const p of sbSelList()) {
     const b = findBox(p);
@@ -363,16 +365,18 @@ function mountSupport(el, head, body, key, prevPos, rectFn) {
   } else S.supportOpen = false;
   el.onmouseenter = () => {
     if (!el.classList.contains('collapsed')) return;
+    const anchor = el.getBoundingClientRect();
     el.classList.remove('collapsed');
     if (S.support) S.support.open = true;
     S.supportOpen = true;
     const r = el.getBoundingClientRect();
     if (r.right > innerWidth - 4) el.style.left = `${Math.max(4, Math.round(innerWidth - 4 - r.width))}px`;
     if (r.bottom > innerHeight - 4) el.style.top = `${Math.max(4, Math.round(innerHeight - 4 - r.height))}px`;
+    openAvoidTarget(el, anchor); // 広げた範囲がバーに重なるなら、広げる向きを変える
   };
   const fold = () => {
     el.classList.add('collapsed');
-    if (S.support) S.support.open = false;
+    if (S.support) S.support.open = S.support.hold = false;
     S.supportOpen = false;
     positionSupport();
   };
