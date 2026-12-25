@@ -7,11 +7,12 @@ import { sbRelXY } from '../src/core/scalebar.js';
 import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, realSlide } from './state.js';
 import { markGraphBusy } from './loader.js';
 import { textNeed, fitTextBelow, growDown, freeFitSize, fitImageBelow, imageHasGap, pruneThinEmpty } from './autofit.js';
-import { resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineBoxes, lineGuide, rotatedPts, resizeFactor, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, normRect, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
+import { oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineBoxes, lineGuide, rotatedPts, resizeFactor, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, normRect, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
 import { fileChanged, within, rowSwapPlan, rowDropTarget, edit, round2, swapRows, editMany, canRemove } from './history-split.js';
 import { renderProps, hasFiles, imageDropTarget, dropImage, sizeCtrl, snapCoverHeights, commonAncestor, selectionUnit } from './props.js';
 import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, isArmed, armInline, startInline, placeCaret, releaseFit, syncSupport } from './inline-support.js';
-import { positionAlignBar, markImageSlack, syncAlignBar } from './align.js';
+import { positionAlignBar, markImageSlack, syncAlignBar, passAlignBar } from './align.js';
+import { edgeScale, edgeFactor, scaledRect, applyScale, scalePlan, stuckMsg } from './scale-sel.js';
 import { installSbEdit, sbWriteFiles, drawSbSel } from './scalebar-ui.js';
 import { refreshAutoBlocks, blockRoots, pickAt, bgHoverAt, blocksLeaves, blockLeafPaths, switchBgHost, bgOwnerOf, bgHostOf, hasOwnBg } from './layers-export.js';
 import { drawCopyMark } from './copy-mark.js';
@@ -292,10 +293,13 @@ function setupFrame() {
       const d0 = { resize: { kind, r0, plans: null }, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
       drag = d0;
       if (kind === 'split') {
-        const mk = () => (d0.resize.plans = { cols: resizePlan(S.sel, 'cols'), rows: resizePlan(S.sel, 'rows') });
+        const mk = () => {
+          d0.resize.plans = { cols: resizePlan(S.sel, 'cols'), rows: resizePlan(S.sel, 'rows') };
+          d0.resize.grow = scalePlan(S.sel, { side: 'auto', give: 'end' }, { side: 'auto', give: 'end' }, { side: 'after', give: 'end' });
+        };
         mk();
         // 広げられる空きが入れ子の中にあるときは、同じ向きの分割をまとめてから計り直す
-        if (!(d0.resize.plans.cols?.fmax > 1) || !(d0.resize.plans.rows?.fmax > 1)) {
+        if (!(d0.resize.grow?.fmax > 1.001) && (!(d0.resize.plans.cols?.fmax > 1) || !(d0.resize.plans.rows?.fmax > 1))) {
           d0.resize.pending = true;
           S.carryDrag = d0;
           const dirs = ['cols', 'rows'].filter((k) => !(d0.resize.plans[k]?.fmax > 1));
@@ -337,7 +341,8 @@ function setupFrame() {
       const edge0 = splitEdgeAt(e);
       if (edge0) {
         e.preventDefault();
-        drag = { edge: edge0, edges: linkedEdges(edge0), x: e.clientX, y: e.clientY, moving: false };
+        const edges = linkedEdges(edge0);
+        drag = { edge: edge0, edges, scale: edgeScale(edges), x: e.clientX, y: e.clientY, moving: false };
         return;
       }
     }
@@ -526,6 +531,12 @@ function setupFrame() {
       if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 2) return;
       drag.moving = true;
       const p = canvasPoint(e);
+      if (drag.scale) {
+        const sp = drag.scale;
+        sp.f = edgeFactor(sp, (sp.dir === 'rows' ? p.y : p.x) - drag.edge.at);
+        if (sp.stuck) status(stuckMsg(sp));
+        return showGhost({ rect: scaledRect(sp, sp.f) });
+      }
       const dd = edgeDelta(drag.edges, drag.edge.dir === 'rows' ? p.y : p.x);
       return showGhost({ guides: drag.edges.map((x) => edgeGuide(x, x.at + dd)) });
     }
@@ -579,7 +590,8 @@ function setupFrame() {
       const f = resizeFactor(drag.resize, drag.p0, canvasPoint(e));
       drag.resize.f = f;
       const r = drag.resize.r0;
-      showGhost({ rect: { x: r.x, y: r.y, w: r.w * f, h: r.h * f } });
+      if (drag.resize.stuck) status(stuckMsg(drag.resize.grow));
+      showGhost({ rect: drag.resize.kind === 'split' && drag.resize.grow && f > oldMax(drag.resize) + 1e-6 ? scaledRect(drag.resize.grow, f) : { x: r.x, y: r.y, w: r.w * f, h: r.h * f } });
       return;
     }
     // 選んだボックスを、空きのある範囲で動かす（動かす向きは、最初に大きく動かした方の軸）
@@ -716,6 +728,7 @@ function setupFrame() {
     if (d.edge) {
       dragged = true;
       if (!d.moving) return;
+      if (d.scale) return Math.abs((d.scale.f ?? 1) - 1) > 1e-3 ? applyScale(d.scale, d.scale.f) : applyView();
       const p = canvasPoint(e);
       return moveSplitEdges(d.edges, d.edge.dir === 'rows' ? p.y : p.x);
     }
@@ -860,6 +873,7 @@ function setupFrame() {
     }
   });
   doc.addEventListener('keydown', onKey);
+  for (const t of ['keydown', 'keyup', 'mousemove']) doc.addEventListener(t, passAlignBar, true);
   applyView();
   measureOverflow(doc);
   markImageSlack(doc);

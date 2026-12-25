@@ -443,6 +443,7 @@ dialog.graph-edit .ge-fix { font-size: 13px; display: flex; align-items: center;
 /* 揃える道具（複数選んだとき） */
 .align-bar { position: fixed; z-index: 50; display: flex; gap: 8px; align-items: center; padding: 4px 6px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
 .align-bar[hidden] { display: none; }
+.align-bar.pass { pointer-events: none; opacity: .35; }
 .align-bar .ab-cross { display: grid; grid-template-columns: repeat(3, 24px); grid-template-rows: repeat(3, 24px); }
 .align-bar .ab-sizes { display: grid; grid-template-columns: repeat(2, 24px); gap: 4px; }
 .align-bar .ab-btn { width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: none; color: #1f2937; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }

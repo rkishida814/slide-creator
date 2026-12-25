@@ -859,10 +859,10 @@ function alignBar() {
   const edgeGrid = h('div', 'ab-edge-grid');
   const EDGE_MODES = [
     ['slide', 'スライド', '選んだ範囲の大きさを変えず、空きの方向へスライドさせる（外周の既定）'],
-    ['scale', '拡大・縮小', '選んだ範囲全体を、現在の比率を保って縦のみ／横のみ拡大・縮小する'],
+    ['scale', '拡大・縮小', '選んだ範囲全体を拡大・縮小する。写真を含むときは、縦横比を保って縦も横も変える（広げる分は余白から取る）'],
     ['ratio', '隣で比率', 'ドラッグした境界線のすぐ両隣だけで比率を変える（内側の既定）'],
-    ['margin', '余白を作る', 'ドラッグした辺から内側へ新しい空きの行（列）を作り、選んだ範囲を縮める'],
-    ['trim', '余白を詰める', '内側へドラッグすると空きを作らず隣接するボックスを伸ばして詰め、外側へドラッグすると隣の空き（余白）だけを詰める'],
+    ['margin', '余白を作る', 'ドラッグした辺から内側へ新しい空きの行（列）を作り、選んだ範囲を縮める（写真を含むときは縦横比を保つ）'],
+    ['trim', '余白を詰める', '内側へドラッグすると空きを作らず隣接するボックスを伸ばして詰め、外側へドラッグすると隣の余白だけを詰める（写真を含むときは縦横比を保つ）'],
   ];
   for (const [m, label, tip] of EDGE_MODES) {
     const b = h('button', 'ab-edge-btn', label);
@@ -878,6 +878,27 @@ function alignBar() {
   }
   edgeWrap.append(edgeTitle, edgeGrid);
   el.append(cross, sizes, dist, edgeWrap);
+  // 修飾キーを押したまま押したときは、パネルのボタンではなく、下のボックスを押したことにする
+  // （パネルの上でクリックが済んだときに、押す・離す・クリックをまとめて渡す。押した所で渡すと、選択が変わってパネルが動き、離したときのクリックが二重に届く）
+  // 押せない状態のボタンにはマウスのイベントが届かないので、ポインターのイベントで受ける
+  for (const t of ['mousedown', 'mouseup', 'click', 'pointerup']) {
+    el.addEventListener(t, (e) => {
+      if (!(e.metaKey || e.ctrlKey || e.shiftKey) || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (t !== 'pointerup') return;
+      const frame = $('#frame');
+      const fr = frame.getBoundingClientRect();
+      const view = frame.contentWindow;
+      const { metaKey, ctrlKey, shiftKey, altKey, detail, screenX, screenY } = e;
+      const at = { bubbles: true, cancelable: true, view, clientX: e.clientX - fr.left, clientY: e.clientY - fr.top, screenX, screenY, metaKey, ctrlKey, shiftKey, altKey, detail };
+      setTimeout(() => {
+        for (const x of ['mousedown', 'mouseup', 'click']) {
+          frame.contentDocument?.elementFromPoint(at.clientX, at.clientY)?.dispatchEvent(new view.MouseEvent(x, { ...at, buttons: x === 'mousedown' ? 1 : 0 }));
+        }
+      }, 0);
+    }, true);
+  }
   el.hidden = true;
   document.body.append(el);
   return el;
@@ -931,6 +952,13 @@ export function syncAlignBar() {
   }
   positionAlignBar();
 }
+// ⌘・Ctrl・Shift を押しているあいだは、パネルを薄くして、下のボックスを押せるようにする（続けて選ぶボックスにパネルが重なっても選べるように）
+export function passAlignBar(e) {
+  if (e.buttons) return; // 押している途中では変えない（押した所と離した所が、パネルと下のボックスに分かれないように）
+  $('#align-bar')?.classList.toggle('pass', !!(e.metaKey || e.ctrlKey || e.shiftKey));
+}
+for (const t of ['keydown', 'keyup', 'mousemove']) document.addEventListener(t, passAlignBar, true);
+window.addEventListener('blur', () => document.hasFocus() || passAlignBar({}));
 // 選んだ範囲の上（入らなければ下）に置く
 export function positionAlignBar() {
   const el = $('#align-bar');
@@ -994,7 +1022,7 @@ function showAlignPreview(kind) {
   const st = kind && S.alignState?.[kind];
   if (!st) return;
   const s = S.view?.s || 1;
-  for (const { b, plan } of st.items) {
+  for (const { b, plan } of st.items || []) {
     const el = sec.ownerDocument.createElement('div');
     el.className = 'align-prev';
     el.style.position = 'absolute';

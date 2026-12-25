@@ -10,6 +10,7 @@ import { round2, within, fileChanged, round4, splitBox, plain, edit, editMany } 
 import { renderProps, sizeCtrl } from './props.js';
 import { startInline, armInline } from './inline-support.js';
 import { alignRectOf } from './align.js';
+import { applyScale, canShrink } from './scale-sel.js';
 
 // ---- 自由な位置の要素（スライドの free:。テキストボックスと矢印）
 export const arrowEl = (b, slide = realSlide()) => slide?.elements.find((e) => e.type === 'arrow' && e.path === b.path) || null;
@@ -317,6 +318,8 @@ export function resizePlan(paths, dir) {
   }
   return first;
 }
+// 右・下の余白だけで、縦と横の両方を広げられる倍率
+export const oldMax = (rs) => Math.min(...['cols', 'rows'].map((k) => rs.plans?.[k]?.fmax ?? 1));
 // つまみを動かした量から、倍率（縦横比を保つので 1 つ）。動かせる範囲に収める
 export function resizeFactor(rs, p0, p) {
   const r = rs.r0;
@@ -326,8 +329,8 @@ export function resizeFactor(rs, p0, p) {
   const fmin = Math.max(pxToUnit(16) / Math.min(r.w, r.h), 0.05);
   let fmax = Infinity;
   if (rs.kind === 'split') {
-    // 縦と横の両方で広げられる分だけ
-    for (const k of ['cols', 'rows']) fmax = Math.min(fmax, rs.plans[k] ? rs.plans[k].fmax : 1);
+    fmax = Math.max(oldMax(rs), rs.grow?.fmax ?? 1);
+    rs.stuck = f > fmax + 0.005 && rs.grow;
   } else {
     const R = curSlide().rect;
     fmax = Math.min((R.x + R.w - r.x) / r.w, (R.y + R.h - r.y) / r.h);
@@ -335,7 +338,62 @@ export function resizeFactor(rs, p0, p) {
   f = Math.max(fmin, Math.min(fmax, f));
   return f;
 }
+// 拡大・縮小するとき、選んだボックスの上に重ねたテキストボックスを覚えておき（collectRiders）、書き換えたあとについていかせる（placeRiders）
+export function collectRiders(selBoxes) {
+  // 選んだボックスの上に重ねたテキストボックス（グラフの中の説明の文字など）：ボックスの中の同じ割合の位置についていかせる（大きさ・文字は変えない）
+  const riders = [];
+  for (const fb of curSlide().boxes) {
+    if (!fb.free || fb.kind === 'arrow' || !fb.src || selBoxes.some((b) => b.path === fb.path)) continue;
+    const cx = fb.rect.x + fb.rect.w / 2;
+    const cy = fb.rect.y + fb.rect.h / 2;
+    const hi = selBoxes.findIndex((b) => {
+      const R = b.rect;
+      return cx >= R.x && cx <= R.x + R.w && cy >= R.y && cy <= R.y + R.h;
+    });
+    if (hi < 0) continue;
+    const H = alignRectOf(selBoxes[hi]);
+    // テキストボックスは大きさを変えないので、どの点を、下のボックスの中の同じ割合の位置（相対位置）に移すかで結果が変わる。
+    // 文字のそろえ方の点を移す（横：左そろえは左端、中央は真ん中、右そろえは右端。縦：上・中央・下）。文字が、縮めたあとも
+    // ボックスの中の同じ割合の位置にそろって見えるように
+    const al = fb.node?.align ?? fb.inherited?.align ?? 'left';
+    const va = fb.node?.valign ?? fb.inherited?.valign ?? 'top';
+    const kx = al === 'center' ? 0.5 : al === 'right' ? 1 : 0;
+    const ky = va === 'middle' ? 0.5 : va === 'bottom' ? 1 : 0;
+    riders.push({ path: fb.path, src: fb.src, hi, kx, ky, rx: (fb.rect.x + kx * fb.rect.w - H.x) / H.w, ry: (fb.rect.y + ky * fb.rect.h - H.y) / H.h });
+  }
+  return riders;
+}
+export async function placeRiders(riders) {
+  if (!riders.length) return;
+  const fs = new Set();
+  for (const rd of riders) {
+    const fb = curSlide().boxes.find((x) => x.free && x.src && x.src.file === rd.src.file && JSON.stringify(x.src.path) === JSON.stringify(rd.src.path));
+    const hb = findBox(S.sel[rd.hi]);
+    if (!fb || !hb) continue;
+    const H = alignRectOf(hb);
+    const doc = S.files[fb.src.file].doc;
+    setProp(doc, fb.src.path, 'x', round2(H.x + rd.rx * H.w - rd.kx * fb.rect.w));
+    setProp(doc, fb.src.path, 'y', round2(H.y + rd.ry * H.h - rd.ky * fb.rect.h));
+    fs.add(fb.src.file);
+  }
+  await Promise.all([...fs].map((x) => fileChanged(x)));
+}
+// 写真のまわりの余白（画像の余白）を f 倍にする。書き換えたファイルを返す
+export function scaleImagePads(selBoxes, f) {
+  const files = new Set();
+  for (const b of selBoxes) {
+    if (b.kind !== 'image' || !b.src || b.node?.image_padding == null) continue;
+    const ip = b.node.image_padding;
+    const sc = (v) => (typeof v === 'number' ? round2(v * f) : v);
+    const nv = Array.isArray(ip) ? ip.map(sc) : sc(ip);
+    setProp(S.files[b.src.file].doc, b.src.path, 'image_padding', nv);
+    files.add(b.src.file);
+  }
+  return files;
+}
 export async function applyResize(rs, f) {
+  // 右・下の余白だけでは足りないときは、左・上の余白も使って広げる。いくつも選んで縮めるときも、並びを保つ計画で縮める
+  if (rs.grow && (f > oldMax(rs) + 1e-6 || (f < 1 && S.sel.length > 1 && canShrink(rs.grow, f)))) return applyScale(rs.grow, f);
   const u = S.layout.unit;
   if (rs.kind === 'free') {
     // 選んだ範囲の左上を中心に、位置と大きさを f 倍にする
@@ -354,29 +412,8 @@ export async function applyResize(rs, f) {
   }
   const sel = [...(S.sel || [])];
   const files = new Set();
-  // 選んだボックスの上に重ねたテキストボックス（グラフの中の説明の文字など）：ボックスの中の同じ割合の位置についていかせる（大きさ・文字は変えない）
-  const hostRect = (b) => alignRectOf(b);
-  const riders = [];
   const selBoxes = sel.map(findBox).filter(Boolean);
-  for (const fb of curSlide().boxes) {
-    if (!fb.free || fb.kind === 'arrow' || !fb.src || sel.includes(fb.path)) continue;
-    const cx = fb.rect.x + fb.rect.w / 2;
-    const cy = fb.rect.y + fb.rect.h / 2;
-    const hi = selBoxes.findIndex((b) => {
-      const R = b.rect;
-      return cx >= R.x && cx <= R.x + R.w && cy >= R.y && cy <= R.y + R.h;
-    });
-    if (hi < 0) continue;
-    const H = hostRect(selBoxes[hi]);
-    // テキストボックスは大きさを変えないので、どの点を、下のボックスの中の同じ割合の位置（相対位置）に移すかで結果が変わる。
-    // 文字のそろえ方の点を移す（横：左そろえは左端、中央は真ん中、右そろえは右端。縦：上・中央・下）。文字が、縮めたあとも
-    // ボックスの中の同じ割合の位置にそろって見えるように
-    const al = fb.node?.align ?? fb.inherited?.align ?? 'left';
-    const va = fb.node?.valign ?? fb.inherited?.valign ?? 'top';
-    const kx = al === 'center' ? 0.5 : al === 'right' ? 1 : 0;
-    const ky = va === 'middle' ? 0.5 : va === 'bottom' ? 1 : 0;
-    riders.push({ path: fb.path, src: fb.src, hi, kx, ky, rx: (fb.rect.x + kx * fb.rect.w - H.x) / H.w, ry: (fb.rect.y + ky * fb.rect.h - H.y) / H.h });
-  }
+  const riders = collectRiders(selBoxes);
   // 縮めたときに、組の下に空きを作るしかない（組の中に受け取るボックスが無い）上下の並び：空きを作らず、あとで外側までさかのぼって下を上に詰める。
   // 空きを作ると、選んだボックスどうしの間が開き、並びがそろわない
   const later = [];
@@ -457,14 +494,7 @@ export async function applyResize(rs, f) {
   }
   // 写真のまわりの余白（画像の余白）も同じ割合で変える。図をそのまま拡大・縮小したのと同じにする（写真の間のすき間も同じ割合で変わり、
   // 写真はボックスにぴったり入ったまま。余白だけ元のままだと、写真を入れる範囲の縦横比が変わり、写真のまわりに余りが出る）
-  for (const b of selBoxes) {
-    if (b.kind !== 'image' || !b.src || b.node?.image_padding == null) continue;
-    const ip = b.node.image_padding;
-    const sc = (v) => (typeof v === 'number' ? round2(v * f) : v);
-    const nv = Array.isArray(ip) ? ip.map(sc) : sc(ip);
-    setProp(S.files[b.src.file].doc, b.src.path, 'image_padding', nv);
-    files.add(b.src.file);
-  }
+  for (const x of scaleImagePads(selBoxes, f)) files.add(x);
   await Promise.all([...files].map((x) => fileChanged(x)));
   // 下を詰める（上のものから）。詰めると分割の組み方が変わり、選んだボックスの場所（path）も変わるので、選択の何番目かで追う。⌘Z 1 回で戻る
   S.mergeHist = true;
@@ -476,21 +506,7 @@ export async function applyResize(rs, f) {
       if (r && r.then) r = await r;
       if (!r && lt.write) await fileChanged(lt.write());
     }
-    // 重ねた文字を、ボックスについていかせる
-    if (riders.length) {
-      const fs = new Set();
-      for (const rd of riders) {
-        const fb = curSlide().boxes.find((x) => x.free && x.src && x.src.file === rd.src.file && JSON.stringify(x.src.path) === JSON.stringify(rd.src.path));
-        const hb = findBox(S.sel[rd.hi]);
-        if (!fb || !hb) continue;
-        const H = hostRect(hb);
-        const doc = S.files[fb.src.file].doc;
-        setProp(doc, fb.src.path, 'x', round2(H.x + rd.rx * H.w - rd.kx * fb.rect.w));
-        setProp(doc, fb.src.path, 'y', round2(H.y + rd.ry * H.h - rd.ky * fb.rect.h));
-        fs.add(fb.src.file);
-      }
-      await Promise.all([...fs].map((x) => fileChanged(x)));
-    }
+    await placeRiders(riders);
   } finally {
     S.mergeHist = false;
   }
@@ -881,7 +897,7 @@ function edgeSelRange(ed, sel) {
 // ・複数選択しているとき：選択範囲に含まれるものだけが動く。パネルでモードを選んでいればそれを使い、
 //   選んでいなければ外周ラインは 'slide'、内側の境界線は 'ratio' を既定にする。
 // ・未選択または 1 つだけ選択のとき：内側の境界線は常に 'ratio'（両隣のみ）、外周は常に 'margin'（接する 1 ボックスに余白を作る）。
-function resolveEdgeOp(ed) {
+export function resolveEdgeOp(ed) {
   if (ed.leaf) {
     if (ed.multiBlock) return { mode: 'none' };
     return { mode: 'margin', side: ed.start ? 'before' : 'after', range: [0, 0] };
@@ -1039,7 +1055,7 @@ export function moveSplitEdges(eds, pos) {
   return Promise.all([...files].map((f) => fileChanged(f)));
 }
 // items: [{ orig: number|null, len: number }] の並びで children・ratio・選択パスを更新する
-function writeSplitItems(p, kids, items) {
+export function writeSplitItems(p, kids, items) {
   const u = S.layout.unit;
   const kept = items.filter((it) => it.orig == null || !isEmptySpace(kids[it.orig]) || it.len >= 0.01);
   const r0 = Array.isArray(p.node?.ratio) && p.node.ratio.length === kids.length ? p.node.ratio : null;
