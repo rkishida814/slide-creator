@@ -3,7 +3,8 @@ import { resolveDoc } from '../src/core/resolve.js';
 import { LINE_LABEL, alignDefault } from '../src/core/layout.js';
 import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, graphOut, isBgTree, applyLum } from '../src/core/units.js';
 import { isGraphSrc, editGraph } from './graph.js';
-import { parse, setProp, replaceNode, getJS, YAML } from './edit.js';
+import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
+import { scaleLengths, canvasFactors } from '../src/core/resize-canvas.js';
 import { openCrop } from './crop.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
 import { sbStyle, metersPerPx, barPx, sbPeer } from '../src/core/scalebar.js';
@@ -771,8 +772,9 @@ const PAPERS = [
   ['B0 横', 145.6, 103],
   ['B1 縦', 72.8, 103],
   ['B1 横', 103, 72.8],
-  ['16:9 のスライド', 32, 18],
-  ['4:3 のスライド', 32, 24],
+  // PowerPoint の標準の大きさ。違う大きさにすると、ほかの PowerPoint に挿入したとき、文字も写真も拡大・縮小される
+  ['4:3 のスライド', 25.4, 19.05],
+  ['16:9 のスライド', 33.867, 19.05],
 ];
 const RATIOS = [
   ['16:9', 16 / 9],
@@ -784,6 +786,7 @@ const RATIOS = [
   ['A判・B判の横（√2:1）', Math.SQRT2],
 ];
 let lockRatio = true;
+let scaleContent = true; // スライドの大きさを変えるとき、中身も同じ割合で変える
 try {
   lockRatio = localStorage.getItem('slide-creator.lockRatio') !== '0';
 } catch {
@@ -802,9 +805,21 @@ function renderGlobal() {
   const r3 = (v) => Math.round(v * 1000) / 1000;
   const fromCm = (v) => r3((v / 2.54) * PER_INCH[unit]);
   const toCm = (v) => (v / PER_INCH[unit]) * 2.54;
-  const set = (pairs) => {
+  const set = async (pairs) => {
+    const to = { width: W, height: H, unit, ...Object.fromEntries(pairs) };
+    const o = canvasFactors({ width: W, height: H, unit }, to, scaleContent && !pairs.some(([k]) => k === 'unit'));
+    const same = [o.kx, o.ky, o.unitK].every((k) => Math.abs(k - 1) < 1e-9);
     for (const [k, v] of pairs) setProp(doc, ['canvas'], k, v);
-    return fileChanged('layout.yaml');
+    if (same) return fileChanged('layout.yaml');
+    // 中身の長さを変える。別のファイルのテンプレートの中の長さも同じ割合にする（⌘Z 1 回で戻る）
+    const files = ['layout.yaml', ...Object.keys(S.files).filter((f) => f.startsWith('templates/'))];
+    for (const f of files) scaleLengths(YAML, S.files[f].doc, o, f === 'layout.yaml');
+    for (const f of files.slice(1)) {
+      S.files[f].text = stringify(S.files[f].doc);
+      S.files[f].dirty = S.files[f].text !== S.saved?.[f];
+    }
+    await fileChanged('layout.yaml');
+    if (scaleContent && !pairs.some(([k]) => k === 'unit')) status(`図全体を ${Math.round(o.km * 1000) / 10}% にしました。文字と線の太さも同じ割合です（⌘Z で戻せます）`);
   };
 
   // 枠を編集しているあいだは折りたたむ。選ぶ枠が変わったときだけ開閉を決め直し、それ以外は利用者の開閉を保つ
@@ -835,6 +850,9 @@ function renderGlobal() {
     if (!(+v > 0)) return;
     set(lockRatio ? [['height', +v], ['width', r3((+v * W) / H)]] : [['height', +v]]);
   });
+  // 打っている途中の値で中身を変えないよう、打ち終えて確定したとき（Enter か、欄の外を押したとき）だけ反映する
+  wIn.oninput = null;
+  hIn.oninput = null;
   const unitIn = selectEl([['cm', 'cm'], ['mm', 'mm'], ['in', 'in'], ['pt', 'pt'], ['px', 'px']], unit, (nu) => {
     const k = PER_INCH[nu] / PER_INCH[unit];
     set([['width', r3(W * k)], ['height', r3(H * k)], ['unit', nu]]);
@@ -857,6 +875,9 @@ function renderGlobal() {
     }
   });
 
+  const contentIn = checkEl('中身も拡大・縮小する', scaleContent, (v) => (scaleContent = v));
+  contentIn.title = '入：写真・余白・文字・線の太さも同じ割合で変え、図全体を拡大・縮小する。切：スライドの枠だけを変え、中身の長さ（cm など）と文字の大きさは変えない';
+
   const paperHit = PAPERS.findIndex(([, w, hh]) => Math.abs(w - toCm(W)) < 0.05 && Math.abs(hh - toCm(H)) < 0.05);
   const paperOpts = [...(paperHit < 0 ? [['', 'ユーザー設定']] : []), ...PAPERS.map(([l, w, hh], i) => [String(i), `${l}（${w} × ${hh} cm）`])];
   const paperIn = selectEl(paperOpts, paperHit >= 0 ? String(paperHit) : '', (v) => {
@@ -872,6 +893,7 @@ function renderGlobal() {
     row('縦横比', ratioIn),
     row('', lockIn),
     row('用紙', paperIn),
+    row('', contentIn),
     row('文字の大きさ', h2(numEl(getJS(doc, ['defaults', 'font', 'size']) ?? DEFAULT_SIZE, '', (v) => {
       if (!(+v > 0)) return;
       setProp(doc, ['defaults'], ['font', 'size'], +v);
