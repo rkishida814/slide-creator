@@ -109,6 +109,10 @@ export function editMany(box, pairs) {
   if (img && n0.graph_fixed != null && String(img[1] ?? '') !== String(n0.image ?? '') && !pairs.some(([k]) => k === 'graph_fixed')) {
     pairs = [...pairs, ['graph_fixed', undefined]];
   }
+  // スケールバーも外す。較正と位置は前の画像のものなので、残すと、新しい画像に誤った長さのバーが出る
+  if (img && n0.scalebar != null && String(img[1] ?? '') !== String(n0.image ?? '') && !pairs.some(([k]) => k === 'scalebar')) {
+    pairs = [...pairs, ['scalebar', undefined]];
+  }
   for (const [k, v] of pairs) setProp(S.files[file].doc, path, k, v);
   return fileChanged(file);
 }
@@ -123,7 +127,7 @@ export function plain(node) {
   return out;
 }
 
-export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'crop', 'text'];
+export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'crop', 'scalebar', 'text'];
 
 function changeKind(box, kind, imagePath) {
   const { file, path, mode } = box.src;

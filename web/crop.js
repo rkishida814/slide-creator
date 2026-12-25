@@ -458,10 +458,11 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     if (!on) {
       sb = null;
       setTarget('crop', true);
-    } else if (sb) {
-      setTarget('sb', true);
     } else {
-      focusCanvas();
+      // 較正が確定していて長さも入っていれば、入にした時点でバーを出す（出さないと、適用したときに初めて現れる）
+      if (!sb && calibLocked && calib) syncLenInput();
+      if (sb) setTarget('sb', true);
+      else focusCanvas();
     }
     showCalib();
     drawSB();
@@ -494,7 +495,9 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     drawSB();
   };
   // 長さ・単位を書き換えた：確定後は較正を反映してバーの長さを連動させる（再較正しない）。確定前は仮の数値として保持するだけ
+  // ボタンが切のときは何もしない（外したバーを、欄に残っている長さから作り直さない）
   const syncLenInput = () => {
+    if (sbTools.hidden) return;
     const v = parseLen(lenStr());
     if (calibLocked && calib) {
       if (v && v.len > 0) {
