@@ -30,13 +30,13 @@ export function renderSlideTabs() {
       sel.value = S.slideId;
       return v === '__del' ? deleteSlide() : addSlide(v === '__dup');
     }
-    openPage(v);
+    showPage(v);
   });
   sel.className = 'page-select';
   el.append(sel);
 }
 // ページを開く。縮尺と、見ている位置はそのまま
-function openPage(id) {
+function showPage(id) {
   S.slideId = id;
   S.bgEdit = null;
   if (S.layer === 'block') refreshAutoBlocks();
@@ -52,11 +52,14 @@ export function pageBeside(d) {
 }
 export function stepPage(d) {
   const id = pageBeside(d);
-  if (!id) return;
+  if (id) openPage(id);
+}
+// 図の上のボタンや一覧から、ページを開く
+export function openPage(id) {
   // 設定欄に入力の途中なら、いまのページに書き込んでから移る
   const ae = document.activeElement;
   if (ae && ae !== document.body && ae !== $('#frame')) ae.blur();
-  openPage(id);
+  showPage(id);
   const sel = $('.page-select');
   if (sel) sel.value = id;
 }

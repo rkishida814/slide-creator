@@ -1,8 +1,10 @@
 // カーソルを図の上に 0.5 秒止めると、近くに薄い虫眼鏡を出す。乗せると小さなバーになり、ドラッグで図を拡大・縮小する。
-// 同時に、カーソルの左上にページのアイコンも出す。乗せると「前のページ」「次のページ」のボタンになり、続けて押せる
+// 同時に、カーソルの左上にページのアイコンも出す。乗せると「前のページ」「次のページ」のボタンになり、続けて押せる。
+// その左の「▾」を押すと、サムネイル付きのページの一覧を開く
 // 拡大の中心は、カーソルを止めた場所（図の上の点）。ドラッグ中もバーは動かさない
 import { S, $, h } from './state.js';
 import { zoomBy, stepPage, pageBeside } from './preview.js';
+import { pageList } from './page-list.js';
 
 const WAIT = 500; // 止めてから出すまで（ミリ秒）
 const STILL = 3; // この距離（px）までの揺れは、止まっているとみなす
@@ -13,7 +15,8 @@ const SIZE = { w: 28, open: 28 + TRACK + 74, h: 28 };
 
 let el = null;
 let pg = null; // ページのアイコン（乗せると、前・次のページのボタンになる）
-const PG = { w: 28, open: 66, h: 28 };
+const PG = { w: 28, open: 92, h: 28 };
+let list = null; // 開いているページの一覧
 const pops = () => [el, pg].filter((p) => p && !p.hidden);
 const onPop = () => pops().some((p) => p.matches(':hover'));
 let at = null; // 止めた場所：プレビューの中の位置 x・y と、図の上の点 c
@@ -38,6 +41,10 @@ function build() {
   });
   el.addEventListener('mouseenter', () => {
     clearTimeout(closing);
+    if (list) {
+      closeList();
+      pg.classList.remove('open');
+    }
     el.classList.add('open');
     sync();
   });
@@ -69,7 +76,7 @@ function build() {
   const svg = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
   pg = h('div', 'zoom-pop page-pop');
   pg.hidden = true;
-  pg.innerHTML = `<span class="zp-icon">${svg('M8 7l-5 5 5 5M16 7l5 5-5 5')}</span><span class="pp-btn" data-d="-1" title="前のページ">${svg('M15 5l-7 7 7 7')}</span><span class="pp-btn" data-d="1" title="次のページ">${svg('M9 5l7 7-7 7')}</span>`;
+  pg.innerHTML = `<span class="zp-icon">${svg('M8 7l-5 5 5 5M16 7l5 5-5 5')}</span><span class="pp-list" title="ページの一覧"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M5 8h14l-7 9z"/></svg></span><span class="pp-btn" data-d="-1" title="前のページ">${svg('M15 5l-7 7 7 7')}</span><span class="pp-btn" data-d="1" title="次のページ">${svg('M9 5l7 7-7 7')}</span>`;
   pg.addEventListener('mousedown', (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -85,7 +92,31 @@ function build() {
       syncPages();
     });
   }
+  pg.querySelector('.pp-list').addEventListener('click', () => (list ? closeList() : openList()));
   document.body.append(pg);
+}
+// 一覧は、ボタンのすぐ下（下が狭ければ上）に開く。ボタンの中の要素にして、一覧の上にいる間は「乗せている」とみなす
+function openList() {
+  list = pageList(() => {
+    closeList();
+    fold(pg);
+  });
+  const r = pg.getBoundingClientRect();
+  const M = 8;
+  const below = innerHeight - r.bottom - M;
+  const above = r.top - M;
+  const up = below < 260 && above > below;
+  Object.assign(list.style, { maxHeight: `${Math.min(460, up ? above : below)}px`, [up ? 'bottom' : 'top']: '100%', left: '0' });
+  pg.append(list);
+  const w = list.offsetWidth;
+  const x = Math.max(M, Math.min(innerWidth - M - w, r.left));
+  list.style.left = `${x - r.left - pg.clientLeft}px`;
+  const on = list.querySelector('.on');
+  if (on) list.scrollTop = on.offsetTop - (list.clientHeight - on.offsetHeight) / 2;
+}
+function closeList() {
+  list?.remove();
+  list = null;
 }
 // 移る先のページが無いボタンは、押せない見た目にする（ボタンは動かさない。続けて押している途中で、別のボタンに替わらないように）
 function syncPages() {
@@ -102,6 +133,7 @@ export function hideZoomPop() {
   clearTimeout(closing);
   dragging = false;
   if (!el) return;
+  closeList();
   for (const p of pops()) p.hidden = true;
   el.classList.remove('open');
   pg.classList.remove('open');
@@ -109,8 +141,18 @@ export function hideZoomPop() {
 // 離れたら、すぐアイコンに折りたたむ（バーをドラッグしている間は、外に出ても開いたまま）
 function fold(p) {
   if (dragging) return;
-  p.classList.remove('open');
   folded = true;
+  // 一覧を開いているときは、少し外れただけで閉じないように、待ってから折りたたむ
+  if (p === pg && list) {
+    clearTimeout(closing);
+    closing = setTimeout(() => {
+      if (pg.matches(':hover')) return;
+      closeList();
+      fold(pg);
+    }, CLOSE);
+    return;
+  }
+  p.classList.remove('open');
   hideSoon();
 }
 // プレビューの中の位置 x・y が、出ているアイコンの近くか
