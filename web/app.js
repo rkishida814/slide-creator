@@ -7,7 +7,7 @@ import { parse, setProp, replaceNode, getJS } from './edit.js';
 import { VERSION } from './version.js';
 import { curSlide, S, findBox, status, $ } from './state.js';
 import { openSource, anyDirty, rebuild } from './loader.js';
-import { select, applyView, isLeaf, setSel, alignFree, selectionViewRect, setZoom, renderPreview } from './preview.js';
+import { select, applyView, isLeaf, setSel, alignFree, selectionViewRect, setZoom, onZoomKey, renderPreview } from './preview.js';
 import './autofit.js';
 import { finishCurve, setTool, nudgeFree, removeFree, groupSelCheck, canMakeGroup, isFreeText, evenAxes, makeGroup, addGroupChild, leaveGroup, toggleEven } from './canvas-ops.js';
 import { redo, undo, fileChanged, within, openSplitGrid, mergeSelection, dupPlan, duplicateRow, removeSelection } from './history-split.js';
@@ -447,6 +447,7 @@ $('#chk-outline').onchange = (e) => {
   S.outline = e.target.checked;
   renderPreview();
 };
+document.addEventListener('keydown', onZoomKey, true);
 document.addEventListener('keydown', onKey);
 // 文字を打つ欄の、カーソルを入れた時点（または書き込んだ時点）の値。⌘Z で、打ちかけかどうかを見分ける
 document.addEventListener('focusin', (e) => {

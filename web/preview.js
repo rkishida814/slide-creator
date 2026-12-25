@@ -238,6 +238,31 @@ export function setZoom(z) {
   $('#zoom-val').textContent = `${Math.round(z * 100)}%`;
 }
 
+// 図の倍率を f 倍にする（100〜800%）。at（プレビューの中の位置）の下の点を動かさない
+function zoomBy(f, at) {
+  const z0 = S.zoom || 1;
+  const z = Math.max(1, Math.min(8, z0 * f));
+  if (z === z0) return;
+  S.extraSpace = null;
+  S.zoomAt = at;
+  setZoom(z);
+  applyView();
+}
+// ⌘＋・⌘−（Windows では Ctrl）：ブラウザのページ全体の拡大の代わりに、図を拡大・縮小する（マウスが図の上に無ければ、プレビューの真ん中を中心に）。
+// option＋ホイールをこのキーに変えるソフト（BetterTouchTool など）を使っていても、図が拡大・縮小する。
+// トリミングなどの画面を開いているあいだは、何もしない（ページ全体も拡大しない）。⌘0 はブラウザのまま
+export function onZoomKey(e) {
+  if (!(e.metaKey || e.ctrlKey)) return;
+  const up = ['+', '='].includes(e.key) || ['Equal', 'NumpadAdd'].includes(e.code);
+  const down = ['-', '_'].includes(e.key) || ['Minus', 'NumpadSubtract'].includes(e.code);
+  if (!up && !down) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (document.querySelector('dialog[open]')) return;
+  const frame = $('#frame');
+  zoomBy(up ? 1.15 : 1 / 1.15, S.mouseAt || { x: frame.clientWidth / 2, y: frame.clientHeight / 2 });
+}
+
 function setupFrame() {
   hideShield();
   markGraphBusy();
@@ -265,19 +290,16 @@ function setupFrame() {
     positionSupport();
     positionAlignBar();
   });
-  // option（Alt）を押しながらホイール：下で拡大、上で縮小（100〜800%）。マウスの下の点を動かさない
+  // option（Alt）を押しながらホイール。macOS の「ナチュラルなスクロール」（既定）では、ホイールを下に回すと deltaY は負になる：下で拡大、上で縮小
   doc.addEventListener('wheel', (e) => {
     if (!e.altKey || !e.deltaY) return;
     e.preventDefault();
     const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1);
-    const z0 = S.zoom || 1;
-    const z = Math.max(1, Math.min(8, z0 * Math.exp(Math.max(-120, Math.min(120, px)) * 0.0015)));
-    if (z === z0) return;
-    S.extraSpace = null;
-    S.zoomAt = { x: e.clientX, y: e.clientY };
-    setZoom(z);
-    applyView();
+    zoomBy(Math.exp(-Math.max(-120, Math.min(120, px)) * 0.0015), { x: e.clientX, y: e.clientY });
   }, { passive: false });
+  doc.addEventListener('keydown', onZoomKey, true);
+  doc.addEventListener('mousemove', (e) => (S.mouseAt = { x: e.clientX, y: e.clientY }), true);
+  doc.documentElement.addEventListener('mouseleave', () => (S.mouseAt = null));
   // クリックで 1 つ選ぶ。ドラッグで、長方形になるように複数選ぶ。
   // ⌘（cmd。Windows では Ctrl）を押しながらドラッグすると、離した先のボックスと中身を入れ替える
   let drag = null;
