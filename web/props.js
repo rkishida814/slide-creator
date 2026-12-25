@@ -6,6 +6,7 @@ import { isGraphSrc, editGraph } from './graph.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { scaleLengths, canvasFactors } from '../src/core/resize-canvas.js';
 import { openCrop } from './crop.js';
+import { spinOf, coverCrop, drawSpun, spinVec, normDeg } from '../src/core/spin.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
 import { sbStyle, metersPerPx, barPx, sbPeer, sbCrop, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
 import { $, S, findBox, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
@@ -1417,7 +1418,7 @@ const adjThumbBases = new Map(); // 画像の URL と切り抜き → 縮小画�
 async function adjThumbBase(el) {
   const url = S.imageURLs.get(el.key ?? el.src);
   if (!url) return null;
-  const k = `${url}\u0000${el.crop.join(',')}\u0000${JSON.stringify(el.turn ?? null)}`;
+  const k = `${url}\u0000${el.crop.join(',')}\u0000${JSON.stringify(el.turn ?? null)}\u0000${el.spin || 0}`;
   if (adjThumbBases.has(k)) return adjThumbBases.get(k);
   const im = new Image();
   im.src = url;
@@ -1436,8 +1437,9 @@ async function adjThumbBase(el) {
   cv.height = Math.max(1, th);
   const g = cv.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingQuality = 'high';
-  if (el.turn) g.setTransform(el.turn.h ? -1 : 1, 0, 0, el.turn.v ? -1 : 1, el.turn.h ? cv.width : 0, el.turn.v ? cv.height : 0);
-  g.drawImage(im, l * im.naturalWidth, t * im.naturalHeight, sw, sh, 0, 0, cv.width, cv.height);
+  if (el.spin) drawSpun(g, im, el, cv.width, cv.height);
+  else if (el.turn) g.setTransform(el.turn.h ? -1 : 1, 0, 0, el.turn.v ? -1 : 1, el.turn.h ? cv.width : 0, el.turn.v ? cv.height : 0);
+  if (!el.spin) g.drawImage(im, l * im.naturalWidth, t * im.naturalHeight, sw, sh, 0, 0, cv.width, cv.height);
   const data = g.getImageData(0, 0, cv.width, cv.height);
   adjThumbBases.set(k, data);
   return data;
@@ -1594,14 +1596,24 @@ export function turnImage(box, kind) {
   const c0 = sbCrop(n.crop);
   // 「ボックスいっぱいに広げる」で片側だけが切れているときは、裏返すと反対側が見えてしまうので、見えている範囲をトリミングとして書く
   const uneven = (a, z) => Math.abs(el.crop[a] - c0[a] - (c0[z] - el.crop[z])) > 1e-4;
-  const c = el && (uneven(0, 2) || (step.v && uneven(1, 3))) ? el.crop : c0;
+  const c = el && (uneven(0, 2) || ((step.v || el.spin) && uneven(1, 3))) ? el.crop : c0;
   const full = c.every((v, i) => Math.abs(v - (i < 2 ? 0 : 1)) < 1e-6);
   const next = full ? undefined : turnCrop(c, step).map(r5);
   if (next || n.crop != null) pairs.push(['crop', next]);
   if (c !== c0 && n.scalebar && typeof n.scalebar === 'object') {
     const p = sbNatXY(n.scalebar, n.crop);
-    for (const [k, v] of Object.entries(sbRelXY(p.x, p.y, c))) pairs.push([['scalebar', k], v]);
+    // 回しているときは、c は画像の中の点が軸なので、画面で見えている位置に直してから比べる
+    let cs = c;
+    if (el.spin) {
+      const mid = (q, i) => (q[i] + q[i + 2]) / 2;
+      const [dx, dy] = [mid(c, 0) - mid(c0, 0), mid(c, 1) - mid(c0, 1)];
+      const [sx, sy] = spinVec(dx, dy, el.natural, el.spin);
+      cs = [c[0] + sx - dx, c[1] + sy - dy, c[2] + sx - dx, c[3] + sy - dy];
+    }
+    for (const [k, v] of Object.entries(sbRelXY(p.x, p.y, cs))) pairs.push([['scalebar', k], v]);
   }
+  // 左右反転では、トリミングの中の回転の向きも逆になる
+  if (n.crop_rotate != null) pairs.push(['crop_rotate', (kind === 'flip' ? normDeg(-spinOf(n)) : spinOf(n)) || undefined]);
   return editMany(box, pairs);
 }
 // 裏返した画像の URL（トリミング画面で、スライドと同じ向きに見せるため）。使い終わったら URL.revokeObjectURL で捨てる
@@ -1652,6 +1664,8 @@ export async function cropDialog(box, node, el) {
     ...sbc,
     otherImages: otherImageBoxes(box).length,
     cropFrom: cropFromList(box),
+    // グラフは描き直されるので、回転の対象にしない
+    rotate: isGraphSrc(node.image) ? undefined : spinOf(node),
     // グラフは、ボックスの形に合わせて描き直されるので、ボックスをトリミングに合わせることはできない
     boxFitOpt: !isGraphSrc(node.image),
     graphSwitch: isGraphSrc(node.image),
@@ -1662,6 +1676,7 @@ export async function cropDialog(box, node, el) {
   // 画像を削除：ボックスから画像とトリミングを外す（フォルダの画像のファイルは残す）
   if (result.remove) return editMany(box, [['image', undefined], ['crop', undefined]]).then(() => status('画像を削除しました（⌘Z で戻せます）'));
   const pairs = [['crop', result.crop === 'clear' ? undefined : result.crop]];
+  if (result.rotate !== undefined && (result.rotate || node.crop_rotate != null)) pairs.push(['crop_rotate', result.rotate || undefined]);
   if (result.fit !== (node.fit ?? box.inherited?.fit ?? 'contain')) pairs.push(['fit', result.fit]);
   if (result.scalebar !== undefined && JSON.stringify(result.scalebar) !== JSON.stringify(node.scalebar ?? null)) pairs.push(['scalebar', result.scalebar ?? undefined]);
   // このスライドのほかのスケールバーにも、同じ見た目（色・光彩・文字・線・間隔）を書く
@@ -1674,15 +1689,21 @@ export async function cropDialog(box, node, el) {
     }
   }
   // このスライドのほかの画像にも、同じトリミングの大きさ（画像に対する幅・高さの割合）を書く。位置（左上）はそれぞれのまま。
-  // はみ出すときだけ、収まるところまで左上を戻す
+  // はみ出すときだけ、収まるところまで左上を戻す。トリミングの中の回転の角度も、それぞれのまま
   if (result.cropAll) {
     const c = result.crop === 'clear' ? [0, 0, 1, 1] : result.crop;
-    const w = c[2] - c[0];
-    const h = c[3] - c[1];
+    const w = Math.min(1, c[2] - c[0]);
+    const h = Math.min(1, c[3] - c[1]);
     const r3 = (v) => Math.round(v * 1000) / 1000;
     for (const o of otherImageBoxes(box)) {
       const doc = S.files[o.src.file].doc;
       const oc = Array.isArray(o.node.crop) && o.node.crop.length === 4 ? o.node.crop.map(Number) : [0, 0, 1, 1];
+      const deg = spinOf(o.node);
+      const onat = S.imageSizes.get(String(o.node.image));
+      if (deg && onat) {
+        setProp(doc, o.src.path, 'crop', coverCrop([oc[0], oc[1], oc[0] + w, oc[1] + h], onat, deg).map((v) => Math.round(v * 1e5) / 1e5));
+        continue;
+      }
       const l = Math.min(Math.max(0, oc[0]), 1 - w);
       const t = Math.min(Math.max(0, oc[1]), 1 - h);
       const full = w >= 0.9995 && h >= 0.9995;
@@ -1801,10 +1822,11 @@ function cropFromList(box) {
     const c = Array.isArray(o.node.crop) && o.node.crop.length === 4 ? o.node.crop.map(Number) : null;
     if (!c) continue;
     const fit = o.node.fit ?? o.inherited?.fit ?? 'contain';
-    const key = JSON.stringify([c, fit]);
+    const rotate = spinOf(o.node);
+    const key = JSON.stringify([c, fit, rotate]);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ label: String(o.node.image), crop: c, fit });
+    out.push({ label: String(o.node.image), crop: c, fit, rotate });
   }
   const short = shortNames((curSlide()?.boxes || []).filter((o) => o.node?.image != null).map((o) => String(o.node.image)));
   for (const x of out) x.label = short.get(x.label) || x.label;

@@ -57,7 +57,7 @@ function printTree(layout, slideId) {
       let info = '';
       if (e?.type === 'image') {
         const c = e.crop.map((x) => +x.toFixed(3));
-        info = `${e.src}  表示 ${fmt(e.rect.w)}x${fmt(e.rect.h)}  crop [${c}]  ${e.dpi}dpi`;
+        info = `${e.src}  表示 ${fmt(e.rect.w)}x${fmt(e.rect.h)}  crop [${c}]${e.spin ? ` 回転 ${e.spin}°` : ''}  ${e.dpi}dpi`;
       } else if (e?.type === 'missing') info = `画像が無い: ${e.src}`;
       else if (e?.type === 'text') info = JSON.stringify(e.text.length > 30 ? e.text.slice(0, 30) + '…' : e.text) + `  ${e.font.size}pt ${e.align}/${e.valign}`;
       const name = b.id ? `${b.path}` : b.path;

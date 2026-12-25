@@ -1,4 +1,5 @@
 // Chrome（puppeteer-core）で HTML を開き、PDF・PNG の書き出しと文字のはみ出し検査をする。
+import { drawSpun } from '../core/spin.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -133,7 +134,7 @@ export async function measureProjectForPPTX(project, want) {
   }
 }
 
-// 画像に明るさ・コントラストを焼き込む（PPTX 用）。items: [{ src, b, c }] → Map(`src\0b\0c` → data URL)。
+// 画像に、明るさ・コントラストと、トリミングの中の回転を焼き込む（PPTX 用）。items: [{ key, src, b, c, spun }] → Map(key → data URL)。
 // 変換は units.js の applyLum と同じ式（ページの中で使うので、ここに同じものを書く）。Chrome が読めない画像（TIFF など）は焼き込まず、知らせる
 export async function bakeImageAdjust(project, items) {
   const out = new Map();
@@ -141,25 +142,27 @@ export async function bakeImageAdjust(project, items) {
   try {
     const page = await browser.newPage();
     for (const it of items) {
-      const k = `${it.src}\u0000${it.b}\u0000${it.c}`;
+      const k = it.key;
       if (out.has(k)) continue;
       const file = path.join(project.dir, it.src);
       const ext = path.extname(file).toLowerCase();
       const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' }[ext];
       if (!mime) {
-        console.warn(`明るさ・コントラストを付けられません（Chrome で読めない形式）: ${it.src}`);
+        console.warn(`明るさ・コントラスト・トリミングの中の回転を付けられません（Chrome で読めない形式）: ${it.src}`);
         continue;
       }
       const dataIn = `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
-      const res = await page.evaluate(async (u, b, c, jpg) => {
+      if (it.spun) await page.evaluate(`window.drawSpun = ${drawSpun.toString()}`);
+      const res = await page.evaluate(async (u, b, c, jpg, spun) => {
         const im = new Image();
         im.src = u;
         await im.decode();
         const cv = document.createElement('canvas');
-        cv.width = im.naturalWidth;
-        cv.height = im.naturalHeight;
+        cv.width = spun ? Math.max(1, Math.round((spun.crop[2] - spun.crop[0]) * im.naturalWidth)) : im.naturalWidth;
+        cv.height = spun ? Math.max(1, Math.round((spun.crop[3] - spun.crop[1]) * im.naturalHeight)) : im.naturalHeight;
         const g = cv.getContext('2d');
-        g.drawImage(im, 0, 0);
+        if (spun) window.drawSpun(g, im, spun, cv.width, cv.height);
+        else g.drawImage(im, 0, 0);
         const img = g.getImageData(0, 0, cv.width, cv.height);
         const slope = c >= 0 ? 1 / (1 - Math.min(c, 0.99)) : 1 + c;
         const icp = 0.5 * (1 - slope) + b;
@@ -169,7 +172,7 @@ export async function bakeImageAdjust(project, items) {
         for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
         g.putImageData(img, 0, 0);
         return cv.toDataURL(jpg ? 'image/jpeg' : 'image/png', 0.95);
-      }, dataIn, it.b, it.c, mime === 'image/jpeg');
+      }, dataIn, it.b, it.c, mime === 'image/jpeg', it.spun);
       out.set(k, res.replace(/^data:/, ''));
     }
   } finally {

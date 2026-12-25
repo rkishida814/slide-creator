@@ -15,10 +15,20 @@ const hex = (c, fb) => {
   throw new Error(`PPTX では色を 16 進（#RRGGBB）で書いてください: ${c}`);
 };
 
+// 画素に焼き込んで入れる画像の鍵（同じ鍵なら同じ絵）。元の画像のまま入れるなら null。
+//   明るさ・コントラスト：画素の値を変える。
+//   トリミングの中の回転（spin）：PowerPoint のトリミングは、枠と画像が一緒に回り、枠を水平のまま画像だけを回せないので、
+//   裏返し・回転・切り抜きを済ませた絵（枠の範囲だけ。spin.js の drawSpun）にする
+export function bakeKey(src, e) {
+  const lum = e?.adj && (e.adj.b || e.adj.c) ? [e.adj.b, e.adj.c] : null;
+  if (!lum && !e?.spin) return null;
+  return JSON.stringify([src, lum, ...(e.spin ? [e.spin, e.crop, e.turn ?? null] : [])]);
+}
+
 /**
  * @param PptxGen   pptxgenjs のクラス
  * @param layout    layoutDoc の結果
- * @param imageRef  (src, 要素) => { path } | { data: 'image/png;base64,...' }。要素の adj に明るさ・コントラストがあれば、焼き込んだ画像を返す
+ * @param imageRef  (src, 要素) => { path } | { data: 'image/png;base64,...' }。bakeKey が鍵を返す要素では、焼き込んだ画像を返す
  * @param opts      { underlines: measureUnderlines の結果（画像の線を、測った位置に画像として置く）,
  *                    textBgs: measureTextBgs の結果（文字の下地のあるテキストボックスを、測った文字の塊の大きさにする） }
  * @returns pptxgenjs のインスタンス（writeFile / write で書き出す）
@@ -106,7 +116,7 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
         slide.addText(`画像が無い: ${e.src}`, { ...box, fontSize: 10, color: 'CC0000', align: 'center', valign: 'middle' });
       } else if (e.type === 'image') {
         // PowerPoint のトリミングは、裏返す前の画像の中の範囲
-        const [l, t, r, b] = turnCrop(e.crop, e.turn);
+        const [l, t, r, b] = e.spin ? [0, 0, 1, 1] : turnCrop(e.crop, e.turn); // 回した画像は、切り抜きまで済んでいる
         const full = { w: box.w / (r - l), h: box.h / (b - t) }; // 切り抜く前の全体の大きさ
         const cropped = l > 1e-6 || t > 1e-6 || r < 1 - 1e-6 || b < 1 - 1e-6;
         // 明るさ・コントラストは、imageRef が画素に焼き込んだ画像を返す（第 2 引数の要素の adj を見る）。
@@ -119,8 +129,8 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
           ...(cropped
             ? { w: full.w, h: full.h, sizing: { type: 'crop', x: l * full.w, y: t * full.h, w: box.w, h: box.h } }
             : { w: box.w, h: box.h }),
-          ...(e.turn?.h ? { flipH: true } : {}),
-          ...(e.turn?.v ? { flipV: true } : {}),
+          ...(e.turn?.h && !e.spin ? { flipH: true } : {}),
+          ...(e.turn?.v && !e.spin ? { flipV: true } : {}),
           altText: e.path,
           ...rotOpt,
         });

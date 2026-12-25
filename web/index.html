@@ -20,7 +20,7 @@
   } catch (e) {}
   var q = '?v=' + encodeURIComponent(v || String(Date.now()));
   document.getElementById('main-css').href = 'style.css' + q;
-  var files = ['align.js', 'app.js', 'autofit.js', 'boxfit.js', 'canvas-ops.js', 'copy-mark.js', 'crop.js', 'edit.js', 'graph-axis.js', 'graph.js', 'history-split.js', 'inline-support.js', 'layers-export.js', 'loader.js', 'page-list.js', 'preview.js', 'props.js', 'scalebar-ui.js', 'source.js', 'state.js', 'tiff.js', 'version.js', 'zoom-pop.js', '../src/core/html.js', '../src/core/import.js', '../src/core/layout.js', '../src/core/linegeom.js', '../src/core/pptx.js', '../src/core/resize-canvas.js', '../src/core/resolve.js', '../src/core/richtext.js', '../src/core/scalebar.js', '../src/core/units.js', 'scale-sel.js'];
+  var files = ['align.js', 'app.js', 'autofit.js', 'boxfit.js', 'canvas-ops.js', 'copy-mark.js', 'crop.js', 'edit.js', 'graph-axis.js', 'graph.js', 'history-split.js', 'inline-support.js', 'layers-export.js', 'loader.js', 'page-list.js', 'preview.js', 'props.js', 'scalebar-ui.js', 'source.js', 'state.js', 'tiff.js', 'version.js', 'zoom-pop.js', '../src/core/html.js', '../src/core/import.js', '../src/core/layout.js', '../src/core/linegeom.js', '../src/core/pptx.js', '../src/core/resize-canvas.js', '../src/core/resolve.js', '../src/core/richtext.js', '../src/core/scalebar.js', '../src/core/spin.js', '../src/core/units.js', 'scale-sel.js'];
   var imports = {};
   files.forEach(function (f) { var u = new URL(f, location.href).href; imports[u] = u + q; });
   var map = document.createElement('script');
@@ -91,11 +91,16 @@
 <dialog id="crop-dialog">
   <form method="dialog">
     <h3>トリミング <small id="crop-src"></small></h3>
-    <div id="crop-area" tabindex="-1"><img id="crop-img" alt=""><div id="crop-rect"><b class="crop-cut" hidden></b><b class="crop-cut" hidden></b><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div><div id="sb-layer" hidden></div></div>
+    <div id="crop-area" tabindex="-1"><div id="crop-clip"><img id="crop-img" alt=""></div><div id="crop-rect"><div id="crop-in"><img id="crop-in-img" alt=""></div><b class="crop-cut" hidden></b><b class="crop-cut" hidden></b><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i><span id="crop-rot" title="ドラッグで画像を回す（枠はそのまま）。欠けが出る角度は飛ばす。Shift で 15° ごと"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20.5 2.5v5h-5"/></svg><span id="crop-ang" hidden></span></span></div><div id="sb-layer" hidden></div></div>
     <div class="crop-tools">
       <div class="crop-row">
         <label><select id="crop-fit" title="収め方"></select></label>
         <label class="chk"><input type="checkbox" id="crop-lock"> ボックスと同じ縦横比</label>
+      </div>
+      <div class="crop-row" id="crop-angle-row">
+        <label title="枠はそのままで、中の画像を回す（時計回りが正）。枠に欠けが出る角度は、いちばん近い欠けの出ない角度になる">画像の回転 <input id="crop-angle" type="number" step="1"> °</label>
+        <button type="button" id="crop-angle-0">0° に戻す</button>
+        <span id="crop-angle-msg" class="sb-hint"></span>
       </div>
       <div class="crop-row" id="crop-from-row">
         <label>他画像と同じトリミング設定 <select id="crop-from"></select></label>

@@ -89,8 +89,18 @@ button.tool.on { background: var(--text); color: #fff; border-color: var(--text)
 #crop-dialog h3 { margin: 0 0 8px; font-size: 17px; }
 #crop-dialog small { color: var(--muted); font-weight: normal; }
 #crop-area { position: relative; display: inline-block; user-select: none; background: #222; line-height: 0; outline: none; }
-#crop-img { display: block; max-width: 84vw; max-height: 68vh; opacity: .45; }
-#crop-rect { position: absolute; outline: 1.5px dashed rgba(255,255,255,.75); box-shadow: 0 0 0 1px rgba(0,0,0,.55); cursor: move; background-repeat: no-repeat; }
+#crop-img { display: block; max-width: 84vw; max-height: 63vh; opacity: .45; }
+#crop-rect { position: absolute; outline: 1.5px dashed rgba(255,255,255,.75); box-shadow: 0 0 0 1px rgba(0,0,0,.55); cursor: move; }
+/* 画像は回ることがあるので、下の画像（暗い）と枠の中の画像を、それぞれの範囲で切って見せる */
+#crop-clip { overflow: hidden; }
+#crop-in { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#crop-in img { position: absolute; display: block; max-width: none; }
+#crop-rot { position: absolute; z-index: 4; left: 50%; top: -36px; width: 26px; height: 26px; margin-left: -13px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #fff; color: #2563eb; border: 1.5px solid #2563eb; box-sizing: border-box; cursor: grab; line-height: normal; touch-action: none; }
+#crop-rot.in { top: 8px; }
+#crop-rot svg { pointer-events: none; }
+#crop-ang { position: absolute; left: 32px; padding: 2px 7px; border-radius: 10px; background: rgba(0,0,0,.75); color: #fff; font-size: 13px; white-space: nowrap; pointer-events: none; }
+#crop-dialog.rotating, #crop-dialog.rotating * { cursor: grabbing !important; }
+#crop-angle { width: 5.5em; }
 #crop-rect.active { outline: 2px solid #3b82f6; box-shadow: 0 0 0 1px #fff, 0 0 0 3px rgba(59,130,246,.35); }
 /* 「はみ出た部分を切る」で、実際に切れる所 */
 #crop-rect .crop-cut { position: absolute; background: rgba(0,0,0,.6); pointer-events: none; }

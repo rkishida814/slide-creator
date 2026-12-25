@@ -1867,11 +1867,11 @@ function buildSupport(box) {
       setProp(od, other.src.path, 'image', mine);
       setProp(od, other.src.path, 'crop', n0.crop != null ? plain(n0.crop) : undefined);
       setProp(od, other.src.path, 'scalebar', n0.scalebar != null ? plain(n0.scalebar) : undefined);
-      for (const x of ['image_rotate', 'image_flip']) setProp(od, other.src.path, x, n0[x] ?? undefined);
+      for (const x of ['image_rotate', 'image_flip', 'crop_rotate']) setProp(od, other.src.path, x, n0[x] ?? undefined);
       setProp(od, other.src.path, 'graph_fixed', n0.graph_fixed != null ? String(n0.graph_fixed) : undefined);
       if (other.src.file !== b.src.file) fileChanged(other.src.file);
       S.mergeHist = true;
-      return editMany(b, [['image', p], ['crop', on.crop != null ? plain(on.crop) : undefined], ['scalebar', on.scalebar != null ? plain(on.scalebar) : undefined], ['image_rotate', on.image_rotate ?? undefined], ['image_flip', on.image_flip ?? undefined], ['graph_fixed', on.graph_fixed != null ? String(on.graph_fixed) : undefined]]).then(() => {
+      return editMany(b, [['image', p], ['crop', on.crop != null ? plain(on.crop) : undefined], ['scalebar', on.scalebar != null ? plain(on.scalebar) : undefined], ['image_rotate', on.image_rotate ?? undefined], ['image_flip', on.image_flip ?? undefined], ['crop_rotate', on.crop_rotate ?? undefined], ['graph_fixed', on.graph_fixed != null ? String(on.graph_fixed) : undefined]]).then(() => {
         S.mergeHist = false;
         status(`${String(p).split('/').pop()} と ${mine.split('/').pop()} を、2 つのボックスで入れ換えました（⌘Z で戻せます）`);
       });

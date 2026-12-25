@@ -1,6 +1,7 @@
 // レイヤー切替・背景編集・保存・PPTX/PNG/PDF書き出し・前回のフォルダ
 import { renderHTML, loadUsedFonts, measureUnderlines, hasImageUnderline, measureTextBgs, hasTextBg } from '../src/core/html.js';
-import { buildPPTX, finishPPTX } from '../src/core/pptx.js';
+import { buildPPTX, finishPPTX, bakeKey } from '../src/core/pptx.js';
+import { drawSpun } from '../src/core/spin.js';
 import { PER_INCH, parseBox, isBgTree, applyLum } from '../src/core/units.js';
 import { FolderSource, download } from './source.js';
 import { setProp, getJS } from './edit.js';
@@ -373,20 +374,22 @@ const blobToDataURL = (blob) =>
     r.readAsDataURL(blob);
   });
 
-// 明るさ・コントラストを画素に焼き込んだ画像（data URL）。PPTX に入れる画像に使う（透明度は PowerPoint の透明度で付けるので焼き込まない）。
+// 明るさ・コントラストと、トリミングの中の回転（切り抜きも）を画素に焼き込んだ画像（data URL）。PPTX に入れる画像に使う（透明度は PowerPoint の透明度で付けるので焼き込まない）。
 // 画面に出している画像（TIFF・HEIC は変換済み）を元にする。JPEG は JPEG、ほかは PNG にする
-async function bakedImageURL(src, adj) {
+async function bakedImageURL(src, e) {
   const g0 = S.graphs.get(src);
   const url = S.imageURLs.get(src) || (g0?.blob ? URL.createObjectURL(g0.blob) : await S.source.imageURL(g0?.fixed || src));
   const im = new Image();
   im.src = url;
   await im.decode();
   const cv = document.createElement('canvas');
-  cv.width = im.naturalWidth;
-  cv.height = im.naturalHeight;
+  const [l, t, r, b] = e.spin ? e.crop : [0, 0, 1, 1];
+  cv.width = Math.max(1, Math.round((r - l) * im.naturalWidth));
+  cv.height = Math.max(1, Math.round((b - t) * im.naturalHeight));
   const g = cv.getContext('2d', { willReadFrequently: true });
-  g.drawImage(im, 0, 0);
-  g.putImageData(applyLum(g.getImageData(0, 0, cv.width, cv.height), adj.b, adj.c), 0, 0);
+  if (e.spin) drawSpun(g, im, e, cv.width, cv.height);
+  else g.drawImage(im, 0, 0);
+  if (e.adj && (e.adj.b || e.adj.c)) g.putImageData(applyLum(g.getImageData(0, 0, cv.width, cv.height), e.adj.b, e.adj.c), 0, 0);
   const jpg = /\.jpe?g$/i.test(src);
   return blobToDataURL(await new Promise((r) => cv.toBlob(r, jpg ? 'image/jpeg' : 'image/png', 0.95)));
 }
@@ -406,8 +409,8 @@ export async function exportPPTX() {
     showLoad(0.05, nImg ? `画像 0/${nImg}` : '', L);
     const pres = await buildPPTX(window.PptxGenJS, S.layout, async (src, e) => {
       const g0 = S.graphs.get(src);
-      const data = e?.adj && (e.adj.b || e.adj.c)
-        ? await bakedImageURL(src, e.adj)
+      const data = bakeKey(src, e)
+        ? await bakedImageURL(src, e)
         : await blobToDataURL(g0?.blob || (await (CONV_RE.test(src) ? heicBlob(src) : S.source.readBlob(g0?.fixed || src))));
       nDone = Math.min(nImg, nDone + 1);
       showLoad(0.05 + 0.65 * (nImg ? nDone / nImg : 1), `画像 ${nDone}/${nImg}`, L);

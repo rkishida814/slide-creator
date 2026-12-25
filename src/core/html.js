@@ -224,8 +224,18 @@ function renderElement(e, L, opts) {
       defs = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="${id}" color-interpolation-filters="sRGB"><feComponentTransfer>${f('R')}${f('G')}${f('B')}</feComponentTransfer></filter></svg>`;
       filt = `;filter:url(#${id})`;
     }
+    // 向き：裏返し（turn）をしてから、枠の真ん中を軸に回す（spin）。縦横の倍率が違うとき（stretch）も、画像を回してから引き伸ばした形にする
+    let tf = e.turn ? `scale(${e.turn.h ? -1 : 1},${e.turn.v ? -1 : 1})` : '';
+    if (e.spin) {
+      const an = (e.spin * Math.PI) / 180;
+      const q = fw / e.natural.w / (fh / e.natural.h);
+      const n6 = (v) => +v.toFixed(6);
+      const ax = ((l + r) / 2 - 0.5) * fw;
+      const ay = ((t + b) / 2 - 0.5) * fh;
+      tf = `translate(${L(ax)},${L(ay)}) matrix(${n6(Math.cos(an))},${n6(Math.sin(an) / q)},${n6(-Math.sin(an) * q)},${n6(Math.cos(an))},0,0) translate(${L(-ax)},${L(-ay)}) ${tf}`.trim();
+    }
     const op = a && a.a ? `;opacity:${+(1 - a.a).toFixed(4)}` : '';
-    return `<div ${data} class="img${e.background ? ' bg' : ''}" style="${pos(e.rect, L)}${op}">${defs}<img src="${esc(url)}" style="left:${L(-l * fw)};top:${L(-t * fh)};width:${L(fw)};height:${L(fh)}${e.turn ? `;transform:scale(${e.turn.h ? -1 : 1},${e.turn.v ? -1 : 1})` : ''}${filt}"></div>`;
+    return `<div ${data} class="img${e.background ? ' bg' : ''}" style="${pos(e.rect, L)}${op}">${defs}<img src="${esc(url)}" style="left:${L(-l * fw)};top:${L(-t * fh)};width:${L(fw)};height:${L(fh)}${tf ? `;transform:${tf}` : ''}${filt}"></div>`;
   }
   if (e.type === 'text') {
     const f = e.font;

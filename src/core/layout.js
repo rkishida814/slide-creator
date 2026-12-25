@@ -1,6 +1,7 @@
 // 配置の計算。layout.yaml（テンプレート展開済み）を受け取り、各ノードの枠と、
 // 描く要素（rect / image / text）の絶対座標をキャンバスの単位で返す。
 // ファイルやブラウザに依存しない（ブラウザ版でもそのまま使う）。
+import { spinOf, covers, subCrop } from './spin.js';
 import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, graphOut, isBgTree, imageAdjOf, imageTurnOf } from './units.js';
 import { barPx, sbStyle, fmtLen, sbNatXY } from './scalebar.js';
 import { ptsBounds } from './linegeom.js';
@@ -284,10 +285,16 @@ function layoutImage(node, rect, style, path, ctx) {
     return;
   }
   let [l, t, r, b] = node.crop || [0, 0, 1, 1];
-  if (!(0 <= l && l < r && r <= 1 && 0 <= t && t < b && b <= 1)) {
+  // トリミングの中の回転。回しているときは、crop が 0〜1 の外に出ていてもよい（spin.js）
+  const spinErrs = [];
+  const spin = spinOf(node, spinErrs);
+  for (const m of spinErrs) ctx.issues.push({ level: 'error', path, msg: m });
+  if (!(l < r && t < b && (spin || (0 <= l && r <= 1 && 0 <= t && b <= 1)))) {
     ctx.issues.push({ level: 'error', path, msg: `crop は [左, 上, 右, 下] の割合（0〜1、左<右、上<下）: ${JSON.stringify(node.crop)}` });
     [l, t, r, b] = [0, 0, 1, 1];
   }
+  if (spin && !covers([l, t, r, b], nat, spin, 2e-4)) ctx.issues.push({ level: 'warn', path, msg: `画像を ${spin} 度回すと、トリミングの枠に欠けが出る: ${src}` });
+  const crop0 = [l, t, r, b];
   const srcW = (r - l) * nat.w; // 切り抜き後の画素数
   const srcH = (b - t) * nat.h;
   const imgAspect = srcW / srcH;
@@ -322,7 +329,7 @@ function layoutImage(node, rect, style, path, ctx) {
   const adj = imageAdjOf(node, adjErrs);
   const turn = imageTurnOf(node, adjErrs);
   for (const m of adjErrs) ctx.issues.push({ level: 'error', path, msg: m });
-  ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, fit, align, valign, crop: [l, t, r, b], natural: nat, dpi: Math.round(dpi), ...(adj ? { adj } : {}), ...(turn ? { turn } : {}) });
+  ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, fit, align, valign, crop: spin ? subCrop(crop0, [l, t, r, b], nat, spin) : [l, t, r, b], ...(spin ? { spin } : {}), natural: nat, dpi: Math.round(dpi), ...(adj ? { adj } : {}), ...(turn ? { turn } : {}) });
   const bd = ctx.bg ? null : borderEl(node.image_border, disp, path, 'image', ctx);
   if (bd) ctx.borders.push(bd);
   // スケールバー：元画像の画素の位置を、表示している画像の位置に直して描く
