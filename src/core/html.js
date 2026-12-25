@@ -7,8 +7,8 @@ import { lumMap } from './units.js';
 // フォントは、英数字（英語）用と日本語用を別々に選ぶ（font.family と font.family_ja）。
 // 日本語の字（かな・漢字・全角の記号）は日本語用、それ以外は英語用のフォントで書く。PPTX でも同じに分ける
 export const DEFAULT_FONT = 'Helvetica';
-export const DEFAULT_FONT_JA = 'BIZ UDゴシック';
-export const JA_FONTS = ['BIZ UDゴシック', 'BIZ UDPゴシック', 'ヒラギノ角ゴシック', 'Noto Sans JP', 'メイリオ'];
+export const DEFAULT_FONT_JA = 'BIZ UDPゴシック';
+export const JA_FONTS = ['BIZ UDPゴシック', 'BIZ UDゴシック', 'ヒラギノ角ゴシック', 'Noto Sans JP', 'メイリオ'];
 // 英語用には、日本語のフォントも選べる（Helvetica・Arial・Times New Roman は英語用だけ）
 export const FONTS = [...JA_FONTS, 'Helvetica', 'Arial', 'Times New Roman'];
 // css：ブラウザで使う名前、pptx：PowerPoint に書く名前、web：手元に無いとき Google Fonts から読み込む名前

@@ -123,7 +123,7 @@ node bin/slide.js import my-poster --node s1/fig --from fig_intro   # fig_intro/
 ```yaml
 canvas: {width: 25.4, height: 19.05, unit: cm}   # 1枚の大きさ（これが PowerPoint の標準の 4:3）。unit は cm / mm / in / pt / px
 defaults:                                          # 全体の既定（下の「引き継ぐ設定」）
-  font: {size: 24, family: Helvetica, family_ja: BIZ UDゴシック}
+  font: {size: 24, family: Helvetica, family_ja: BIZ UDPゴシック}
 check: {min_dpi: 150}                              # これ未満の画像を警告
 templates: {...}                                   # この文書の中だけで使う型（templates/ フォルダと同じ形）
 
@@ -238,8 +238,8 @@ slides:
 - PPTX の文字の大きさ（pt）は、設定ファイルに書いた値のまま書き出す。スライドの大きさ（`canvas`）が違うほかの PowerPoint ファイルへスライドを貼り付けると、PowerPoint が中身ごと拡大・縮小し、文字の大きさも変わることがある。貼り付け先があるときは、「スライド全体」の「用紙」か幅・高さで、貼り付け先のスライドの大きさに合わせておく（標準の 4:3 は 25.4 × 19.05 cm、16:9 は 33.867 × 19.05 cm）
 - 文字の折り返しとはみ出しの判定は Chrome で測る。PowerPoint とはフォントの寸法が少し違うため、ぎりぎりの枠では PPTX 側だけはみ出すことがある
 - フォントは英語用（`font.family`）と日本語用（`font.family_ja`）を別々に選ぶ。日本語の字（かな・漢字・全角の記号）は日本語用、それ以外（英数字など）は英語用のフォントで書く。PPTX でも同じに分けて書く（英語用は latin、日本語用は ea）
-  - 英語用：BIZ UDゴシック・BIZ UDPゴシック・ヒラギノ角ゴシック・Noto Sans JP・メイリオ・Helvetica・Arial・Times New Roman（既定は Helvetica）
-  - 日本語用：BIZ UDゴシック・BIZ UDPゴシック・ヒラギノ角ゴシック・Noto Sans JP・メイリオ（既定は BIZ UDゴシック）
+  - 英語用：BIZ UDPゴシック・BIZ UDゴシック・ヒラギノ角ゴシック・Noto Sans JP・メイリオ・Helvetica・Arial・Times New Roman（既定は Helvetica）
+  - 日本語用：BIZ UDPゴシック・BIZ UDゴシック・ヒラギノ角ゴシック・Noto Sans JP・メイリオ（既定は BIZ UDPゴシック）
   - PPTX にはフォントそのものは入らない。開く PC にそのフォントが無いと、別のフォントに置き換わる（BIZ UDゴシック・メイリオは Windows に標準で入っている。ヒラギノ角ゴシックは Mac だけ。Helvetica は Windows では Arial などに置き換わることがある）
 - EXIF の回転情報付きの写真は、縦横を入れ替えて計算するが、PPTX での表示は未確認
 - 図形（矢印以外）・表・箇条書きの書式（字下げ）は未対応

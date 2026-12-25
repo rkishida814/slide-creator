@@ -2,7 +2,7 @@
 canvas: {width: 25.4, height: 19.05, unit: cm}   # PowerPoint の標準（4:3）と同じ大きさ
 
 defaults:
-  font: {size: 24, family: Helvetica, family_ja: BIZ UDゴシック}
+  font: {size: 24, family: Helvetica, family_ja: BIZ UDPゴシック}
 
 slides:
   - id: s1
