@@ -474,6 +474,8 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .hm-list[hidden] { display: none; }
 .hm-item { padding: 4px 10px; white-space: nowrap; cursor: pointer; }
 .hm-item:hover { background: #e0e7ff; }
+.hm-item.off { color: #9ca3af; cursor: default; }
+.hm-item.off:hover { background: none; }
 
 /* 揃える道具の真ん中：ボックスでは点、スケールバーでは真ん中を合わせるボタン */
 .align-bar .ab-mid { display: inline-flex; align-items: center; justify-content: center; }

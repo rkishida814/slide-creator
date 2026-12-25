@@ -6,7 +6,7 @@ import { isGraphSrc, editGraph } from './graph.js';
 import { parse, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { openCrop } from './crop.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
-import { sbStyle, metersPerPx, barPx } from '../src/core/scalebar.js';
+import { sbStyle, metersPerPx, barPx, sbPeer } from '../src/core/scalebar.js';
 import { $, S, findBox, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, DEFAULT_SIZE, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
@@ -1794,7 +1794,13 @@ function scalebarCtx(box) {
     } else scales.push({ ptPerMeter, names: [name], bars: [bar] });
   }
   const scaleRefs = scales.map((x) => ({ ptPerMeter: x.ptPerMeter, label: `${x.bars.join('／')}（${x.names.join('、')}）` }));
-  return { ptPerNatural, sbPresets, scaleRefs };
+  // ほかのページの、同じ場所の画像のバー（位置を合わせる相手。大きさは pt）
+  const pt = (v) => (v / PER_INCH[u]) * 72;
+  const sbPages = (S.layout.slides || []).map((s, i) => ({ s, label: `${i + 1}ページ` })).filter((x) => x.s.id !== slide?.id).map(({ s, label }) => {
+    const p = e && sbPeer(s, e.rect);
+    return { label, peer: p ? { w: pt(p.w), h: pt(p.h), x: pt(p.x), y: pt(p.y), len: pt(p.len) } : null };
+  });
+  return { ptPerNatural, sbPresets, sbPages, scaleRefs };
 }
 // 画像の名前から、区別に要らない部分を除いた短い名前。{ 名前: 短い名前 }
 // 名前を _ で区切り、半分を超える名前に出てくる区切りを除く（拡張子も除く）

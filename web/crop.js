@@ -1,11 +1,11 @@
 // トリミング画面。元画像の上で範囲を動かし、[左, 上, 右, 下]（0〜1）を返す。
 // 戻り値：{ crop: 配列 | 'clear'（全体）, fit: 収め方, ... }（適用）/ { remove: true }（画像を削除）/ null（戻る）
-import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_DEFAULT, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
+import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_DEFAULT, sbNatXY, sbRelXY, sbPeerWhy } from '../src/core/scalebar.js';
 
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, scaleRefs = [], otherImages = 0, cropFrom = [], boxFitOpt = false, graphSwitch = false }) {
+export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, sbPages = [], scaleRefs = [], otherImages = 0, cropFrom = [], boxFitOpt = false, graphSwitch = false }) {
   const dlg = $('#crop-dialog');
   const areaEl = $('#crop-area');
   const img = $('#crop-img');
@@ -613,6 +613,44 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   };
   const presetItems = [...(ownLabel ? [{ label: ownLabel, own: true }] : []), ...(sbPresets || [])];
   hoverMenu(presetSel, presetItems.map((p) => p.label), (i) => (presetItems[i].own ? applyOwn() : applyPreset(presetItems[i])));
+  // 別のページの、同じ場所の画像のバーと同じ位置にする。大きさは、いまの範囲と収め方で決まる、スライドでの大きさ（pt）で比べる
+  const pageGeom = () => {
+    const px = !sb ? null : calibLocked && calib ? barPx({ ...sb, calib }) : draftPxOf();
+    const k = ptPerNatNow();
+    if (!px || !k) return null;
+    let [vl, vt, vr, vb] = [l, t, r, b]; // 実際に見える範囲（「ボックスいっぱいに広げる」では、はみ出す分が切れる）
+    let kx = k;
+    let ky = k;
+    if (boxSel.value === 'none' && cellPt && fitSel.value === 'cover') {
+      const c = coverPt || cellPt;
+      const head = (pos) => (pos === 'left' || pos === 'top' ? 0 : pos === 'right' || pos === 'bottom' ? 1 : 0.5);
+      const w = Math.min(r - l, c.w / (k * natural.w));
+      const h = Math.min(b - t, c.h / (k * natural.h));
+      vl = l + (r - l - w) * head(align);
+      vt = t + (b - t - h) * head(valign);
+      vr = vl + w;
+      vb = vt + h;
+    } else if (boxSel.value === 'none' && cellPt && fitSel.value === 'stretch') {
+      ky = cellPt.h / ((b - t) * natural.h);
+    }
+    return { vl, vt, kx, ky, w: (vr - vl) * natural.w * kx, h: (vb - vt) * natural.h * ky, len: px * kx };
+  };
+  const pageWhy = (i) => {
+    const g = pageGeom();
+    return g ? sbPeerWhy(g, sbPages[i].peer) : 'この画像にバーがない';
+  };
+  const applyPage = (i) => {
+    const g = pageGeom();
+    if (!g || pageWhy(i)) return;
+    const { peer } = sbPages[i];
+    const r5 = (v) => Math.round(v * 100000) / 100000;
+    sb.x = r5(g.vl + peer.x / (natural.w * g.kx));
+    sb.y = r5(g.vt + peer.y / (natural.h * g.ky));
+    setTarget('sb');
+    drawSB();
+  };
+  $('#sb-page-row').hidden = !sbPages.length;
+  hoverMenu($('#sb-page'), sbPages.map((p) => p.label), applyPage, pageWhy);
   // 選んだ画像と同じスケール（スライドの上で 1 m が何 pt か）になるように、範囲の中心を保って範囲を広げる／狭める。
   // 画像からはみ出す分は、範囲を内側へずらす。画像全体でも足りないときは変えない
   const applyScale = (ref) => {
@@ -782,7 +820,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
 
   // プルダウンの代わりの一覧：押すと開き、項目にマウスを乗せると apply(i) でその設定を画面に出す（離れたら開いたときの状態に戻す）。
   // 項目を押すと、その設定に決める。一覧の外を押すと閉じて元に戻す
-  function hoverMenu(sel, labels, apply) {
+  // why(i)：その項目を使えない理由（使えるなら null）。一覧を開くたびに調べ、使えない項目は理由を添えてグレーにする
+  function hoverMenu(sel, labels, apply, why) {
     sel.hidden = true;
     let w = sel._hm;
     if (!w) {
@@ -815,9 +854,10 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
       it.textContent = text;
       it.onmouseenter = () => {
         restore(saved);
-        apply(i);
+        if (!it.classList.contains('off')) apply(i);
       };
       it.onclick = () => {
+        if (it.classList.contains('off')) return;
         restore(saved);
         apply(i);
         close(true);
@@ -829,6 +869,13 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     btn.onclick = () => {
       if (!list.hidden) return close(false);
       saved = snap();
+      if (why) {
+        [...list.children].forEach((it, i) => {
+          const no = why(i);
+          it.classList.toggle('off', !!no);
+          it.textContent = labels[i] + (no ? `（${no}）` : '');
+        });
+      }
       // 一覧は、開いた位置に固定する。項目にマウスを乗せて設定を画面に出すと、画面の欄が出入りして一覧が動き、
       // マウスの下の項目が入れ替わって、出す・戻すを繰り返していた（画面が揺れ続けた）
       const br = btn.getBoundingClientRect();

@@ -1,6 +1,6 @@
 // プレビュー上のスケールバー選択・移動・書式パネル・整列
 import { setProp } from './edit.js';
-import { sbStyle, SB_DEFAULT, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
+import { sbStyle, SB_DEFAULT, sbNatXY, sbRelXY, sbPeer, sbPeerWhy } from '../src/core/scalebar.js';
 import { findBox, S, $, h, curSlide, status, numEl, selectEl } from './state.js';
 import { canvasPoint, placeIn, applyView, setSel, hover } from './preview.js';
 import { fileChanged } from './history-split.js';
@@ -348,6 +348,14 @@ export function buildSbSupport(paths, key) {
     line(lab('文字'), size, h('span', 'pad-unit', 'pt'), lab('太字', 'pad-gap'), bold),
     line(lab('バーの太さ'), width, h('span', 'pad-unit', 'pt'), lab('数値とバーの間', 'pad-gap'), gap, h('span', 'pad-unit', 'pt')),
   );
+  // 別のページと同じ位置にする（1 回だけ写す。連動はしない）。使えないページは、理由を添えてグレーにする
+  const pages = sbPageMatches();
+  if (pages.length) {
+    const sel = selectEl([['', '選ぶ…'], ...pages.map((m) => [m.page, `${m.page}ページ${!m.moves.length ? `（${m.whys}）` : m.moves.length < m.total ? `（${m.total} 個中 ${m.moves.length} 個）` : ''}`])], '', (v) => v && sbMatchPage(+v));
+    pages.forEach((m, i) => (sel.options[i + 1].disabled = !m.moves.length));
+    sel.title = '選んだページの、同じ場所にある画像のスケールバーと同じ位置に動かす（1 回だけ。画像の大きさとバーの長さが同じときだけ使える）';
+    body.append(line(lab('同じ位置にするページ'), sel));
+  }
   mountSupport(el, head, body, key, prevPos, () => sbUnionRect());
 }
 // パネルを置き、畳む・開く・動かす仕組みを付ける（線のパネルと同じ動き）。rectFn は、パネルを避けて置く範囲
@@ -477,6 +485,34 @@ export async function runSbAlign(kind) {
   const st = sbAlignState()[kind];
   if (!st?.ok) return;
   await sbMoveWrite(st.items.map((it) => ({ path: it.path, dx: it.dx, dy: it.dy })));
+}
+
+// 別のページの、同じ場所の画像のバーと位置を合わせる：ページごとに、選んだバーそれぞれの動く量と、動かせない理由を求める
+function sbPageMatches() {
+  const cur = curSlide();
+  const mine = sbSelList().map((p) => ({ path: p, L: sbLineRect(p), I: sbImageEl(p)?.rect, rg: sbRange(p) })).filter((m) => m.L && m.I && m.rg);
+  return (S.layout?.slides || []).map((slide, i) => ({ slide, page: i + 1 })).filter((x) => x.slide.id !== cur?.id).map(({ slide, page }) => {
+    const items = mine.map((m) => {
+      const peer = sbPeer(slide, m.I);
+      let why = sbPeerWhy({ w: m.I.w, h: m.I.h, len: m.L.w }, peer);
+      if (why) return { path: m.path, why };
+      const dx = m.I.x + peer.x - m.L.x;
+      const dy = m.I.y + peer.y - (m.L.y + m.L.h / 2);
+      if (Math.abs(dx) < 1e-3 && Math.abs(dy) < 1e-3) why = 'もう同じ位置';
+      else if (dx < m.rg.lx - 1e-3 || dx > m.rg.hx + 1e-3 || dy < m.rg.ly - 1e-3 || dy > m.rg.hy + 1e-3) why = '文字が画像からはみ出す';
+      return { path: m.path, dx, dy, why };
+    });
+    const moves = items.filter((x) => !x.why);
+    const whys = [...new Set(items.filter((x) => x.why).map((x) => x.why))].join('、');
+    return { page, moves, total: items.length, whys };
+  });
+}
+async function sbMatchPage(page) {
+  const m = sbPageMatches().find((x) => x.page === page);
+  if (!m || !m.moves.length) return;
+  await sbMoveWrite(m.moves);
+  const rest = m.total - m.moves.length;
+  status(`スケールバー ${m.moves.length} 個を、${page}ページと同じ位置にしました（⌘Z で戻せます）${rest ? `。${rest} 個は動かしていません（${m.whys}）` : ''}`);
 }
 
 // パネルの中の名前の列の幅を、いちばん長い名前に合わせる

@@ -110,3 +110,31 @@ export function sbRelXY(x, y, crop) {
   const r5 = (v) => Math.round(v * 100000) / 100000;
   return { x: r5((x - l) / (r - l)), y: r5((y - t) / (b - t)), frame: 'crop' };
 }
+
+// ---- 別のページの、同じ場所にある画像のスケールバーと位置を合わせる
+// スライド（配置を計算したもの）の中で、範囲 rect と同じ場所にある画像と、そのバー。
+// 「同じ場所」は、重なりが、小さいほうの面積の半分を超える画像のうち、重なりがいちばん大きいもの。
+// 返す値：{ w, h（画像の大きさ）, x, y（画像の左上から、線の左端・線の真ん中まで）, len（線の長さ） }。画像かバーが無ければ null
+export function sbPeer(slide, rect) {
+  let best = null;
+  for (const e of slide?.elements || []) {
+    if (e.type !== 'image' || e.background || e.icon) continue;
+    const w = Math.min(e.rect.x + e.rect.w, rect.x + rect.w) - Math.max(e.rect.x, rect.x);
+    const h = Math.min(e.rect.y + e.rect.h, rect.y + rect.h) - Math.max(e.rect.y, rect.y);
+    if (w <= 0 || h <= 0 || w * h <= 0.5 * Math.min(e.rect.w * e.rect.h, rect.w * rect.h)) continue;
+    if (!best || w * h > best.a) best = { a: w * h, e };
+  }
+  const bar = best && slide.elements.find((e) => e.type === 'scalebar' && e.path === best.e.path);
+  if (!bar) return null;
+  const I = best.e.rect;
+  return { w: I.w, h: I.h, x: Math.min(bar.x1, bar.x2) - I.x, y: bar.y - I.y, len: Math.abs(bar.x2 - bar.x1) };
+}
+// 位置を合わせられない理由（合わせられるなら null）。画像の大きさか、バーの長さが違うものは、合わせても揃わないので使えない。
+// 差が 2% 未満なら同じとみなす（段の高さや較正の、わずかな丸めの差があるため）
+export function sbPeerWhy(mine, peer) {
+  const same = (a, b) => Math.abs(a - b) < 0.02 * Math.max(a, b);
+  if (!peer) return '同じ場所にバーがない';
+  if (!same(mine.w, peer.w) || !same(mine.h, peer.h)) return '画像の大きさが違う';
+  if (!same(mine.len, peer.len)) return 'バーの長さが違う';
+  return null;
+}
