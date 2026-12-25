@@ -379,11 +379,12 @@ function textFormat(b) {
   if (typeof font.color === 'string') font.color = font.color.toUpperCase();
   return { font, inline };
 }
-// a の文字の書式に b を合わせるための書き換え [[項目, 値], …]。a に文字が無ければ、何もしない（[]）。
-// b に文字が無くても書いておく（これから入れる文字が、同じ書式になるように）
+// a の文字の書式に b を合わせるための書き換え [[項目, 値], …]。
+// a・b に文字が無くても、設定どうしを比べて書く（これから入れる文字が、同じ書式になるように）
 function textFormatPairs(a, b) {
-  if (!hasBoxText(a.node) || !['text', 'empty', 'image'].includes(b.kind)) return [];
+  if (!['text', 'empty', 'image'].includes(b.kind)) return [];
   const bn = b.node || {};
+  const an = a.node || {};
   const pairs = [];
   const fa = textFormat(a).font;
   const { font: fb, inline } = textFormat(b);
@@ -399,28 +400,29 @@ function textFormatPairs(a, b) {
   }
   if (text !== text0) pairs.push(['text', text]);
   for (const [k, def] of [['line_height', 1.2], ['para_space', 0]]) {
-    const v = a.node[k] ?? a.inherited?.[k] ?? def;
+    const v = an[k] ?? a.inherited?.[k] ?? def;
     if (v !== (bn[k] ?? inh[k] ?? def)) pairs.push([k, v === (inh[k] ?? def) ? undefined : v]);
   }
-  const bg = plain(a.node.text_bg);
+  const bg = plain(an.text_bg);
   if (!sameVal(bg, plain(bn.text_bg))) pairs.push(['text_bg', bg ?? undefined]);
   return pairs;
 }
-// 合わせる先：文字の余白と書式は、選んだ順でいちばん先の、文字のあるボックス。画像の余白は、いちばん先の、画像のあるボックス。
-// どちらも無ければ、その項目はそろえない（文字も画像も無ければ、最初に選んだボックスの文字の余白だけ）
+// 合わせる先：文字の余白と書式は、選んだ順でいちばん先の、文字のあるボックス（どれにも文字が無ければ、最初に選んだボックス）。
+// 画像の余白は、いちばん先の、画像のあるボックス（無ければそろえない）。
+// 文字の無いボックスどうしでも、これから入れる文字の書式が違えばそろえる
 function padAlignRefs(bs) {
-  const text = bs.find((b) => hasBoxText(b.node)) || null;
+  const text = bs.find((b) => hasBoxText(b.node)) || bs[0];
   const image = bs.find((b) => b.node?.image != null) || null;
-  return { text, image, pad: text || (image ? null : bs[0]) };
+  return { text, image };
 }
 function padAlignPairs(refs, b) {
   const pairs = [];
-  for (const [key, a] of [['padding', refs.pad], ['image_padding', refs.image]]) {
+  for (const [key, a] of [['padding', refs.text], ['image_padding', refs.image]]) {
     if (!a || a === b) continue;
     const v = boxPad4(a, key);
     if (!padEq(boxPad4(b, key), v)) pairs.push([key, padForNode(b, key, v)]);
   }
-  return refs.text && refs.text !== b ? [...pairs, ...textFormatPairs(refs.text, b)] : pairs;
+  return refs.text !== b ? [...pairs, ...textFormatPairs(refs.text, b)] : pairs;
 }
 function padAlignState(bs) {
   if (bs.length < 2 || bs.some((b) => !b.src || b.kind === 'arrow')) return { ok: false, why: 'ボックスだけを選んでください' };
@@ -818,7 +820,7 @@ export const ALIGN_ICONS = {
 const ALIGN_TITLES = {
   plotH: 'グラフの、有意差の記号などを含めたプロットの高さ（記号のいちばん上から横軸まで）を、最初に選んだグラフに揃える。縦軸の長さのみ増減し、軸ラベルや下の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
   plotW: 'グラフのプロットの幅（横軸の長さ）を、最初に選んだグラフに揃える。横軸の長さのみ増減し、軸ラベルや左の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
-  pad: '文字の余白・画像の余白と、文字の書式（大きさ・色・光彩・太字・斜体・フォント・下地・行間・段落の間隔）を、最初に選んだボックスと同じにする（文字の書式は、選んだ中でいちばん先の、文字のあるボックスに合わせる）。一部の文字だけに付けた書式は残す',
+  pad: '文字の余白・画像の余白と、文字の書式（大きさ・色・光彩・太字・斜体・フォント・下地・行間・段落の間隔）を、最初に選んだボックスと同じにする（文字の書式は、選んだ中でいちばん先の、文字のあるボックスに合わせる。どれにも文字が無ければ、最初に選んだボックス）。一部の文字だけに付けた書式は残す',
   distH: '左右に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   distV: '上下に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   pairH: '左右の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',
