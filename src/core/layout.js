@@ -321,6 +321,10 @@ function layoutImage(node, rect, style, path, ctx) {
     const sizeU = convert(st.size, 'pt', u);
     const bx1 = X(x0);
     const bx2 = X(x0 + px);
+    // 線が、表示している画像の外にあるバーは描かない（隣のボックスに重なり、マウスを乗せると印が出たり、書き出しに混ざったりするため）
+    const ex = disp.w * 0.001;
+    const ey = disp.h * 0.001;
+    if (bx2 < disp.x - ex || bx1 > disp.x + disp.w + ex || Y(y0) < disp.y - ey || Y(y0) > disp.y + disp.h + ey) return;
     const wu = convert(st.width, 'pt', u);
     const label = st.hideText ? '' : (sb.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : String(sb.label ?? ''));
     ctx.elements.push({

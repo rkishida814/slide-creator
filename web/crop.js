@@ -573,8 +573,10 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     setSbOn(true);
     sb = { ...(sb || {}) };
     // ほかのバーの位置：トリミングした範囲の中の割合なら、この画像の今の範囲の中の同じ割合にする
-    if (src.x != null && src.y != null) Object.assign(sb, src.frame === 'crop' ? { x: l + src.x * (r - l), y: t + src.y * (b - t) } : { x: src.x, y: src.y });
-    else if (sb.x == null) Object.assign(sb, { x: 0.05, y: 0.92 });
+    // （範囲の外にあるバーの位置は写さない。写すと、この画像でもバーが見えない所に置かれる）
+    const outside = src.frame === 'crop' && (src.x < 0 || src.x > 1 || src.y < 0 || src.y > 1);
+    if (src.x != null && src.y != null && !outside) Object.assign(sb, src.frame === 'crop' ? { x: l + src.x * (r - l), y: t + src.y * (b - t) } : { x: src.x, y: src.y });
+    else if (sb.x == null) Object.assign(sb, { x: l + 0.05 * (r - l), y: t + 0.92 * (b - t) });
     if (src.len > 0 && src.unit) {
       Object.assign(sb, { len: src.len, unit: src.unit });
       setLenStr(fmtLen(src.len, src.unit));

@@ -1625,6 +1625,9 @@ export async function cropDialog(box, node, el) {
     if (el && b) before.set(p, { disp: el.rect, cell: el.cell, crop: Array.isArray(b.node?.crop) && b.node.crop.length === 4 ? b.node.crop.map(Number) : [0, 0, 1, 1] });
   }
   await editMany(box, pairs);
+  if (result.scalebar && !curSlide().elements.some((e) => e.type === 'scalebar' && e.path === box.path)) {
+    status('スケールバーがトリミングの範囲の外にあるので、スライドには表示しません（表示するには、トリミング画面でバーを範囲の中へ動かしてください）');
+  }
   if (!result.boxFit || result.boxFit === 'none') {
     await keepCroppedInPlace(cropPaths, before);
     await snapCoverHeights(cropPaths);
