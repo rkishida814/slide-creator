@@ -73,10 +73,32 @@ function dirAlignPlan(a, b, kind, ax) {
     }
     return movePlan(b, ax === 'x' ? 'cols' : 'rows', d, rect);
   }
-  if (!ALIGN_DIR[kind]) return alignPlan(a, b, kind);
+  if (!ALIGN_DIR[kind]) return keepSizePlan(a, b, kind);
   const e = dirEdge(alignRectOf(a), alignRectOf(b), kind);
   if (!e) return { rect: b.rect, none: true };
   return alignPlan(a, b, e);
+}
+// 高さ・幅を揃えるボックス b が、文字（または画像）の大きさに自動で合わせる設定のとき：そのままでは、揃えた直後に
+// 自動で元の大きさに戻るので、b のその設定を外してから（split_below: false）揃える。
+// 文字が入りきらない大きさには揃えられない（null）。自動で合わせる向きが違う・自動で合わせないボックスは、何もしない
+function keepSizePlan(a, b, kind) {
+  const plan = alignPlan(a, b, kind);
+  if (kind !== 'h' && kind !== 'w') return plan;
+  const dir = kind === 'h' ? 'rows' : 'cols';
+  const n = b.node || {};
+  const text = b.kind === 'text' && !!String(n.text ?? '').trim();
+  const image = b.kind === 'image' && n.split_target === 'image';
+  if (!plan || plan.none || b.free || !b.src || n.split_below === false || !(text || image)) return plan;
+  if ((['left', 'right'].includes(n.split_side) ? 'cols' : 'rows') !== dir) return plan;
+  const need = text && dir === 'rows' ? textNeed(b) : null;
+  if (need != null && need > a.rect.h + 0.01) return null;
+  return {
+    ...plan,
+    run: () => {
+      setProp(S.files[b.src.file].doc, b.src.path, 'split_below', false);
+      return plan.run();
+    },
+  };
 }
 export function alignPlan(a, b, kind) {
   const r = b.rect;
