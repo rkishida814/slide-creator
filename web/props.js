@@ -8,7 +8,7 @@ import { scaleLengths, canvasFactors } from '../src/core/resize-canvas.js';
 import { openCrop } from './crop.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
 import { sbStyle, metersPerPx, barPx, sbPeer } from '../src/core/scalebar.js';
-import { $, S, findBox, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, DEFAULT_SIZE, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
+import { $, S, findBox, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
 import { fitBoxesToCrop } from './boxfit.js';
@@ -787,8 +787,10 @@ const RATIOS = [
 ];
 let lockRatio = true;
 let scaleContent = true; // スライドの大きさを変えるとき、中身も同じ割合で変える
+let scaleFont = false; // そのとき、テキストのフォントサイズも同じ割合で変える
 try {
   lockRatio = localStorage.getItem('slide-creator.lockRatio') !== '0';
+  scaleFont = localStorage.getItem('slide-creator.scaleFont') === '1';
 } catch {
   /* 使えなければ固定のまま */
 }
@@ -808,6 +810,7 @@ function renderGlobal() {
   const set = async (pairs) => {
     const to = { width: W, height: H, unit, ...Object.fromEntries(pairs) };
     const o = canvasFactors({ width: W, height: H, unit }, to, scaleContent && !pairs.some(([k]) => k === 'unit'));
+    if (!scaleFont) o.kt = 1;
     const same = [o.kx, o.ky, o.unitK].every((k) => Math.abs(k - 1) < 1e-9);
     for (const [k, v] of pairs) setProp(doc, ['canvas'], k, v);
     if (same) return fileChanged('layout.yaml');
@@ -819,7 +822,7 @@ function renderGlobal() {
       S.files[f].dirty = S.files[f].text !== S.saved?.[f];
     }
     await fileChanged('layout.yaml');
-    if (scaleContent && !pairs.some(([k]) => k === 'unit')) status(`図全体を ${Math.round(o.km * 1000) / 10}% にしました。文字と線の太さも同じ割合です（⌘Z で戻せます）`);
+    if (scaleContent && !pairs.some(([k]) => k === 'unit')) status(`図を ${Math.round(o.km * 1000) / 10}% にしました。テキストのフォントサイズは${scaleFont ? '同じ割合で変えました' : 'そのままです'}（⌘Z で戻せます）`);
   };
 
   // 枠を編集しているあいだは折りたたむ。選ぶ枠が変わったときだけ開閉を決め直し、それ以外は利用者の開閉を保つ
@@ -875,8 +878,21 @@ function renderGlobal() {
     }
   });
 
-  const contentIn = checkEl('中身も拡大・縮小する', scaleContent, (v) => (scaleContent = v));
-  contentIn.title = '入：写真・余白・文字・線の太さも同じ割合で変え、図全体を拡大・縮小する。切：スライドの枠だけを変え、中身の長さ（cm など）と文字の大きさは変えない';
+  const contentIn = checkEl('中身も拡大・縮小する', scaleContent, (v) => {
+    scaleContent = v;
+    fontIn.querySelector('input').disabled = !v;
+  });
+  contentIn.title = '入：スライドの大きさを変えたとき、写真・余白・線の太さも同じ割合で変える。切：スライドの枠だけを変え、中身は変えない';
+  const fontIn = checkEl('テキストのフォントサイズをスケールする', scaleFont, (v) => {
+    scaleFont = v;
+    try {
+      localStorage.setItem('slide-creator.scaleFont', v ? '1' : '0');
+    } catch {
+      /* 保存できなくても動く */
+    }
+  });
+  fontIn.title = '入：スライドの大きさを変えたとき、フォントサイズも写真と同じ割合で変える。切：フォントサイズ（pt）は変えない';
+  fontIn.querySelector('input').disabled = !scaleContent;
 
   const paperHit = PAPERS.findIndex(([, w, hh]) => Math.abs(w - toCm(W)) < 0.05 && Math.abs(hh - toCm(H)) < 0.05);
   const paperOpts = [...(paperHit < 0 ? [['', 'ユーザー設定']] : []), ...PAPERS.map(([l, w, hh], i) => [String(i), `${l}（${w} × ${hh} cm）`])];
@@ -894,11 +910,7 @@ function renderGlobal() {
     row('', lockIn),
     row('用紙', paperIn),
     row('', contentIn),
-    row('文字の大きさ', h2(numEl(getJS(doc, ['defaults', 'font', 'size']) ?? DEFAULT_SIZE, '', (v) => {
-      if (!(+v > 0)) return;
-      setProp(doc, ['defaults'], ['font', 'size'], +v);
-      fileChanged('layout.yaml');
-    }), 'pt')),
+    row('', fontIn),
   );
   body.append(...bgRows(getJS(doc, ['background']), (v) => {
     setProp(doc, [], 'background', v);

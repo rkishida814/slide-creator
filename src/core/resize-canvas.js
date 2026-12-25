@@ -1,6 +1,7 @@
 // スライドの大きさ（canvas）を変えるとき、図全体を相似に拡大・縮小する（写真・余白・文字・線の太さ・光彩・スケールバーのすべて）。
 //   横の長さは幅の比（kx）、縦の長さは高さの比（ky）で変える。余白とポイントで決めるものは、短い辺の比（km）で変える。
 //   縦横比が同じなら 3 つは等しく、見た目は元と同じ形になる。縦横比が違えば、どのボックスもスライドの中で占める割合を保つ
+//   フォントサイズ（スケールバーの数値・グラフの文字の倍率も）と、文字に付く光彩・段落の間隔は、kt 倍にする（1 なら pt のまま）
 //   書いていない項目は既定の値（余白 0.5 cm、線 3 pt など）で描かれるので、変えた後の値を書き込む
 // YAML の文書（Document）をその場で書き換える（コメントと書き方を残す）。ファイルに依存しない。
 import { convert } from './units.js';
@@ -8,6 +9,8 @@ import { ARROW_DEFAULT } from './layout.js';
 import { SB_DEFAULT } from './scalebar.js';
 
 const r3 = (v) => +v.toFixed(3);
+// ポイントの値。縮めてから元の大きさに戻したときの丸めの差（16.001 など）は、0.1 pt 刻みの値に直す
+const rp = (v) => (Math.abs(v - Math.round(v * 10) / 10) < 0.0025 ? Math.round(v * 10) / 10 : r3(v));
 const r4 = (v) => +v.toFixed(4);
 // 数値（キャンバスの単位）と、"3cm" のような単位付きの長さを k 倍にする。読めない値はそのまま
 function scaled(v, k, unitK) {
@@ -19,7 +22,7 @@ function scaled(v, k, unitK) {
 // 文字の中の飾りの、ポイントの値（<size 18>・<space 6>・<glow size="6">・<u img w="2">）を k 倍にする
 function scaledText(t, k) {
   return t
-    .replace(/<(size|space)\s+([\d.]+)(\s*(?:pt)?\s*)>/gi, (_, tag, n, rest) => `<${tag} ${r3(+n * k)}${rest}>`)
+    .replace(/<(size|space)\s+([\d.]+)(\s*(?:pt)?\s*)>/gi, (_, tag, n, rest) => `<${tag} ${rp(+n * k)}${rest}>`)
     .replace(/<glow(\s[^>]*)?>/gi, (m, a = '') => (/\bsize\s*=/i.test(a) ? m.replace(/(\bsize\s*=\s*"?)([\d.]+)/i, (_, p, n) => p + r3(+n * k)) : `<glow${a} size="${r3(6 * k)}">`))
     .replace(/<u\s[^>]*\bimg\s*=[^>]*>/gi, (m) => (/\bw\s*=/i.test(m) ? m.replace(/(\bw\s*=\s*"?)([\d.]+)/i, (_, p, n) => p + r3(+n * k)) : m.replace(/>$/, ` w="${r3(2 * k)}">`)));
 }
@@ -33,10 +36,10 @@ const isGraph = (s) => /\.ya?ml$/i.test(String(s ?? ''));
 /**
  * @param YAML  yaml ライブラリ
  * @param doc   YAML の文書（layout.yaml か、テンプレートのファイル）
- * @param o     { kx, ky, km：倍率, unitK：数値だけに掛ける、単位の換算（単位を変えるとき） }
+ * @param o     { kx, ky, km：倍率, kt：フォントサイズの倍率（省略すると km）, unitK：数値だけに掛ける、単位の換算（単位を変えるとき） }
  * @param main  layout.yaml か（文字の大きさの既定を書き込む）
  */
-export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1 }, main = true) {
+export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt = km }, main = true) {
   const resize = Math.abs(km - 1) > 1e-9;
   const setNode = (node, v) => {
     if (v === node.value) return;
@@ -52,23 +55,23 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1 }, m
     } else if (YAML.isSeq(node)) node.items.forEach((x, i) => YAML.isScalar(x) && put(x, () => kOf(i), onlyStr));
   };
   // ポイントの値。書いていなければ、既定の値 def の k 倍を書く
-  const pt = (map, key, def) => {
-    if (!resize) return;
+  const pt = (map, key, def, k = km) => {
+    if (!resize || k === 1) return;
     const v = map.get(key) ?? def;
     if (v == null || !Number.isFinite(+v)) return;
     const n = map.get(key, true);
-    if (YAML.isScalar(n)) setNode(n, r3(+v * km));
-    else map.set(key, r3(+v * km));
+    if (YAML.isScalar(n)) setNode(n, rp(+v * k));
+    else map.set(key, rp(+v * k));
   };
-  const glow = (map) => {
-    if (!resize) return;
+  const glow = (map, k = km) => {
+    if (!resize || k === 1) return;
     const g = map.get('glow', true);
-    if (YAML.isMap(g)) pt(g, 'size', 6);
-    else if (YAML.isScalar(g) && g.value) map.set('glow', doc.createNode({ size: r3(6 * km) }, { flow: true }));
+    if (YAML.isMap(g)) pt(g, 'size', 6, k);
+    else if (YAML.isScalar(g) && g.value) map.set('glow', doc.createNode({ size: rp(6 * k) }, { flow: true }));
   };
   const font = (f) => {
-    pt(f, 'size');
-    glow(f);
+    pt(f, 'size', undefined, kt);
+    glow(f, kt);
   };
   const setLen = (map, key, v) => map.set(key, doc.createNode(v));
 
@@ -86,14 +89,15 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1 }, m
       else if (k === 'border' && YAML.isMap(v)) pt(v, 'width', 1);
       else if (k === 'scalebar') {
         if (!YAML.isMap(v)) continue;
-        for (const x of ['width', 'size', 'gap']) pt(v, x, SB_DEFAULT[x]);
+        for (const x of ['width', 'gap']) pt(v, x, SB_DEFAULT[x]);
+        pt(v, 'size', SB_DEFAULT.size, kt);
         pt(v, 'dx');
         pt(v, 'glow', v.get('color') === 'white' ? null : SB_DEFAULT.glow);
       } else if (k === 'text') {
-        if (resize && YAML.isScalar(v) && typeof v.value === 'string') setNode(v, scaledText(v.value, km));
+        if (resize && kt !== 1 && YAML.isScalar(v) && typeof v.value === 'string') setNode(v, scaledText(v.value, kt));
       } else if (YAML.isMap(v)) walk(v, k === 'root' || k === 'background' ? 'node' : null, k);
       else if (BOTH.has(k)) put(v, () => km);
-      else if (POINTS.has(k)) pt(node, k);
+      else if (POINTS.has(k)) pt(node, k, undefined, k === 'icon_size' ? km : kt);
       else if (k === 'ratio') put(v, () => (dir === 'cols' ? kx : dir === 'rows' ? ky : km), true); // 数値は比率なので変えない
       else if (k === 'gap') put(v, (i) => (dir === 'cols' ? kx : dir === 'rows' ? ky : YAML.isSeq(v) ? (i ? kx : ky) : km));
       else if (key === 'text_bg' && k === 'margin') put(v, () => km);
@@ -127,7 +131,7 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1 }, m
   };
   // テンプレートのファイルは、根がボックスになっている
   walk(doc.contents, main ? null : 'node', null);
-  if (main && resize && doc.getIn(['defaults', 'font', 'size']) == null) doc.setIn(['defaults', 'font', 'size'], r3(24 * km));
+  if (main && resize && kt !== 1 && doc.getIn(['defaults', 'font', 'size']) == null) doc.setIn(['defaults', 'font', 'size'], rp(24 * kt));
 }
 
 // 大きさ・単位の変わり方から、倍率を決める。from・to：{ width, height, unit }。content が false なら、中身の実際の長さは変えない
