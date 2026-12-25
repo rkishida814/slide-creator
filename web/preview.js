@@ -265,6 +265,19 @@ function setupFrame() {
     positionSupport();
     positionAlignBar();
   });
+  // option（Alt）を押しながらホイール：下で拡大、上で縮小（100〜800%）。マウスの下の点を動かさない
+  doc.addEventListener('wheel', (e) => {
+    if (!e.altKey || !e.deltaY) return;
+    e.preventDefault();
+    const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1);
+    const z0 = S.zoom || 1;
+    const z = Math.max(1, Math.min(8, z0 * Math.exp(Math.max(-120, Math.min(120, px)) * 0.0015)));
+    if (z === z0) return;
+    S.extraSpace = null;
+    S.zoomAt = { x: e.clientX, y: e.clientY };
+    setZoom(z);
+    applyView();
+  }, { passive: false });
   // クリックで 1 つ選ぶ。ドラッグで、長方形になるように複数選ぶ。
   // ⌘（cmd。Windows では Ctrl）を押しながらドラッグすると、離した先のボックスと中身を入れ替える
   let drag = null;
@@ -1346,10 +1359,16 @@ export function applyView() {
     S.extraSpace = { w: sx + fw, h: sy + fh };
     S.scrollTarget = null;
   }
+  const at = S.zoomAt;
+  S.zoomAt = null;
   const space = doc.querySelector('.zoom-space');
   const ex = S.extraSpace || { w: 0, h: 0 };
   if (space) Object.assign(space.style, { width: `${Math.max(fw, W + 2 * m, ex.w)}px`, height: `${Math.max(fh, H + 2 * m, ex.h)}px` });
-  if (!t && prev && Math.abs(prev.s - s) > 1e-9) {
+  if (!t && at && prev) {
+    // option＋ホイール：マウスの下の点（スライドの上の位置）を、拡大の前後で同じ場所に置く
+    sx = ((sx + at.x - prev.offX) / prev.s) * s + offX - at.x;
+    sy = ((sy + at.y - prev.offY) / prev.s) * s + offY - at.y;
+  } else if (!t && prev && Math.abs(prev.s - s) > 1e-9) {
     // 見えている左上の点（スライドの上の位置）を、拡大の前後で同じ場所に置く
     // 左上の角がまだ見えているとき（100% から広げるときなど）は、左上の角から右下へ広げる
     const px = (sx - prev.offX) / prev.s;
