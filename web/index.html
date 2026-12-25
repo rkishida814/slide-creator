@@ -20,7 +20,7 @@
   } catch (e) {}
   var q = '?v=' + encodeURIComponent(v || String(Date.now()));
   document.getElementById('main-css').href = 'style.css' + q;
-  var files = ['align.js', 'app.js', 'autofit.js', 'boxfit.js', 'canvas-ops.js', 'copy-mark.js', 'crop.js', 'edit.js', 'graph-axis.js', 'graph.js', 'history-split.js', 'inline-support.js', 'layers-export.js', 'loader.js', 'preview.js', 'props.js', 'scalebar-ui.js', 'source.js', 'state.js', 'tiff.js', 'version.js', '../src/core/html.js', '../src/core/import.js', '../src/core/layout.js', '../src/core/linegeom.js', '../src/core/pptx.js', '../src/core/resize-canvas.js', '../src/core/resolve.js', '../src/core/richtext.js', '../src/core/scalebar.js', '../src/core/units.js', 'scale-sel.js'];
+  var files = ['align.js', 'app.js', 'autofit.js', 'boxfit.js', 'canvas-ops.js', 'copy-mark.js', 'crop.js', 'edit.js', 'graph-axis.js', 'graph.js', 'history-split.js', 'inline-support.js', 'layers-export.js', 'loader.js', 'preview.js', 'props.js', 'scalebar-ui.js', 'source.js', 'state.js', 'tiff.js', 'version.js', 'zoom-pop.js', '../src/core/html.js', '../src/core/import.js', '../src/core/layout.js', '../src/core/linegeom.js', '../src/core/pptx.js', '../src/core/resize-canvas.js', '../src/core/resolve.js', '../src/core/richtext.js', '../src/core/scalebar.js', '../src/core/units.js', 'scale-sel.js'];
   var imports = {};
   files.forEach(function (f) { var u = new URL(f, location.href).href; imports[u] = u + q; });
   var map = document.createElement('script');

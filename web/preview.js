@@ -1,4 +1,5 @@
 // プレビュー描画・マウスイベント・選択/ホバー表示・座標変換
+import { installZoomPop } from './zoom-pop.js';
 import { renderHTML } from '../src/core/html.js';
 import { imagePadding, parseBox } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
@@ -238,8 +239,9 @@ export function setZoom(z) {
   $('#zoom-val').textContent = `${Math.round(z * 100)}%`;
 }
 
-// 図の倍率を f 倍にする（100〜800%）。at（プレビューの中の位置）の下の点を動かさない
-function zoomBy(f, at) {
+// 図の倍率を f 倍にする（100〜800%）。at（プレビューの中の位置）の下の点を動かさない。
+// at.c（図の上の点）を渡せば、その点を at の位置に置く（続けて拡大・縮小しても、中心がずれていかない）
+export function zoomBy(f, at) {
   const z0 = S.zoom || 1;
   const z = Math.max(1, Math.min(8, z0 * f));
   if (z === z0) return;
@@ -298,6 +300,7 @@ function setupFrame() {
     zoomBy(Math.exp(-Math.max(-120, Math.min(120, px)) * 0.0015), { x: e.clientX, y: e.clientY });
   }, { passive: false });
   doc.addEventListener('keydown', onZoomKey, true);
+  installZoomPop(doc);
   doc.addEventListener('mousemove', (e) => (S.mouseAt = { x: e.clientX, y: e.clientY }), true);
   doc.documentElement.addEventListener('mouseleave', () => (S.mouseAt = null));
   // クリックで 1 つ選ぶ。ドラッグで、長方形になるように複数選ぶ。
@@ -1388,8 +1391,9 @@ export function applyView() {
   if (space) Object.assign(space.style, { width: `${Math.max(fw, W + 2 * m, ex.w)}px`, height: `${Math.max(fh, H + 2 * m, ex.h)}px` });
   if (!t && at && prev) {
     // option＋ホイール：マウスの下の点（スライドの上の位置）を、拡大の前後で同じ場所に置く
-    sx = ((sx + at.x - prev.offX) / prev.s) * s + offX - at.x;
-    sy = ((sy + at.y - prev.offY) / prev.s) * s + offY - at.y;
+    const c = at.c || { x: (sx + at.x - prev.offX) / prev.s, y: (sy + at.y - prev.offY) / prev.s };
+    sx = c.x * s + offX - at.x;
+    sy = c.y * s + offY - at.y;
   } else if (!t && prev && Math.abs(prev.s - s) > 1e-9) {
     // 見えている左上の点（スライドの上の位置）を、拡大の前後で同じ場所に置く
     // 左上の角がまだ見えているとき（100% から広げるときなど）は、左上の角から右下へ広げる
