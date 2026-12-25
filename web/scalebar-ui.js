@@ -38,6 +38,11 @@ function sbRect(p) {
   }
   return { x: (x0 - sr.left) / k, y: (y0 - sr.top) / k, w: (x1 - x0) / k, h: (y1 - y0) / k };
 }
+// バーの線だけの範囲（数値の文字を含まない。キャンバスの単位）。揃えるときの基準
+function sbLineRect(p) {
+  const e = curSlide()?.elements.find((x) => x.type === 'scalebar' && x.path === p);
+  return e ? { x: Math.min(e.x1, e.x2), y: e.y - e.wu / 2, w: Math.abs(e.x2 - e.x1), h: e.wu } : null;
+}
 function sbImageEl(p) {
   return curSlide()?.elements.find((x) => x.type === 'image' && x.path === p) || null;
 }
@@ -410,15 +415,17 @@ function mountSupport(el, head, body, key, prevPos, rectFn) {
 }
 
 // スケールバーを揃える：上・下・左・右の端、真ん中。最初に選んだものに合わせる。
+// 揃えるのはバーの線どうし（数値の文字は数えない。文字を隠したバーと出しているバーでも、線が揃うように）。文字は線と一緒に動く。
 // 真ん中は、左右と上下のうち、ずれの少ない向きの真ん中を合わせる。動かすと画像からはみ出すものがあれば、その向きは使えない
 const SB_ALIGN_KINDS = ['top', 'bottom', 'left', 'right', 'center'];
 export function sbAlignState() {
   const ps = sbSelList();
   const out = {};
   if (ps.length < 2 || S.layer !== 'main') return out;
-  const A = sbRect(ps[0]);
+  const A = sbLineRect(ps[0]);
   if (!A) return out;
-  const items = ps.slice(1).map((p) => ({ path: p, R: sbRect(p), I: sbImageEl(p)?.rect })).filter((x) => x.R && x.I);
+  // rg：画像からはみ出さずに動かせる範囲（文字も含めて測る。ドラッグで動かせる範囲と同じ）
+  const items = ps.slice(1).map((p) => ({ path: p, R: sbLineRect(p), rg: sbRange(p) })).filter((x) => x.R && x.rg);
   const cx = (r) => r.x + r.w / 2;
   const cy = (r) => r.y + r.h / 2;
   const sumX = items.reduce((s, x) => s + Math.abs(cx(A) - cx(x.R)), 0);
@@ -438,8 +445,8 @@ export function sbAlignState() {
       } else if (sumX <= sumY) dx = cx(A) - cx(R);
       else dy = cy(A) - cy(R);
       const N = { x: R.x + dx, y: R.y + dy, w: R.w, h: R.h };
-      const I = x.I;
-      const inside = N.x >= I.x - eps && N.y >= I.y - eps && N.x + N.w <= I.x + I.w + eps && N.y + N.h <= I.y + I.h + eps;
+      const { lx, hx, ly, hy } = x.rg;
+      const inside = dx >= lx - eps && dx <= hx + eps && dy >= ly - eps && dy <= hy + eps;
       const none = Math.abs(dx) < eps && Math.abs(dy) < eps;
       return { path: x.path, R, N, dx, dy, ok: inside || none, none };
     });
@@ -454,13 +461,14 @@ export function showSbAlignPreview(kind) {
   const st = kind && S.sbAlignState?.[kind];
   if (!st) return;
   const s = S.view?.s || 1;
+  const pad = 3 / (s * S.ppu); // 線は細いので、印は少し外側に出す
   for (const it of st.items) {
     if (it.none) continue;
     const el = sec.ownerDocument.createElement('div');
     el.className = 'align-prev';
     Object.assign(el.style, { position: 'absolute', pointerEvents: 'none', zIndex: '32' });
     sec.append(el);
-    placeIn(el, it.N);
+    placeIn(el, { x: it.N.x - pad, y: it.N.y - pad, w: it.N.w + 2 * pad, h: it.N.h + 2 * pad });
     el.style.outline = it.ok ? `${2 / s}px dashed #16a34a` : `${2 / s}px dashed #dc2626`;
     el.style.background = it.ok ? 'rgba(22, 163, 74, .10)' : 'rgba(220, 38, 38, .08)';
   }
