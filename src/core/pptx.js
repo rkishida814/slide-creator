@@ -224,6 +224,12 @@ export async function finishPPTX(pres, JSZip, type, onProgress) {
     xml = xml.replace(/<a:(latin|ea|cs) typeface="([^"|]*)\|([^"]*)"([^>]*?)\/>/g, (m, kind, latin, ja, rest) =>
       kind === 'ea' ? `<a:ea typeface="${ja}"${rest.replace(/charset="[^"]*"/, 'charset="-128"')}/>` : `<a:${kind} typeface="${latin}"${rest}/>`);
     xml = xml.replace(/typeface="([^"|]*)\|[^"]*"/g, 'typeface="$1"');
+    // 段落の終わりの印の文字の大きさを、その段落の最後の文字にそろえる。pptxgenjs はボックスの既定の大きさを書くので、
+    // 一部の文字の大きさを変えた段落では、終わりの印だけ別の大きさになり、PowerPoint で続けて書いた文字の大きさも変わる
+    xml = xml.replace(/<a:p>[\s\S]*?<\/a:p>/g, (p) => {
+      const last = [...p.matchAll(/<a:rPr\b[^>]*?\ssz="(\d+)"/g)].pop()?.[1];
+      return last ? p.replace(/(<a:endParaRPr\b[^>]*?\ssz=")\d+"/, `$1${last}"`) : p;
+    });
     // 矢印の光彩：名前（objectName）で図形を探し、図形の書式に PowerPoint の「光彩」を足す
     for (const [nm, g] of Object.entries(pres.__shapeGlows || {})) {
       const q = nm.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

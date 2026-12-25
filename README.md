@@ -231,6 +231,7 @@ slides:
 ## 既知の制約
 
 - PPTX を PowerPoint で手直ししても、`layout.yaml` には戻らない。正本は常に設定ファイル
+- PPTX の文字の大きさ（pt）は、設定ファイルに書いた値のまま書き出す。スライドの大きさ（`canvas`）が違うほかの PowerPoint ファイルへスライドを貼り付けると、PowerPoint が中身ごと拡大・縮小し、文字の大きさも変わることがある。貼り付け先があるときは、`canvas` を貼り付け先のスライドの大きさに合わせておく
 - 文字の折り返しとはみ出しの判定は Chrome で測る。PowerPoint とはフォントの寸法が少し違うため、ぎりぎりの枠では PPTX 側だけはみ出すことがある
 - フォントは英語用（`font.family`）と日本語用（`font.family_ja`）を別々に選ぶ。日本語の字（かな・漢字・全角の記号）は日本語用、それ以外（英数字など）は英語用のフォントで書く。PPTX でも同じに分けて書く（英語用は latin、日本語用は ea）
   - 英語用：BIZ UDゴシック・ヒラギノ角ゴシック・Noto Sans JP・メイリオ・Helvetica・Arial・Times New Roman（既定は Helvetica）
