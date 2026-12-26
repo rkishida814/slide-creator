@@ -607,6 +607,16 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
       drawSB();
     };
   }
+  // 小さすぎる値・空の欄は、欄を離れたときに、実際に使う値に直す（刻みに合わない小数は、そのまま使う）
+  const fixField = { size: sizeIn, width: widthIn, gap: gapIn, glow: glowSize };
+  for (const [key, el] of Object.entries(fixField)) {
+    const was = el.onchange;
+    el.onchange = () => {
+      const v = look()[key];
+      if (el.value === '' || +el.value !== v) el.value = String(v);
+      was();
+    };
+  }
   glowChk.onchange = glowChk.oninput = () => {
     if (sb) setTarget('sb', true);
     syncGlow();

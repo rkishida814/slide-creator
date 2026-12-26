@@ -89,7 +89,7 @@
   </div>
 </main>
 <dialog id="crop-dialog">
-  <form method="dialog">
+  <form method="dialog" novalidate>
     <h3>トリミング <small id="crop-src"></small></h3>
     <div id="crop-area" tabindex="-1"><div id="crop-clip"><img id="crop-img" alt=""></div><div id="crop-rect"><div id="crop-in"><img id="crop-in-img" alt=""></div><b class="crop-cut" hidden></b><b class="crop-cut" hidden></b><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i><span id="crop-rot" title="ドラッグで画像を回す（枠はそのまま）。欠けが出る角度は飛ばす。Shift で 15° ごと"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20.5 2.5v5h-5"/></svg><span id="crop-ang" hidden></span></span></div><div id="sb-layer" hidden></div></div>
     <div class="crop-tools">
