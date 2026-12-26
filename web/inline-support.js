@@ -3,7 +3,7 @@ import { moveByTab } from './app.js';
 import { markCopiedText, clearCopyMark, drawCopyMark } from './copy-mark.js';
 import { ARROW_DEFAULT, LINE_LABEL, alignDefault, dashOf } from '../src/core/layout.js';
 import { dashArray } from '../src/core/linegeom.js';
-import { DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf } from '../src/core/html.js';
+import { DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf, textCSS } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
 import { defaultPadding, imagePadding, parseBox, convert } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
@@ -16,6 +16,7 @@ import { arrowEl, setLineKind, HEAD_OPTS, HEAD_SIZE_OPTS, isFreeText, rotField }
 import { plain, redo, undo, edit, editOne, fileChanged, editMany } from './history-split.js';
 import { pickImageFile, pasteFree, pasteSelection, copySelection, pickBtn, setBoxImage, adjMenuContent, turnImage, padValue, setGraphFixed } from './props.js';
 import { ALIGN_ICONS } from './align.js';
+import { textNext, textNextPairs, isTextKey, borderNext } from './last-style.js';
 import { sbSelList, buildSbSupport, fitSupportLabels } from './scalebar-ui.js';
 
 // ▾ のメニューが画面の下にはみ出すときは、上に開く。上にも入りきらなければ、広いほうに開いてスクロールできるようにする
@@ -1017,6 +1018,9 @@ export function startInline(how = {}) {
   ed.contentEditable = 'true';
   ed.spellcheck = false;
   ed.classList.add('ied');
+  // 初めて文字を書くボックスは、直前に使った文字の設定で書き始める（描き直すまでのあいだの見た目）
+  const next = textNext(findBox(sp.path));
+  if (next) for (const [k, v] of textCSS(next.font, next.line_height)) el.style.setProperty(k, v);
   sp.ctl.attach(ed);
   S.inline = { path: sp.path, ed };
   placeCaret(ed, how);
@@ -1623,7 +1627,12 @@ function buildSupport(box) {
   const path = box.path;
   const cur = () => findBox(path);
   const node = () => cur()?.node || {};
-  const inh = () => cur()?.inherited || {};
+  // 文字も文字の設定も無いボックスでは、直前に使った文字の設定を見せる（書くのは、文字を書いたとき・書式を変えたとき）
+  const inh = () => {
+    const b = cur();
+    const next = textNext(b);
+    return next ? { ...(b.inherited || {}), ...next } : b?.inherited || {};
+  };
   const font = () => ({ ...(inh().font || {}), ...(node().font || {}) });
   // 書式を変えると文字の高さが変わりうるので、描き直したあとにボックスを合わせる（文字のボックスだけ）
   const set = (k, v) => {
@@ -1635,6 +1644,7 @@ function buildSupport(box) {
       const paths = (S.sel && S.sel.length ? S.sel : [b.path]).filter((p) => findBox(p)?.kind === 'image');
       return Promise.resolve(editOne(b, k, v)).then(() => refitImageHeights(paths));
     }
+    if (isTextKey(k)) return editMany(b, [...textNextPairs(b), [k, v]]);
     return editOne(b, k, v);
   };
   const el = h('div', 'support');
@@ -1705,7 +1715,7 @@ function buildSupport(box) {
       S.inlineDirty = true;
     }
     const empty = !v.replace(/<[^>]*>/g, '').trim() && !/<li/.test(v);
-    const done = editOne(b, 'text', empty && b.kind !== 'text' ? undefined : v);
+    const done = editMany(b, [...(empty ? [] : textNextPairs(b)), ['text', empty && b.kind !== 'text' ? undefined : v]]);
     if (S.undoing) return done;
     // 書いている途中でも（手を止めて書き込んだとき）、ボックスを文字の高さに合わせ、下に余った部分を別のボックスにする
     Promise.resolve(done).then(() => {
@@ -1771,7 +1781,7 @@ function buildSupport(box) {
 
   // 下地（文字の後ろの蛍光ペン）：ペンを押すと付ける・外す。▾ で色と透明度
   const tbCur = () => {
-    const raw = node().text_bg;
+    const raw = node().text_bg ?? inh().text_bg;
     return raw && typeof raw === 'object' ? plain(raw) : raw ? { color: String(raw) } : null;
   };
   const tbWrite = (patch) => {
@@ -2001,7 +2011,7 @@ function buildSupport(box) {
   };
   const bdMark = () => bdArrow.classList.toggle('on', [node().image != null && node().image_border, node().border].some((b) => b && Number(b.width ?? 1) > 0));
   const bdWrite = (patch) => {
-    const next = { ...(bdCur() || { width: 1, color: '#000000' }), ...patch };
+    const next = { ...(bdCur() || borderNext()), ...patch };
     if (!next.dash) delete next.dash;
     return Promise.resolve(set(bdKey(), next.width > 0 ? next : undefined)).then(bdMark);
   };
@@ -2037,10 +2047,10 @@ function buildSupport(box) {
     w.className = 'tb-alpha';
     w.title = '太さ。0 にすると枠線を外す';
     line(h('span', null, '太さ'), w, h('span', null, 'pt'));
-    swatchMenu(menu, '色', ['#000000', '#FFFFFF', '#FF0000', '#0070C0', '#FFC000', '#00B050'], bdCur()?.color || '#000000', (c) => bdWrite({ color: c }).then(again));
+    swatchMenu(menu, '色', ['#000000', '#FFFFFF', '#FF0000', '#0070C0', '#FFC000', '#00B050'], bdCur()?.color || borderNext().color, (c) => bdWrite({ color: c }).then(again));
     line(dashField({
       value: bdCur()?.dash,
-      width: () => bdCur()?.width || 1,
+      width: () => bdCur()?.width || borderNext().width,
       target: () => previewEl(`svg.bdr[data-of="${bdOf}"][data-path="${CSS.escape(path)}"] rect`),
       onCommit: (v) => {
         const fresh = !bdCur();
@@ -2209,7 +2219,7 @@ function buildSupport(box) {
     if (ctl.applyParaSpace(n)) return;
     const b = cur();
     if (!b) return;
-    const pairs = [['para_space', n > 0 ? n : undefined]];
+    const pairs = [...textNextPairs(b), ['para_space', n > 0 ? n : undefined]];
     const t = node().text;
     if (typeof t === 'string') {
       const t2 = stripParaSpaces(t);

@@ -5,6 +5,7 @@ import { S, findBox, status, curSlide, $, h } from './state.js';
 import { rebuild } from './loader.js';
 import { setSel, applyView, isLeaf, selectionRect, overlaps } from './preview.js';
 import { removeFree } from './canvas-ops.js';
+import { noteUse, saveLast } from './last-style.js';
 import { renderProps, keepOneFlexible, commonAncestor, selectionUnit, writtenNode, stripIds } from './props.js';
 
 // ---------------------------------------------------------------- 編集
@@ -22,7 +23,10 @@ export function fileChanged(file) {
 
 // 書き換えるたびに、全てのファイルの中身を記録する（⌘Z で戻り、⌘⇧Z でやり直す）
 function snapshot() {
-  return Object.fromEntries(Object.entries(S.files).map(([k, f]) => [k, f.text]));
+  const snap = Object.fromEntries(Object.entries(S.files).map(([k, f]) => [k, f.text]));
+  // 直前に使った設定も、その段階のものを覚える（⌘Z で設定の変更を戻したら、次の既定値も戻す）
+  Object.defineProperty(snap, 'lastUse', { value: S.lastUse, enumerable: false });
+  return snap;
 }
 
 export function pushHistory() {
@@ -54,6 +58,10 @@ function restoreHistory(i) {
   S.histI = i;
   for (const [k, text] of Object.entries(snap)) S.files[k] = { text, doc: parse(text), dirty: text !== S.saved?.[k] };
   S.keepPanel = null;
+  if (snap.lastUse) {
+    S.lastUse = snap.lastUse;
+    saveLast();
+  }
   if (snap.sel) setSel(snap.sel);
   return rebuild().then((r) => {
     // 戻した形に無いボックスは、選択から外す
@@ -97,6 +105,7 @@ export function edit(box, key, value) {
   } catch (e) {
     return status(`書き換えられません: ${e.message}`, true);
   }
+  noteUse(box, [[key, value]]);
   return fileChanged(file);
 }
 
@@ -120,6 +129,7 @@ export function editMany(box, pairs) {
   // トリミングを外したら、その中の回転も外す（全体のままでは欠けが出る）
   if (n0.crop_rotate != null && pairs.some(([k, v]) => k === 'crop' && v === undefined) && !pairs.some(([k]) => k === 'crop_rotate')) pairs = [...pairs, ['crop_rotate', undefined]];
   for (const [k, v] of pairs) setProp(S.files[file].doc, path, k, v);
+  noteUse(box, pairs);
   return fileChanged(file);
 }
 

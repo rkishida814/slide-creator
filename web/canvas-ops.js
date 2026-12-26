@@ -1,4 +1,5 @@
 // キャンバス直接操作（自由要素・線描画・線で分割・拡大縮小・境界線ドラッグ・グループ）
+import { lineNext } from './last-style.js';
 import { ARROW_DEFAULT, LINE_LABEL, hasBoxText } from '../src/core/layout.js';
 import { lineSegs, segsPath, rotatePts, distToLine, ptsBounds } from '../src/core/linegeom.js';
 import { isGraphSrc } from './graph.js';
@@ -144,7 +145,7 @@ export function finishCurve() {
     setTool(null);
     return status('曲線は、2 つ以上の点をクリックしてから確定してください', true);
   }
-  return addFree({ arrow: cd.pts.flat().map(round2), ...(cd.pts.length > 2 ? { curve: true } : {}), head: 'none' });
+  return addFree({ arrow: cd.pts.flat().map(round2), ...(cd.pts.length > 2 ? { curve: true } : {}), ...lineNext('curve') });
 }
 export function setTool(t) {
   S.tool = S.tool === t ? null : t;

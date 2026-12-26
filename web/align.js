@@ -385,7 +385,7 @@ const INLINE_FMT = {
 };
 const sameVal = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
 // 文字全体の書式 { font, inline }。inline：文の中の印で、文字全体に付けてある項目
-function textFormat(b) {
+export function textFormat(b) {
   const font = plain({ ...(b.inherited?.font || {}), ...(b.node?.font || {}) });
   const inline = new Set();
   const runs = paragraphs(b.node?.text).flatMap((p) => parseRich(p)).filter((g) => !g.br && g.text.trim());
@@ -403,7 +403,7 @@ function textFormat(b) {
 }
 // a の文字の書式に b を合わせるための書き換え [[項目, 値], …]。
 // a・b に文字が無くても、設定どうしを比べて書く（これから入れる文字が、同じ書式になるように）
-function textFormatPairs(a, b) {
+export function textFormatPairs(a, b) {
   if (!['text', 'empty', 'image'].includes(b.kind)) return [];
   const bn = b.node || {};
   const an = a.node || {};

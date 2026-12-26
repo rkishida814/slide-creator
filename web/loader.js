@@ -1,4 +1,5 @@
 // プロジェクト読み込み・画像/HEIC/グラフ準備・再構築
+import { loadLast } from './last-style.js';
 import { resolveDoc } from '../src/core/resolve.js';
 import { layoutDoc } from '../src/core/layout.js';
 import { toUnit, convert, isBgTree, imagePadding, parseBox, graphOut } from '../src/core/units.js';
@@ -28,6 +29,7 @@ export async function openSource(source) {
     }
     const tLayout = performance.now();
     S.source = source;
+    loadLast(source);
     S.files = files;
     S.saved = Object.fromEntries(Object.entries(files).map(([k, f]) => [k, f.text]));
     if (source.memory) for (const f of Object.values(files)) f.dirty = true; // まだどのフォルダにも保存していない

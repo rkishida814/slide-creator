@@ -33,6 +33,20 @@ export function color(c, fallback = '#000000') {
   return /^[0-9a-fA-F]{6}$/.test(s) ? `#${s}` : s;
 }
 
+// 文字の書式の CSS [[項目, 値], …]
+export function textCSS(f, lineHeight) {
+  const ja = `${cssName(f.family_ja || DEFAULT_FONT_JA)}, 'Hiragino Sans', sans-serif`;
+  return [
+    ['font-family', `${cssName(f.family || DEFAULT_FONT)}, ${ja}`],
+    ['--ja', ja],
+    ['font-size', `${f.size}pt`],
+    ['font-weight', String(f.bold ? 700 : 400)],
+    ['font-style', f.italic ? 'italic' : 'normal'],
+    ['color', color(f.color, '#000000')],
+    ['line-height', String(lineHeight)],
+    ...(glowOf(f) ? [['text-shadow', glowCSS(glowOf(f))]] : []),
+  ];
+}
 // 文字の光彩（PowerPoint の「光彩」）。font.glow: true か {color, size（pt）, opacity（0〜1）}。無ければ null
 export function glowOf(f) {
   const g = f?.glow;
@@ -240,20 +254,11 @@ function renderElement(e, L, opts) {
   if (e.type === 'text') {
     const f = e.font;
     const jc = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[e.valign];
-    const ja = `${cssName(f.family_ja || DEFAULT_FONT_JA)}, 'Hiragino Sans', sans-serif`;
-    const fam = `${cssName(f.family || DEFAULT_FONT)}, ${ja}`;
     const st = [
       pos(e.rect, L),
       `justify-content:${jc}`,
       `text-align:${e.align}`,
-      `font-family:${fam}`,
-      `--ja:${ja}`,
-      `font-size:${f.size}pt`,
-      `font-weight:${f.bold ? 700 : 400}`,
-      `font-style:${f.italic ? 'italic' : 'normal'}`,
-      `color:${color(f.color, '#000000')}`,
-      `line-height:${e.line_height}`,
-      ...(glowOf(f) ? [`text-shadow:${glowCSS(glowOf(f))}`] : []),
+      ...textCSS(f, e.line_height).map(([k, v]) => `${k}:${v}`),
     ].join(';');
     const paras = paragraphs(e.text)
       .map((p, i) => {

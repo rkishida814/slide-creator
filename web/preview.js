@@ -1,4 +1,5 @@
 // プレビュー描画・マウスイベント・選択/ホバー表示・座標変換
+import { lineNext } from './last-style.js';
 import { installZoomPop } from './zoom-pop.js';
 import { renderHTML } from '../src/core/html.js';
 import { imagePadding, parseBox } from '../src/core/units.js';
@@ -814,7 +815,7 @@ function setupFrame() {
         return addFree({ x: round2(r.x), y: round2(r.y), w: round2(r.w), h: round2(r.h), text: '' });
       }
       const q = d.moving && Math.hypot(p.x - d.p0.x, p.y - d.p0.y) > W * 0.01 ? straightEnd(d.p0, p, e.shiftKey) : { x: d.p0.x + W * 0.12, y: d.p0.y };
-      return addFree({ arrow: [d.p0.x, d.p0.y, q.x, q.y].map(round2), ...(S.lineKind === 'line' ? { head: 'none' } : {}) });
+      return addFree({ arrow: [d.p0.x, d.p0.y, q.x, q.y].map(round2), ...lineNext(S.lineKind) });
     }
     if (!d.moving) return;
     dragged = true;
