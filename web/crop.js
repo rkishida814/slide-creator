@@ -1,7 +1,7 @@
 // トリミング画面。元画像の上で範囲を動かし、[左, 上, 右, 下]（0〜1）を返す。
 // rotate：トリミングの中の回転（度）。undefined なら、回転の道具を出さない
 // 戻り値：{ crop: 配列 | 'clear'（全体）, rotate: 度, fit: 収め方, ... }（適用）/ { remove: true }（画像を削除）/ null（戻る）
-import { spinVec, spinBack, covers, nearestSpin, coverCrop, normDeg } from '../src/core/spin.js';
+import { spinVec, spinBack, covers, nearestSpin, coverCrop, normDeg, startSpin, spinBy } from '../src/core/spin.js';
 import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_DEFAULT, sbNatXY, sbRelXY, sbPeerX, sbPeerWhy } from '../src/core/scalebar.js';
 
 const $ = (s) => document.querySelector(s);
@@ -184,10 +184,23 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     ox = st.ox + sx - dx;
     oy = st.oy + sy - dy;
   };
-  // 下の画像を want 度にする。枠に欠けが出る角度なら、欠けの出ない、いちばん近い角度へ飛ぶ
+  // 下の画像を d 度にする（d は枠が収まる角度）。枠は画面の上で動かさず、端に欠けが出る分だけ、下の画像をずらす。
+  // ずらす量は、回し始める前の範囲から毎回決める（角度を戻せば、範囲も元に戻る）。範囲をほかの操作で変えたら、そこから決め直す
+  let spinFrom = null;
+  const turnTo = (d) => {
+    const now = [l, t, r, b];
+    if (!spinFrom || spinFrom.out.some((v, i) => v !== now[i])) spinFrom = { c: now };
+    const c = coverCrop(spinFrom.c, natural, d);
+    ox += (l + r - c[0] - c[2]) / 2;
+    oy += (t + b - c[1] - c[3]) / 2;
+    [l, t, r, b] = c;
+    spinFrom.out = c;
+    ang = d;
+  };
+  // want 度にする。枠が収まらない角度なら、収まる、いちばん近い角度にする
   const setAng = (want) => {
     const d = nearestSpin([l, t, r, b], natural, want);
-    if (d != null) ang = d;
+    if (d != null) turnTo(d);
     return ang;
   };
 
@@ -848,7 +861,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     e.preventDefault();
     setTarget('crop', true);
     if (e.target.closest?.('#crop-rot')) {
-      drag = { kind: 'rot', dir: dirOf(e), want: ang };
+      drag = { kind: 'rot', dir: dirOf(e), st: startSpin(ang), snap: e.shiftKey };
       angMsg.textContent = '';
       angLabel.hidden = false;
       dlg.classList.add('rotating');
@@ -861,9 +874,14 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     if (drag.kind === 'rot') {
       // 前の位置からの回り分を足していく（何周しても続く）。Shift で 15 度ごと
       const d = dirOf(e);
-      drag.want += normDeg(d - drag.dir);
+      let step = d - drag.dir;
+      step -= Math.round(step / 360) * 360;
       drag.dir = d;
-      setAng(e.shiftKey ? Math.round(drag.want / 15) * 15 : drag.want);
+      if (drag.snap !== e.shiftKey) {
+        drag.snap = e.shiftKey;
+        drag.st = startSpin(ang);
+      }
+      turnTo(spinBy(drag.st, step, [l, t, r, b], natural, e.shiftKey));
       return draw();
     }
     const W = img.clientWidth;

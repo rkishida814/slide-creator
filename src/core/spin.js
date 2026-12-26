@@ -1,5 +1,6 @@
 // トリミングの中の画像の回転（crop_rotate：度。時計回りが正）。
 // トリミングの枠は水平のまま、枠の真ん中を軸に、下の画像だけを回す。縮尺は変えない。
+// トリミングの画面で回すときは、欠けが出ないように、下の画像を要るだけずらす（coverCrop）。
 //   crop の真ん中 … 枠の真ん中に来る、画像の中の点（割合）。crop の幅・高さ … 枠の大きさ（画像の幅・高さに対する割合）
 //   回していると、枠を画像の座標に水平に置いた crop は 0〜1 の外に出ることがある（回した枠が画像の中にあればよい）
 // ファイルに依存しない。nat は画像の画素の大きさ { w, h }
@@ -44,15 +45,69 @@ export function covers(crop, nat, deg, tol = 1e-5) {
   const cy = (crop[1] + crop[3]) / 2;
   return hx <= Math.min(cx, 1 - cx) + tol && hy <= Math.min(cy, 1 - cy) + tol;
 }
-// want にいちばん近い、欠けの出ない角度（0.1 度刻み）。180 度まで探しても無ければ null
+// deg 度回したとき、枠を画像のどこかに置けば欠けなく収まるか（枠の大きさだけで決まる）
+export function fits(crop, nat, deg, tol = 1e-5) {
+  const [hx, hy] = halfOf(crop, nat, deg);
+  return hx <= 0.5 + tol && hy <= 0.5 + tol;
+}
+// want にいちばん近い、枠が収まる角度（0.1 度刻み）。180 度まで探しても無ければ null
 export function nearestSpin(crop, nat, want) {
   for (let i = 0; i <= 1800; i++) {
     for (const s of i ? [1, -1] : [1]) {
       const d = normDeg(want + (s * i) / 10);
-      if (covers(crop, nat, d)) return d;
+      if (fits(crop, nat, d)) return d;
     }
   }
   return null;
+}
+// つまみのドラッグ。startSpin で始め、カーソルが回った分 delta（度）を spinBy に渡すと、st.ang が新しい角度になる。
+// 枠が収まるあいだはカーソルと同じだけ回る。収まらない角度に来たら、そこから SPIN_PLAY 度ぶん動かした所で、
+// その向きで次に収まる角度へ飛ぶ。飛んだ先からは、またカーソルと同じだけ回る。
+// 収まる角度の幅がごく狭いときに続けて飛んでしまわないよう、同じ向きに続けて飛ぶには、前に飛んでから SPIN_AGAIN 度ぶん要る
+export const SPIN_PLAY = 3;
+export const SPIN_AGAIN = 20;
+export const startSpin = (ang) => ({ ang, rest: 0, over: 0, dir: 0, since: 0 });
+export function spinBy(st, delta, crop, nat, snap = false) {
+  // 0.1 度ずつ進める（速く動かしても、飛ぶ所を見落とさない）
+  st.rest += delta * 10;
+  while (Math.abs(st.rest) >= 1 - 1e-9) {
+    const s = Math.sign(st.rest);
+    st.rest -= s;
+    if (st.over * s < 0) st.over = 0; // 向きを変えたら、すぐ戻り始める
+    st.since += 1;
+    const next = normDeg(st.ang + s / 10);
+    if (snap) {
+      // 15 度ごと：次の 15 の倍数までの分だけ動かしたら、そこへ（収まらない倍数は飛ばす）
+      st.over += s;
+      const k = s > 0 ? Math.floor(st.ang / 15 + 1e-6) + 1 : Math.ceil(st.ang / 15 - 1e-6) - 1;
+      if (Math.abs(st.over) < Math.abs(k * 15 - st.ang) * 10 - 1e-6) continue;
+      for (let i = 0; i < 24; i++) {
+        const d = normDeg((k + s * i) * 15);
+        if (!fits(crop, nat, d)) continue;
+        st.ang = d;
+        break;
+      }
+      st.over = 0;
+      continue;
+    }
+    if (fits(crop, nat, next)) {
+      st.ang = next;
+      st.over = 0;
+      continue;
+    }
+    st.over += s;
+    if (Math.abs(st.over) < SPIN_PLAY * 10 || (st.dir === s && st.since < SPIN_AGAIN * 10)) continue;
+    for (let i = 2; i < 3600; i++) {
+      const d = normDeg(st.ang + (s * i) / 10);
+      if (!fits(crop, nat, d)) continue;
+      st.ang = d;
+      st.dir = s;
+      st.since = 0;
+      break;
+    }
+    st.over = 0;
+  }
+  return st.ang;
 }
 // 角度を保って、欠けが出ない所まで枠を動かす。画像より大きくて収まらないときは、縦横比を保って縮める
 export function coverCrop(crop, nat, deg) {
