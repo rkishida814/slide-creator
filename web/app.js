@@ -443,8 +443,11 @@ $('#zoom').oninput = (e) => {
   applyView();
 };
 $('#layer').onchange = (e) => setLayer(e.target.value);
+// 「ボックスの線を表示」の入り切りは、ブラウザに覚え、次に開いたときも同じにする（どの図でも共通）
+S.outline = $('#chk-outline').checked = localStorage.getItem('slide-creator.outline') !== '0';
 $('#chk-outline').onchange = (e) => {
   S.outline = e.target.checked;
+  localStorage.setItem('slide-creator.outline', S.outline ? '1' : '0');
   renderPreview();
 };
 document.addEventListener('keydown', onZoomKey, true);
