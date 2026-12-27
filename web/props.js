@@ -1877,9 +1877,28 @@ function otherImageBoxes(box) {
   return (curSlide()?.boxes || []).filter((o) => o.path !== box.path && o.kind === 'image' && o.src?.mode === 'direct' && o.node && typeof o.node === 'object' && o.node.image != null);
 }
 
-// ページ slide の、較正した画像のスケール（スライドの上で 1 m が何 pt か）の一覧。skip は除く画像のパス。
-// 較正の線の 1 画素ほどのずれで別の候補に分かれないように、差が 3% までの画像は 1 つにまとめ、真ん中の大きさの画像を代表にする
+// 較正の線の 1 画素ほどのずれで別の候補に分かれないように、差が 3% までのものは同じとみなす
 const SAME_SCALE = 1.03;
+// 値 key の差が 3% までのものを 1 つにまとめる（小さい順）
+function nearGroups(list, key) {
+  const groups = [];
+  for (const x of [...list].sort((a, b) => a[key] - b[key])) {
+    const g = groups[groups.length - 1];
+    if (g && x[key] / g[0][key] <= SAME_SCALE) g.push(x);
+    else groups.push([x]);
+  }
+  return groups;
+}
+const middleOf = (g) => g[Math.floor((g.length - 1) / 2)];
+// 画素数のばらつきは ± で書く（大きく違うときは範囲で書く）
+function spreadText(px) {
+  const [lo, hi] = [Math.min(...px), Math.max(...px)];
+  const mid = middleOf([...px].sort((a, b) => a - b));
+  return lo === hi ? `${lo}` : hi / lo > 1.3 ? `${lo}〜${hi}` : `${mid}±${Math.max(hi - mid, mid - lo)}`;
+}
+const namesText = (name, g) => `（${name}${g.length > 1 ? ` など ${g.length} 個` : ''}）`;
+// ページ slide の、較正した画像のスケール（スライドの上で 1 m が何 pt か）の一覧。skip は除く画像のパス。
+// 縮尺の差の小さい画像は 1 つにまとめ、真ん中の縮尺の画像を代表にする
 function scaleItems(slide, skip) {
   const u = S.layout.unit;
   const short = shortNames(slide.boxes.filter((o) => o.node?.image != null).map((o) => String(o.node.image)));
@@ -1895,23 +1914,13 @@ function scaleItems(slide, skip) {
   }
   const bar = (x) => (x.sb.len > 0 && unitFactor(x.sb.unit) ? x.sb : x.sb.calib); // バーの長さ（無ければ、較正に使った長さ）
   const pixels = (len, x) => Math.round((len.len * unitFactor(len.unit)) / x.mpp);
-  const groups = [];
-  for (const x of all.sort((a, b) => a.ptPerMeter - b.ptPerMeter)) {
-    const g = groups[groups.length - 1];
-    if (g && x.ptPerMeter / g[0].ptPerMeter <= SAME_SCALE) g.push(x);
-    else groups.push([x]);
-  }
-  return groups.map((g) => {
-    const rep = g[Math.floor((g.length - 1) / 2)];
-    // 代表の画像のバーの長さが、それぞれの元画像で何 pixels か。ばらつきは ± で書く（大きく違うときは範囲で書く）
+  return nearGroups(all, 'ptPerMeter').map((g) => {
+    const rep = middleOf(g);
+    // 代表の画像のバーの長さが、それぞれの元画像で何 pixels か
     const len = bar(rep);
-    const px = g.map((x) => pixels(len, x));
-    const [lo, hi] = [Math.min(...px), Math.max(...px)];
-    const mid = [...px].sort((a, b) => a - b)[Math.floor((px.length - 1) / 2)];
-    const text = lo === hi ? `${lo}` : hi / lo > 1.3 ? `${lo}〜${hi}` : `${mid}±${Math.max(hi - mid, mid - lo)}`;
     return {
       ptPerMeter: rep.ptPerMeter,
-      label: `${fmtLen(len.len, len.unit)} = ${text} pixels（${rep.name}${g.length > 1 ? ` など ${g.length} 個` : ''}）`,
+      label: `${fmtLen(len.len, len.unit)} = ${spreadText(g.map((x) => pixels(len, x)))} pixels${namesText(rep.name, g)}`,
       title: g.map((x) => `${x.src}：${fmtLen(bar(x).len, bar(x).unit)} = ${pixels(bar(x), x)} pixels`).join('\n'),
     };
   });
@@ -1923,31 +1932,31 @@ function scalebarCtx(box) {
   const e = slide?.elements.find((x) => x.type === 'image' && x.path === box.path);
   const u = S.layout.unit;
   const ptPerNatural = e ? ((e.rect.w / PER_INCH[u]) * 72) / ((e.crop[2] - e.crop[0]) * e.natural.w) : null;
-  // 同じ設定のバーは 1 つにまとめる。名前は、設定（長さ・色・太さ・文字）と、画像の名前の違う部分
-  const groups = new Map();
+  // 見た目と長さが同じで、較正の差が小さいバーは 1 つにまとめ、真ん中の較正の画像を代表にする（位置と文字の横のずれの違いは問わない。テキスト非表示なら、文字の設定の違いも問わない）
+  const looks = new Map();
   for (const o of (slide?.boxes || []).filter((o) => o.path !== box.path && o.node?.scalebar && typeof o.node.scalebar === 'object')) {
     const sb = plain(o.node.scalebar);
-    // 位置（画像の中の割合）だけが違うバーは同じものとみなす（位置は最初のバーのものを使う）
-    // （書いた順が違っても同じとみなすため、名前の順に並べて比べる）
-    const sorted = (v) => (v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
-    // 書いていない項目は既定の値として比べる（「光彩なし」を書いたバーと書いていないバーは同じ）
-    const key = JSON.stringify(sorted({ ...sbStyle(sb), len: sb.len, unit: sb.unit, calib: sb.calib }));
-    if (!groups.has(key)) groups.set(key, { sb, images: [] });
-    groups.get(key).images.push(String(o.node.image || o.path));
-  }
-  const short = shortNames((slide?.boxes || []).filter((o) => o.node?.image != null).map((o) => String(o.node.image)));
-  // 名前には、長さと、バーどうしで違う見た目（色・線・文字）だけを書く。最後に、そのバーのある画像
-  const looks = [...groups.values()].map(({ sb }) => {
     const st = sbStyle(sb);
-    return [sb.color === 'white' ? '白' : '黒', `線 ${st.width} pt`, st.hideText ? 'テキスト非表示' : `文字 ${st.size} pt`];
-  });
-  const differ = [0, 1, 2].filter((k) => new Set(looks.map((l) => l[k])).size > 1);
-  const sbPresets = [...groups.values()].map(({ sb, images }, i) => {
-    // 長さと、それが元画像の何 pixels か（較正）
-    const bp = barPx(sb);
-    const len = (sb.len > 0 && sb.unit ? `${sb.len} ${sb.unit}` : '長さなし') + (bp ? ` = ${Math.round(bp)} pixels` : '');
-    const names = images.map((x) => short.get(x) || x).join('、');
-    return { label: [len, ...differ.map((k) => looks[i][k])].join('・') + `（${names}）`, sb, image: images[0] };
+    const mpp = metersPerPx(sb.calib);
+    const key = JSON.stringify([{ ...st, dx: 0, ...(st.hideText ? { size: 0, bold: false, gap: 0 } : {}) }, sb.len, sb.unit, !!mpp]);
+    if (!looks.has(key)) looks.set(key, []);
+    looks.get(key).push({ sb, st, mpp: mpp || 1, src: String(o.node.image || o.path) });
+  }
+  const groups = [...looks.values()].flatMap((list) => nearGroups(list, 'mpp'));
+  const short = shortNames((slide?.boxes || []).filter((o) => o.node?.image != null).map((o) => String(o.node.image)));
+  // 名前には、長さと、候補どうしで違う見た目だけを書く
+  const words = groups.map(([{ sb, st }]) => [sb.color === 'white' ? '白' : '黒', st.glow ? `光彩 ${st.glow.size} pt` : '光彩なし', `線 ${st.width} pt`, st.hideText ? 'テキスト非表示' : `文字 ${st.size} pt`, ...(st.hideText ? ['', ''] : [st.bold ? '太字' : '太字なし', `数値–バー間 ${st.gap} pt`])]);
+  const differ = [0, 1, 2, 3, 4, 5].filter((k) => new Set(words.map((l) => l[k]).filter(Boolean)).size > 1);
+  const barText = (sb) => (sb.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '長さなし');
+  const sbPresets = groups.map((g, i) => {
+    const rep = middleOf(g);
+    const px = g.map((x) => barPx(x.sb)).filter((v) => v > 0).map(Math.round);
+    const len = barText(rep.sb) + (px.length ? ` = ${spreadText(px)} pixels` : '');
+    return {
+      label: [len, ...differ.map((k) => words[i][k]).filter(Boolean)].join('・') + namesText(short.get(rep.src) || rep.src, g),
+      title: g.map(({ sb, src }) => `${src}：${barText(sb)}${barPx(sb) ? ` = ${Math.round(barPx(sb))} pixels` : ''}`).join('\n'),
+      sb: rep.sb,
+    };
   });
   // 較正した、ほかの画像のスケール。このページを先頭に、ほかのページは、較正した画像のあるものだけ
   const scaleRefs = (S.layout.slides || []).map((s, i) => (s.id === slide?.id ? { label: 'このページ', items: scaleItems(s, box.path), here: true } : { label: `${i + 1}ページ`, items: scaleItems(s) }))

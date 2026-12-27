@@ -782,7 +782,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     drawSB();
   };
   const presetItems = [...(ownLabel ? [{ label: ownLabel, own: true }] : []), ...(sbPresets || [])];
-  hoverMenu(presetSel, presetItems.map((p) => p.label), (i) => (presetItems[i].own ? applyOwn() : applyPreset(presetItems[i])));
+  hoverMenu(presetSel, presetItems.map((p) => p.label), (i) => (presetItems[i].own ? applyOwn() : applyPreset(presetItems[i])), null, presetItems.map((p) => p.title || ''));
   // 別のページの、同じ場所の画像のバーと同じ位置にする。大きさは、いまの範囲と収め方で決まる、スライドでの大きさ（pt）で比べる
   const pageGeom = () => {
     const px = !sb ? null : calibLocked && calib ? barPx({ ...sb, calib }) : draftPxOf();
