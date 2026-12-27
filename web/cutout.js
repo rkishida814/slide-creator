@@ -321,7 +321,7 @@ export async function openCut({ src, url, turn, crop, marks: marks0 }) {
   };
   zoomIn.oninput = () => setZoom(+zoomIn.value / 100);
   widthIn.oninput = sync;
-  // 広げる強さ：直前の印（消す・残す）に、その場で効かせる。次の印にも使う
+  // 色のしきい値：直前の印（消す・残す）に、その場で効かせる。次の印にも使う
   let before = null;
   spreadIn.oninput = () => {
     const last = marks[marks.length - 1];

@@ -94,7 +94,7 @@
     <div class="cut-bar">
       <span class="cut-modes"><button type="button" data-cut="remove"><i style="background:#e11d48"></i>消す</button><button type="button" data-cut="keep"><i style="background:#16a34a"></i>残す</button><button type="button" data-cut="edge"><i style="background:#facc15"></i>境界を引く</button></span>
       <label>筆の太さ <input id="cut-width" type="range" min="2" max="80" value="8"> <span id="cut-width-v"></span></label>
-      <label title="似た色へ、どこまで広げるか。直前になぞった所にも、その場で効く。0 なら、なぞった所だけ">似た色へ広げる強さ <input id="cut-spread" type="range" min="0" max="100" value="15"> <span id="cut-spread-v"></span></label>
+      <label title="大きいほど、色の違う所まで選ぶ。0 なら、なぞった所だけ。直前になぞった所にも、その場で効く">色のしきい値 <input id="cut-spread" type="range" min="0" max="100" value="15"> <span id="cut-spread-v"></span></label>
     </div>
     <div id="cut-view"><div id="cut-stage"><canvas id="cut-base"></canvas><canvas id="cut-ink"></canvas><div id="cut-ring" hidden></div></div></div>
     <p id="cut-hint"></p>
