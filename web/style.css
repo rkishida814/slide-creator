@@ -93,6 +93,10 @@ button.tool.on { background: var(--text); color: #fff; border-color: var(--text)
 #crop-rect { position: absolute; outline: 1.5px dashed rgba(255,255,255,.75); box-shadow: 0 0 0 1px rgba(0,0,0,.55); cursor: move; }
 /* 画像は回ることがあるので、下の画像（暗い）と枠の中の画像を、それぞれの範囲で切って見せる */
 #crop-clip { overflow: hidden; }
+/* 較正中：元の画像だけを見せる */
+#crop-dialog.calib #crop-img { opacity: 1; }
+#crop-dialog.calib #crop-rect { display: none; }
+#crop-dialog [inert] { opacity: .45; }
 #crop-in { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 #crop-in.cut { background: #fff conic-gradient(#d1d5db 25%, transparent 0 50%, #d1d5db 0 75%, transparent 0) 0 0 / 16px 16px; }
 /* 背景の削除 */
@@ -551,6 +555,7 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 #crop-dialog [hidden], .sb-glow-size[hidden] { display: none !important; }
 #sb-calib-wrap { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--text, #222); }
 #sb-calib-ok { padding: 3px 10px; font-size: 13px; background: #2563eb; border-color: #2563eb; color: #fff; border-radius: 5px; }
+#sb-calib-stop { padding: 3px 10px; font-size: 13px; }
 #sb-calib-ok:disabled { background: #e5e7eb; border-color: #d1d5db; color: #6b7280; opacity: .7; }
 .sb-hint { margin-left: 4px; font-size: 12px; color: #6b7280; }
 

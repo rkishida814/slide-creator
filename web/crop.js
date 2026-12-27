@@ -7,7 +7,7 @@ import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, sbPages = [], scaleRefs = [], otherImages = 0, cropFrom = [], rotate, boxFitOpt = false, graphSwitch = false, cutout }) {
+export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, sbPages = [], scaleRefs = [], otherImages = 0, cropFrom = [], rotate, boxFitOpt = false, graphSwitch = false, cutout }) {
   const dlg = $('#crop-dialog');
   const areaEl = $('#crop-area');
   const img = $('#crop-img');
@@ -70,7 +70,6 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     const u = await cutout.url(marks);
     if (no !== cutNo || !dlg.open) return;
     url = u;
-    img.src = url;
     draw();
   };
   syncCut();
@@ -132,9 +131,24 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
 
   // トリミングの範囲を変えたら、スケールバーを範囲の中の同じ割合の所に動かす（保存する位置は範囲の中の割合なので）
   let onCropMoved = null;
+  // 較正中：元の画像をそのまま（回転・反転・背景の削除・トリミングの暗い表示なしで）見せ、その上で基準の線を引く。
+  // トリミングの範囲と角度は変えずに持っておき、較正を終えたら元の表示に戻す
+  let calibView = false;
+  let calibFrom = null; // 較正を始める前の状態（「較正をやめる」で戻す）
+  let barHome = null; // 較正を終えたときにバーを置く、範囲の中の割合 [x, y]（null なら左下）
   const draw = () => {
-    drawCut();
+    dlg.classList.toggle('calib', calibView);
+    // 較正中は、トリミングの設定を変えられなくする（変えても画面に出ないため）
+    for (const e of dlg.querySelectorAll('.crop-tools > .crop-row, #sb-page-row')) e.inert = calibView && !e.contains(sbBtn);
+    cutBtn.disabled = $('#crop-clear').disabled = calibView;
+    const shown = calibView ? rawURL : url;
+    if (img.getAttribute('src') !== shown) img.src = shown;
     onCropMoved?.();
+    if (calibView) {
+      img.style.transform = layer.style.transform = '';
+      return;
+    }
+    drawCut();
     const W = img.clientWidth;
     const H = img.clientHeight;
     if (!ang && !(drag && drag.kind === 'rot')) ox = oy = 0;
@@ -234,6 +248,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   const calibInfo = $('#sb-calib-info');
   const calibOkBtn = $('#sb-calib-ok');
   const recalBtn = $('#sb-recal');
+  const calibStopBtn = $('#sb-calib-stop');
   const lenIn = $('#sb-len');
   const unitSel = $('#sb-unit');
   // 長さは数値と単位の 2 つの欄。読み書きは "10 µm" の形（数値と単位のあいだに空白）
@@ -288,7 +303,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     const [l0, t0, r0, b0] = sbCrop0;
     if (l0 === l && t0 === t && r0 === r && b0 === b) return;
     sbCrop0 = [l, t, r, b];
-    if (!sb || sb.x == null || sb.y == null) return;
+    if (calibView || !sb || sb.x == null || sb.y == null) return;
     const r4 = (v) => Math.round(v * 10000) / 10000;
     sb.x = r4(l + ((sb.x - l0) / (r0 - l0)) * (r - l));
     sb.y = r4(t + ((sb.y - t0) / (b0 - t0)) * (b - t));
@@ -305,6 +320,23 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     const p0 = barPx({ ...sb, calib: savedCalib });
     if (p0) sb.px = Math.max(1, Math.round(p0));
   }
+  const barFrac = () => (sb && sb.x != null && sb.y != null ? [(sb.x - l) / (r - l), (sb.y - t) / (b - t)] : null);
+  const startCalib = (from) => {
+    calibFrom = from;
+    barHome = barFrac();
+    calibView = true;
+  };
+  // 較正の表示を終える。バーは、基準の線の所ではなく、較正の前にあった所（無ければ、範囲の左下）に置く
+  const endCalib = () => {
+    if (!calibView) return;
+    calibView = false;
+    calibFrom = null;
+    if (!sb) return;
+    const [fx, fy] = barHome || [0.05, 0.92];
+    const r5 = (v) => Math.round(v * 100000) / 100000;
+    sb.x = r5(l + fx * (r - l));
+    sb.y = r5(t + fy * (b - t));
+  };
   let sbDrag = null;
   let textDrag = null;
   let barDrag = null;
@@ -382,6 +414,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   // 較正の表示：確定前は「較正を確定」ボタン、確定後は「較正：N pixels = L」と「較正をやり直す」ボタンを出す
   const showCalib = () => {
     calibInfo.replaceChildren();
+    calibStopBtn.hidden = !calibView;
+    recalBtn.textContent = calibLocked && calib ? '較正をやり直す' : '較正する';
     if (calibLocked && calib) {
       calibInfo.append(`較正：${calibPx(calib)} pixels = ${fmtLen(calib.len, calib.unit)}`);
       if (copiedCalib) {
@@ -390,6 +424,11 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
         hint.textContent = '（他画像からコピー）';
         calibInfo.append(hint);
       }
+      calibOkBtn.hidden = true;
+      recalBtn.hidden = false;
+    } else if (!calibView) {
+      const dpx = draftPxOf();
+      calibInfo.append(dpx ? `較正なし（${dpx} pixels）` : '較正なし');
       calibOkBtn.hidden = true;
       recalBtn.hidden = false;
     } else {
@@ -427,10 +466,10 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     const kn = W / natural.w; // 元画像の 1 画素 → px
     layer.replaceChildren();
     layer.hidden = !sbOK || (!sb && !preview && sbTools.hidden);
-    // 新しく線を引けるのは、スケールバーの道具を開いていて、較正が未確定のときだけ。
-    // 較正を確定したあとは、画像の上のドラッグはトリミングの範囲を動かす（引き直すときは「較正をやり直す」）。
+    // 新しく線を引けるのは、較正中だけ。
+    // それ以外では、画像の上のドラッグはトリミングの範囲を動かす（引き直すときは「較正をやり直す」）。
     // できている線・両端（長さ変更）・文字は、いつでもつかめる
-    layer.style.pointerEvents = sbTools.hidden || (calibLocked && calib && sb) ? 'none' : 'auto';
+    layer.style.pointerEvents = calibView ? 'auto' : 'none';
     if (preview) {
       const d = document.createElement('div');
       Object.assign(d.style, { position: 'absolute', left: `${Math.min(preview.x1, preview.x2) * kn}px`, top: `${preview.y * kn - 1.5}px`, width: `${Math.abs(preview.x2 - preview.x1) * kn}px`, height: '3px', background: '#2563eb' });
@@ -468,7 +507,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     // バーの両端：ドラッグしてバーの長さを変える（確定前は較正用のピクセル長を調整、確定後は較正を反映して数値欄と連動）
     for (const side of ['l', 'r']) {
       const eh = document.createElement('div');
-      eh.className = `sb-end${sbPicked || !calibLocked ? ' show' : ''}`;
+      eh.className = `sb-end${sbPicked || calibView ? ' show' : ''}`;
       const ew = 12;
       const ex = side === 'l' ? (w < 20 ? x - ew + 2 : x - ew / 2) : (w < 20 ? x + w - 2 : x + w - ew / 2);
       Object.assign(eh.style, { left: `${ex}px`, top: `${y - hh / 2}px`, width: `${ew}px`, height: `${hh}px` });
@@ -531,31 +570,38 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     }
   };
   // バーを置ける範囲（割合）。回しているときは、枠が 0〜1 の外に出ることがある
-  const spanX = () => [Math.min(0, l), Math.max(1, r)];
-  const spanY = () => [Math.min(0, t), Math.max(1, b)];
+  const spanX = () => (calibView ? [0, 1] : [Math.min(0, l), Math.max(1, r)]);
+  const spanY = () => (calibView ? [0, 1] : [Math.min(0, t), Math.max(1, b)]);
   const natPt = (e) => {
     // 画像は回っていることがあるので、画像を置いた枠（回らない）を基準にする
     const R = areaEl.getBoundingClientRect();
     const k = natural.w / img.clientWidth;
     const inR = (v, [lo, hi], n) => Math.min(Math.max(lo * n, v), hi * n);
-    return { x: inR((e.clientX - R.left) * k - ox * natural.w, spanX(), natural.w), y: inR((e.clientY - R.top) * k - oy * natural.h, spanY(), natural.h) };
+    const [sx, sy] = calibView ? [0, 0] : [ox, oy];
+    return { x: inR((e.clientX - R.left) * k - sx * natural.w, spanX(), natural.w), y: inR((e.clientY - R.top) * k - sy * natural.h, spanY(), natural.h) };
   };
   sbBtn.onclick = () => {
     const on = sbTools.hidden;
+    const from = snap();
     setSbOn(on);
     // 切にしたら、スケールバーを外す（⌘Z で戻せる）
     if (!on) {
+      endCalib();
       sb = null;
       setTarget('crop', true);
     } else {
       // 較正が確定していて長さも入っていれば、入にした時点でバーを出す（出さないと、適用したときに初めて現れる）
       if (!sb && calibLocked && calib) syncLenInput();
+      // 較正がまだなら、較正を始める
+      if (!sb && !(calibLocked && calib)) startCalib(from);
       if (sb) setTarget('sb', true);
       else focusCanvas();
     }
     showCalib();
+    draw();
     drawSB();
   };
+  calibStopBtn.onclick = () => calibFrom && restore(calibFrom);
   calibOkBtn.onclick = () => {
     const dpx = draftPxOf();
     const v = parseLen(lenStr());
@@ -566,21 +612,28 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     sb.len = v.len;
     sb.unit = v.unit;
     delete sb.px;
+    endCalib();
     setTarget('sb', true);
     showCalib();
+    draw();
     drawSB();
   };
   recalBtn.onclick = () => {
+    startCalib(snap());
     // 「較正をやり直す」が押されたときのみ確定を解除する（いまのバーのピクセル長は仮の線として引き継ぐ）
     if (sb && calib) {
       const curPx = barPx({ ...sb, calib });
       if (curPx > 0) sb.px = Math.max(1, Math.round(curPx));
+      // 仮の線は、画像の中に収める
+      sb.x = Math.max(0, Math.min(sb.x, 1 - (sb.px || 0) / natural.w));
+      sb.y = Math.max(0, Math.min(sb.y, 0.98));
     }
     calibLocked = false;
     calib = null;
     copiedCalib = false;
     focusCanvas();
     showCalib();
+    draw();
     drawSB();
   };
   // 長さ・単位を書き換えた：確定後は較正を反映してバーの長さを連動させる（再較正しない）。確定前は仮の数値として保持するだけ
@@ -668,6 +721,8 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   // （前にほかのバーから写した較正は、選び直したバーの較正に置き換える）
   const applyPreset = (p) => {
     const src = p.sb;
+    const [was, from] = [calibView, calibFrom];
+    endCalib();
     setFields(src);
     setSbOn(true);
     sb = { ...(sb || {}) };
@@ -689,7 +744,10 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     }
     if (calibLocked && calib) delete sb.px;
     else if (src.px > 0) sb.px = src.px;
+    // 較正中に、較正のない設定を選んだときは、較正を続ける
+    if (was && !(calibLocked && calib)) startCalib(from);
     showCalib();
+    draw();
     drawSB();
   };
   // 一覧の先頭は、この画像の今の設定（較正も）。選ぶと、開いたときの設定に戻す
@@ -700,6 +758,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     ? `${fmtLen(sbOpen.len, sbOpen.unit)}${ownPx ? ` = ${Math.round(ownPx)} pixels` : ''}（現在：この画像）`
     : null;
   const applyOwn = () => {
+    endCalib();
     setFields(sbOpen);
     setSbOn(true);
     sb = { ...JSON.parse(JSON.stringify(sbOpen)), x: sb?.x ?? sbOpen.x, y: sb?.y ?? sbOpen.y };
@@ -708,6 +767,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     calibLocked = calibLockedOpen;
     copiedCalib = false;
     showCalib();
+    draw();
     drawSB();
   };
   const presetItems = [...(ownLabel ? [{ label: ownLabel, own: true }] : []), ...(sbPresets || [])];
@@ -859,6 +919,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   // 閉じるときの、スケールバーの値（「較正を確定」が押されていない較正は確定させない）
   const sbResult = () => {
     if (!sbOK) return undefined;
+    endCalib();
     syncLenInput();
     if (!sb) return null;
     if (!(calibLocked && calib) && !(sb.px > 0)) return null;
@@ -1064,7 +1125,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   // この画面の中の「元に戻す」（⌘Z）・「やり直す」（⇧⌘Z）。トリミングの範囲・スケールバーの位置・長さ・見た目を、操作ごとに記録する
   const hist = [];
   const fwd = [];
-  const snap = () => JSON.stringify({ c: [l, t, r, b], a: [ang, ox, oy], sb, calib, calibLocked, copiedCalib, tgt: cropTarget, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, box: boxSel.value, fit: fitSel.value, on: !sbTools.hidden, cut });
+  const snap = () => JSON.stringify({ c: [l, t, r, b], a: [ang, ox, oy], sb, calib, calibLocked, copiedCalib, tgt: cropTarget, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, box: boxSel.value, fit: fitSel.value, on: !sbTools.hidden, cut, cv: calibView, cf: calibFrom, bh: barHome });
   let cur = null;
   let nudging = false;
   const commit = () => {
@@ -1100,6 +1161,9 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     calib = o.calib;
     calibLocked = !!o.calibLocked;
     copiedCalib = o.copiedCalib;
+    calibView = !!o.cv;
+    calibFrom = o.cf;
+    barHome = o.bh;
     if (o.lk) setFields(o.lk);
     if (cutout) setCut(o.cut || []);
     setLenStr(o.len);
@@ -1211,7 +1275,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
           sb.y = r5(Math.min(Math.max(spanY()[0], sb.y + dy), spanY()[1]));
           drawSB();
           nudgeCommit();
-        } else {
+        } else if (!calibView) {
           setFrom(place(), dx, dy, r - l, b - t);
           clampMove();
           draw();

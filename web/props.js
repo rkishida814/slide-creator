@@ -1671,6 +1671,7 @@ export async function cropDialog(box, node, el) {
   const result = await openCrop({
     src: String(node.image),
     url,
+    rawURL: url0,
     natural: nat,
     crop: node.crop || [0, 0, 1, 1],
     cellAspect: cell.w / cell.h,
