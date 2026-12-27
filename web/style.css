@@ -513,7 +513,7 @@ dialog.graph-edit .ge-fix { font-size: 13px; display: flex; align-items: center;
 label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .hm { position: relative; display: inline-flex; align-items: center; }
 .hm-btn { font: inherit; line-height: 1; display: inline-flex; align-items: center; height: 22px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: #fff; cursor: pointer; }
-.hm-list { line-height: normal; position: absolute; left: 0; top: 100%; z-index: 60; min-width: 100%; max-width: 70vw; max-height: 50vh; overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); padding: 4px 0; }
+.hm-list { line-height: normal; position: absolute; left: 0; top: 100%; z-index: 60; min-width: 100%; max-width: 70vw; max-height: 50vh; box-sizing: border-box; overflow: auto; overscroll-behavior: contain; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); padding: 4px 0; }
 .hm-list[hidden] { display: none; }
 .hm-item { padding: 4px 10px; white-space: nowrap; cursor: pointer; }
 .hm-item:hover { background: #e0e7ff; }

@@ -1043,8 +1043,21 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
       // 一覧は、開いた位置に固定する。項目にマウスを乗せて設定を画面に出すと、画面の欄が出入りして一覧が動き、
       // マウスの下の項目が入れ替わって、出す・戻すを繰り返していた（画面が揺れ続けた）
       const br = btn.getBoundingClientRect();
-      Object.assign(list.style, { position: 'fixed', left: `${br.left}px`, top: `${br.bottom}px` });
+      Object.assign(list.style, { position: 'fixed', left: '0px', top: '0px', bottom: 'auto', minWidth: `${br.width}px`, maxHeight: '' });
       list.hidden = false;
+      list.scrollTop = 0;
+      // 画面の中に収め、入らない分はスクロールで見る。上に出すと、項目を乗せて試している画像が隠れるので、
+      // 上に出すのは、下が 160px より狭くて入りきらないときだけ
+      const gap = 8;
+      const below = window.innerHeight - br.bottom - gap;
+      const above = br.top - gap;
+      const up = below < 160 && list.offsetHeight > below && above > below;
+      Object.assign(list.style, {
+        left: `${Math.max(gap, Math.min(br.left, window.innerWidth - gap - list.offsetWidth))}px`,
+        top: up ? 'auto' : `${br.bottom}px`,
+        bottom: up ? `${window.innerHeight - br.top}px` : 'auto',
+        maxHeight: `${Math.min(window.innerHeight * 0.5, up ? above : below)}px`,
+      });
       document.addEventListener('mousedown', outside, true);
     };
     w.replaceChildren(btn, list);
