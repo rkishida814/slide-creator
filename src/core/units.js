@@ -65,6 +65,21 @@ export function parseBox(value, unit) {
   throw new Error(`padding の形が不正: ${JSON.stringify(value)}`);
 }
 
+// 背景の余白（ボックスの縁から背景までの長さ）{ t, r, b, l }。background_padding に書く。
+//   auto … 文字の余白と画像の余白の、辺ごとに小さいほうに合わせる（どちらも、書いていなければ決まった余白。中に分割のあるボックスでは 0）
+//   数値・配列 … その長さ
+//   書いていない … 0。background_inset: true なら文字の余白と同じ
+export function backgroundPadding(node, kind, unit, fit) {
+  const v = node?.background_padding;
+  const text = () => parseBox(node?.padding ?? defaultPadding(kind), unit);
+  if (v == null) return node?.background_inset ? text() : parseBox(0, unit);
+  if (v !== 'auto') return parseBox(v, unit);
+  if (!defaultPadding(kind)) return parseBox(0, unit);
+  const a = text();
+  const b = parseBox(imagePadding(node, fit), unit);
+  return { t: Math.min(a.t, b.t), r: Math.min(a.r, b.r), b: Math.min(a.b, b.b), l: Math.min(a.l, b.l) };
+}
+
 // 画像の補正（PowerPoint の「修整」の明るさ/コントラストと「透明度」に当たる）。
 //   image_brightness … 明るさ（%、-100〜100。0 で元のまま）
 //   image_contrast   … コントラスト（%、-100〜100。0 で元のまま）

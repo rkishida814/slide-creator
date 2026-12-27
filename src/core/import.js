@@ -98,6 +98,7 @@ export function importLayout(sub, opts) {
     if (o.para_space != null) o.para_space = r2(o.para_space * k);
     if (o.text_bg && typeof o.text_bg === 'object' && o.text_bg.margin != null) o.text_bg = { ...o.text_bg, margin: len(o.text_bg.margin) };
     if (o.padding != null) o.padding = boxOf(o.padding);
+    if (o.background_padding != null && o.background_padding !== 'auto') o.background_padding = boxOf(o.background_padding);
     if (o.gap != null) o.gap = boxOf(o.gap);
     if (Array.isArray(o.ratio)) o.ratio = o.ratio.map((x) => (typeof x === 'number' ? x : lenStr(x)));
     if (o.grid && typeof o.grid === 'object') {
@@ -127,7 +128,7 @@ export function importLayout(sub, opts) {
 export function placeImported(target, imported) {
   const keep = {};
   if (target && typeof target === 'object') {
-    for (const key of ['id', 'padding', 'background', 'background_inset', 'border']) if (target[key] != null) keep[key] = target[key];
+    for (const key of ['id', 'padding', 'background', 'background_padding', 'background_inset', 'border']) if (target[key] != null) keep[key] = target[key];
   }
   if (!Object.keys(keep).length) return imported;
   return { ...keep, split: 'rows', children: [imported] };

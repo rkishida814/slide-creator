@@ -5,7 +5,7 @@ import { ARROW_DEFAULT, LINE_LABEL, alignNow, dashOf } from '../src/core/layout.
 import { dashArray } from '../src/core/linegeom.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf, textCSS } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
-import { defaultPadding, imagePadding, parseBox, convert } from '../src/core/units.js';
+import { defaultPadding, imagePadding, backgroundPadding, isBgTree, parseBox, convert } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp } from './edit.js';
 import { DEFAULT_SIZE, h, S, normColor, numEl, usedColors, row, status, $, findBox, selectEl, curSlide, btn, checkEl, H_OPTS, V_OPTS, FONT_OPTS, JA_FONT_OPTS } from './state.js';
@@ -14,7 +14,7 @@ import { select, setSel, renderPreview, isLeaf, placeIn, frameEl } from './previ
 import { refitImageHeights, fitTextBelow, unfitTextBelow, SPLIT_SIDES, setSplitSide } from './autofit.js';
 import { arrowEl, setLineKind, HEAD_OPTS, HEAD_SIZE_OPTS, isFreeText, rotField } from './canvas-ops.js';
 import { plain, redo, undo, edit, editOne, fileChanged, editMany } from './history-split.js';
-import { pickImageFile, pasteFree, pasteSelection, copySelection, pickBtn, setBoxImage, adjMenuContent, turnImage, padValue, setGraphFixed } from './props.js';
+import { pickImageFile, pasteFree, pasteSelection, copySelection, pickBtn, setBoxImage, adjMenuContent, turnImage, padValue, setGraphFixed, INSET_LABEL, insetPairs } from './props.js';
 import { ALIGN_ICONS } from './align.js';
 import { textNext, textNextPairs, isTextKey, borderNext } from './last-style.js';
 import { sbSelList, buildSbSupport, fitSupportLabels } from './scalebar-ui.js';
@@ -1244,6 +1244,7 @@ export function syncSupport() {
     ri.dataset.v0 = ri.value;
   }
   syncGraphFixed(one);
+  S.support?.el.querySelector('.rich-pads')?.syncBg?.();
   positionSupport();
   keepSupportClear();
 }
@@ -2067,6 +2068,31 @@ function buildSupport(box) {
   borderDrop.classList.add('near');
   bdArrow.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"><rect x="4" y="4" width="16" height="16" stroke-width="3"/></svg><span class="arr">▾</span>';
   bdMark();
+  // 背景色：▾ のメニューで色を選ぶ・外す。画像の背景と、分けた背景は、ここでは変えない（色で置き換えると消えてしまうため）
+  const bgNow = () => node().background;
+  const bgIsColor = () => {
+    const b = bgNow();
+    return b == null || typeof b === 'string' || (!isBgTree(b) && !b.image);
+  };
+  const bgColor = () => (typeof bgNow() === 'string' ? bgNow() : bgIsColor() ? bgNow()?.color : null);
+  const bgDrop = ctl.dropMenu('ボックスの背景色', (menu, close) => {
+    if (!bgIsColor()) {
+      menu.append(h('div', 'rich-menu-label', '背景に画像か、分けた背景があります。「背景を編集」で変えてください'));
+      return;
+    }
+    swatchMenu(menu, 'ボックスの背景色', ['#FFFFFF', '#000000', '#F2F2F2', '#FFF2CC', '#DDEBF7', '#E2F0D9', '#FCE4D6'], bgColor() || '#ffffff', (c) => {
+      close();
+      set('background', c);
+    });
+    if (bgNow() != null) menu.append(ctl.iconBtn('rich-item', '背景色を外す', '', () => {
+      close();
+      set('background', undefined);
+    }));
+  });
+  const bgArrow = bgDrop.querySelector('.rich-arrow');
+  bgArrow.classList.add('rich-iconsel');
+  bgDrop.classList.add('near');
+  bgArrow.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M10 3.5l7.5 7.5-6.5 6.5-7.5-7.5z"/><path d="M4 10.5h13"/><path d="M20 13.5c1 1.5 1.5 2.3 1.5 3a1.5 1.5 0 0 1-3 0c0-.7.5-1.5 1.5-3z" fill="currentColor" stroke="none"/><rect class="bg-bar" x="3" y="20" width="18" height="3.5" stroke-width=".6"/></svg><span class="arr">▾</span>';
   // 余白：文字の余白（padding）と画像の余白（image_padding）。上下左右に同じ値。書いていなければ 0.5 cm
   const u0 = S.layout.unit;
   const padOf = (p) => {
@@ -2085,7 +2111,7 @@ function buildSupport(box) {
     i.className = 'rich-pad';
     return i;
   };
-  // 数値の欄の右の ▾：上・右・下・左を別々に変える（文字の余白には「背景ごと余白を設ける」も出す）
+  // 数値の欄の右の ▾：上・右・下・左を別々に変える（文字の余白には、枠線を余白の内側に引くチェックも出す）
   const padMenus = [];
   const padDrop = (key, curVal, withInset, mainIn) => {
     const wrapD = h('span', 'rich-drop');
@@ -2102,7 +2128,7 @@ function buildSupport(box) {
       menu.innerHTML = '';
       const b4 = parseBox(curVal(), u0);
       const v = [b4.t, b4.r, b4.b, b4.l].map((x) => Math.round(x * 1000) / 1000);
-      menu.append(h('div', 'rich-menu-label', `${key === 'padding' ? '文字の余白' : '画像の余白'}（${u0}）`));
+      menu.append(h('div', 'rich-menu-label', `${{ padding: '文字の余白', image_padding: '画像の余白', background_padding: '背景の余白' }[key]}（${u0}）`));
       const line = h('div', 'rich-menu-row');
       [['↑', '上'], ['→', '右'], ['↓', '下'], ['←', '左']].forEach(([icon, title], k) => {
         const ic = h('span', 'pad-ic', icon);
@@ -2115,14 +2141,14 @@ function buildSupport(box) {
             mainIn.dataset.v0 = pv;
           }
           const b = cur();
-          if (b) set(key, padValue(b, v.slice()));
+          if (b) set(key, key === 'background_padding' ? (v.every((x) => x === v[0]) ? v[0] : v.slice()) : padValue(b, v.slice()));
         }, 0.1);
         inp.min = '0';
         inp.className = 'rich-pad';
         line.append(ic, inp);
       });
       menu.append(line);
-      if (withInset) menu.append(checkEl('背景ごと余白を設ける', !!node().background_inset, (x) => set('background_inset', x || undefined)));
+      if (withInset) menu.append(checkEl(INSET_LABEL, !!node().background_inset, (x) => cur() && editMany(cur(), insetPairs(cur(), x))));
       menu.hidden = false;
       fitMenu(menu);
     };
@@ -2142,8 +2168,45 @@ function buildSupport(box) {
     h('span', 'pad-title', '余白'),
     h('span', 'pad-sub', '文字'), padField(txtPadIn, padDrop('padding', () => node().padding ?? defaultPadding('text'), true, txtPadIn)),
     h('span', 'pad-sub', '画像'), padField(imgPadIn, padDrop('image_padding', () => imagePadding(node()), false, imgPadIn)),
-    h('span', 'pad-unit', u0),
   );
+  // 背景の余白：背景のあるボックスだけに出す。鍵が閉じていれば、文字と画像の余白の小さいほうに合わせ続ける。
+  // 長さを手で変えると鍵が開き、鍵を押して閉じると、また合わせる
+  const bgPadNow = () => {
+    const p = backgroundPadding(node(), cur()?.kind, u0, node().fit ?? inh().fit);
+    return [p.t, p.r, p.b, p.l];
+  };
+  const bgPadIn = numEl('', 'Custom', (v) => {
+    if (v === '' || !(+v >= 0)) return;
+    set('background_padding', Math.round(+v * 1000) / 1000);
+  }, 0.1);
+  bgPadIn.min = '0';
+  bgPadIn.className = 'rich-pad';
+  const lock = h('button', 'rich-btn pad-lock');
+  lock.type = 'button';
+  lock.onmousedown = (e) => {
+    e.preventDefault();
+    bgPadIn.blur();
+    const a = bgPadNow().map((x) => Math.round(x * 1000) / 1000);
+    set('background_padding', node().background_padding === 'auto' ? (a.every((x) => x === a[0]) ? a[0] : a) : 'auto');
+  };
+  const bgPadBox = h('span', 'pad-bg');
+  bgPadBox.append(h('span', 'pad-sub', '背景'), padField(bgPadIn, padDrop('background_padding', bgPadNow, false, bgPadIn)), lock);
+  grpPad.append(bgPadBox, h('span', 'pad-unit', u0));
+  // パネルは書き換えのたびには作り直さないので、背景の有無・色・余白・鍵を今の状態に合わせる
+  grpPad.syncBg = () => {
+    const has = bgNow() != null;
+    bgPadBox.hidden = !has;
+    bgArrow.classList.toggle('on', has);
+    const bar = bgArrow.querySelector('.bg-bar');
+    bar.setAttribute('fill', normColor(bgColor()) || 'none');
+    if (!has) return;
+    if (document.activeElement !== bgPadIn) bgPadIn.value = bgPadIn.dataset.v0 = bgPadIn._liveVal = String(padOf(bgPadNow()));
+    const on = node().background_padding === 'auto';
+    lock.classList.toggle('on', on);
+    lock.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9.5" rx="1.5" fill="${on ? 'currentColor' : 'none'}"/><path d="${on ? 'M8 11V7.5a4 4 0 0 1 8 0V11' : 'M8 11V7.5a4 4 0 0 1 7.7-1.5'}"/></svg>`;
+    lock.title = on ? '文字と画像の余白の小さいほうに合わせています（押すと、合わせるのをやめる）' : '押すと、文字と画像の余白の小さいほうに合わせる';
+  };
+  grpPad.syncBg();
   // 並び：1 行目 文字の飾り・色・大きさ・箇条書き・揃え方 ／ 2 行目 下地・光彩・画像（補正・回転・反転）・枠線 ／ 3 行目 余白
   const n00 = node();
   const i00 = inh();
@@ -2155,7 +2218,7 @@ function buildSupport(box) {
   const line2 = h('div', 'rich-row');
   const line3 = h('div', 'rich-row');
   line1.append(...ctl.bar.children, alignH, alignV);
-  line2.append(hlDrop, glowDrop, h('span', 'rich-sep'), imgWrap, ...adjDrops, ...turnBtns, h('span', 'rich-sep'), borderDrop);
+  line2.append(hlDrop, glowDrop, h('span', 'rich-sep'), imgWrap, ...adjDrops, ...turnBtns, h('span', 'rich-sep'), borderDrop, bgDrop);
   line3.append(grpPad);
   // 回転は余白とは別の項目：区切りの縦線を挟む
   if (isFreeText(cur())) line3.append(h('span', 'rich-sep'), rotField(cur()));

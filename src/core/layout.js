@@ -2,7 +2,7 @@
 // 描く要素（rect / image / text）の絶対座標をキャンバスの単位で返す。
 // ファイルやブラウザに依存しない（ブラウザ版でもそのまま使う）。
 import { spinOf, covers, subCrop } from './spin.js';
-import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, graphOut, isBgTree, imageAdjOf, imageTurnOf } from './units.js';
+import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, graphOut, isBgTree, imageAdjOf, imageTurnOf, backgroundPadding } from './units.js';
 import { barPx, sbStyle, fmtLen, sbNatXY } from './scalebar.js';
 import { ptsBounds } from './linegeom.js';
 
@@ -158,8 +158,15 @@ function walk(node, rect, inherited, autoPath, ctx, depth, parent) {
   // background_inset: true なら、背景と枠線も余白の分だけ内側に縮める。
   // 背景を分けた木の中の枠は、余白を書けば、いつもその分だけ背景を内側に縮める
   const bgRect = (node.background_inset || ctx.bg) && inner.w > 0 && inner.h > 0 ? inner : rect;
-  if (isBgTree(node.background)) layoutBgTree(node.background, bgRect, path, ctx);
-  else pushBackground(node.background, bgRect, path, ctx);
+  // background_padding を書けば、背景だけはその分だけ内側に縮める（枠線は変えない）
+  let fillRect = bgRect;
+  if (!ctx.bg && node.background != null && node.background_padding != null) {
+    const bp = backgroundPadding(node, kind, ctx.unit, node.fit || style.fit);
+    fillRect = { x: rect.x + bp.l, y: rect.y + bp.t, w: rect.w - bp.l - bp.r, h: rect.h - bp.t - bp.b };
+  }
+  if (!(fillRect.w > 0 && fillRect.h > 0)) ctx.issues.push({ level: 'warn', path, msg: '背景の余白が大きすぎて、背景の領域が無い' });
+  else if (isBgTree(node.background)) layoutBgTree(node.background, fillRect, path, ctx);
+  else pushBackground(node.background, fillRect, path, ctx);
   const bd = borderEl(node.border, bgRect, path, 'box', ctx);
   if (bd) (ctx.bg ? ctx.elements : ctx.borders).push(bd); // 背景を分けた木の枠線は、中身の下に描く
   if (inner.w <= 0 || inner.h <= 0) {

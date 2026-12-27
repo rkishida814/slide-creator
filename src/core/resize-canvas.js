@@ -28,7 +28,7 @@ function scaledText(t, k) {
 }
 
 const SKIP = new Set(['crop', 'canvas', 'check']); // 割合で決めるもの・ここで変えないもの
-const BOTH = new Set(['padding', 'image_padding', 'plot_height', 'plot_width', 'graph_fixed_plot', 'graph_fixed_plot_w', 'graph_fixed_margins', 'graph_fixed_out']);
+const BOTH = new Set(['padding', 'image_padding', 'background_padding', 'plot_height', 'plot_width', 'graph_fixed_plot', 'graph_fixed_plot_w', 'graph_fixed_margins', 'graph_fixed_out']);
 const AXIS = new Set(['left', 'left_out', 'bottom', 'bottom_out']);
 const POINTS = new Set(['icon_size', 'para_space', 'graph_scale']);
 const isGraph = (s) => /\.ya?ml$/i.test(String(s ?? ''));
@@ -130,8 +130,8 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
     }
     // 既定の余白（0.5 cm）で描かれているもの
     if (js.split || js.grid || js.use) return;
-    if (js.padding == null && (js.text != null || js.background_inset || js.id != null)) setLen(node, 'padding', `${r4(0.5 * km)}cm`);
-    if (js.image != null && isGraph(js.image) && js.image_padding == null && js.fit !== 'cover') setLen(node, 'image_padding', `${r4(0.5 * km)}cm`);
+    if (js.padding == null && (js.text != null || js.background_inset || js.background_padding === 'auto' || js.id != null)) setLen(node, 'padding', `${r4(0.5 * km)}cm`);
+    if ((js.image != null ? isGraph(js.image) : js.background_padding === 'auto') && js.image_padding == null && js.fit !== 'cover') setLen(node, 'image_padding', `${r4(0.5 * km)}cm`);
   };
   // テンプレートのファイルは、根がボックスになっている
   walk(doc.contents, main ? null : 'node', null);

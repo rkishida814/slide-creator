@@ -5,7 +5,7 @@ import { setProp, replaceNode, getJS } from './edit.js';
 import { curSlide, S, findBox, $, h, status, row } from './state.js';
 import { setSel, applyView, isLeaf } from './preview.js';
 import { isEmptySpace, isBlankLeaf } from './canvas-ops.js';
-import { plain, round2, round4, writeEntries, editMany, edit, FRAME_KEYS, CONTENT_KEYS, fileChanged, within, editOne, removeFromParent } from './history-split.js';
+import { plain, round2, round4, writeEntries, editMany, edit, FRAME_KEYS, frameOf, CONTENT_KEYS, fileChanged, within, editOne, removeFromParent } from './history-split.js';
 import { renderProps, writtenNode, sizeCtrl, commonAncestor, resizeSelectionCross, resizeAlong, snapCoverHeights } from './props.js';
 
 // 上下（左右）の分割の中の、並ぶ向きの長さが THIN_EMPTY に満たない空きのボックスを消す（いくつもの処理が、余りや縮めた残りとして作るため）。
@@ -160,7 +160,7 @@ function fitTextSide(box, side, doc, needIn = null, minRest = null) {
   const children = side === 'right' ? [content, {}] : [{}, content];
   const ratio = side === 'right' ? [len, 1] : [1, len];
   if (mode === 'direct') {
-    const keep = Object.fromEntries(Object.entries(pn).filter(([k]) => FRAME_KEYS.includes(k)));
+    const keep = frameOf(pn);
     replaceNode(ydoc, ypath, { ...keep, split: dir, ratio, children });
   } else {
     for (const k of CONTENT_KEYS) setProp(ydoc, ypath, k, null);
@@ -803,7 +803,7 @@ export function splitOffEnd(box, dir, len) {
   const ratio = [`${round2(len)}${u}`, 1];
   const children = [content, {}];
   if (mode === 'direct') {
-    const keep = Object.fromEntries(Object.entries(pn || {}).filter(([k]) => FRAME_KEYS.includes(k)));
+    const keep = frameOf(pn);
     replaceNode(ydoc, ypath, { ...keep, split: dir, ratio, children });
   } else {
     for (const k of CONTENT_KEYS) setProp(ydoc, ypath, k, null);
@@ -835,7 +835,7 @@ export function splitOffStart(box, dir, len) {
   const ratio = [`${round2(len)}${u}`, 1];
   const children = [{}, content];
   if (mode === 'direct') {
-    const keep = Object.fromEntries(Object.entries(pn || {}).filter(([k]) => FRAME_KEYS.includes(k)));
+    const keep = frameOf(pn);
     replaceNode(ydoc, ypath, { ...keep, split: dir, ratio, children });
   } else {
     for (const k of CONTENT_KEYS) setProp(ydoc, ypath, k, null);
@@ -895,7 +895,7 @@ function fitBoxHeight(box, need, minRest, dry = false) {
   const content = Object.fromEntries(Object.entries(pn).filter(([k]) => !FRAME_KEYS.includes(k)));
   const children = [content, {}];
   if (mode === 'direct') {
-    const keep = Object.fromEntries(Object.entries(pn).filter(([k]) => FRAME_KEYS.includes(k)));
+    const keep = frameOf(pn);
     replaceNode(ydoc, ypath, { ...keep, split: 'rows', ratio: [len, 1], children });
   } else {
     for (const k of CONTENT_KEYS) setProp(ydoc, ypath, k, null);

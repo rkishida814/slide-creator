@@ -1,7 +1,7 @@
 // 左の設定欄・コピー＆ペースト・グラフ連携・画像補正・レイアウト取込・トリミング連携
 import { resolveDoc } from '../src/core/resolve.js';
 import { LINE_LABEL, alignDefault, alignNow } from '../src/core/layout.js';
-import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, graphOut, isBgTree, applyLum, imageTurnOf, turnCrop } from '../src/core/units.js';
+import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, backgroundPadding, parseBox, graphOut, isBgTree, applyLum, imageTurnOf, turnCrop } from '../src/core/units.js';
 import { isGraphSrc, editGraph } from './graph.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { scaleLengths, canvasFactors } from '../src/core/resize-canvas.js';
@@ -201,6 +201,17 @@ export function padValue(box, a) {
   return out;
 }
 
+// ボックスの枠線を文字の余白の内側に引く（background_inset）。背景の余白を書いていない背景は、一緒に動かないように、今の余白を書いて残す
+export const INSET_LABEL = 'ボックスの枠線を文字の余白の内側に引く';
+export function insetPairs(b, on) {
+  const pairs = [['background_inset', on || undefined]];
+  if (b.node?.background != null && b.node.background_padding == null) {
+    const p = backgroundPadding(b.node, b.kind, S.layout.unit);
+    const v = [p.t, p.r, p.b, p.l].map((x) => Math.round(x * 1000) / 1000);
+    pairs.push(['background_padding', v.every((x) => x === v[0]) ? v[0] : v]);
+  }
+  return pairs;
+}
 // 余白の欄。targets（省略すると box だけ）の 1 つずつに、同じ余白を書く。値は box のものを出す
 export function paddingRow(box, node, targets) {
   const list = targets || [box];
@@ -259,7 +270,14 @@ export function paddingRow(box, node, targets) {
   det.append(sum, four);
   const r = fullRow(pair);
   const rd = row('', det);
-  const inset = checkEl('背景ごと余白を設ける', !!node.background_inset, (x) => writeAll('background_inset', () => x || undefined));
+  // 文字・画像のボックスの背景には、別に背景の余白（background_padding）があるので、ここで変えるのは枠線だけ
+  const leafs = list.every((t) => ['text', 'image', 'empty'].includes(t.kind));
+  const inset = leafs
+    ? checkEl(INSET_LABEL, !!node.background_inset, async (x) => {
+      for (const t of list) if (t.src) for (const [k, y] of insetPairs(t, x)) setProp(S.files[t.src.file].doc, t.src.path, k, y);
+      for (const f of new Set(list.filter((t) => t.src).map((t) => t.src.file))) await fileChanged(f);
+    })
+    : checkEl('背景ごと余白を設ける', !!node.background_inset, (x) => writeAll('background_inset', () => x || undefined));
   const r2 = row('', inset);
   const both = h('div');
   // 背景の枠では、余白の分だけ背景が縮むので、「背景ごと余白を設ける」は出さない

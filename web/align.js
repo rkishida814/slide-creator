@@ -3,7 +3,7 @@ import { DEFAULT_FONT, DEFAULT_FONT_JA, glowOf } from '../src/core/html.js';
 import { hasBoxText } from '../src/core/layout.js';
 import { paragraphs, parseRich } from '../src/core/richtext.js';
 import { ptsBounds } from '../src/core/linegeom.js';
-import { toUnit, convert, defaultPadding, imagePadding, parseBox } from '../src/core/units.js';
+import { toUnit, convert, defaultPadding, imagePadding, parseBox, backgroundPadding, isBgTree } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp, YAML } from './edit.js';
 import { h, curSlide, S, findBox, graphKey, fmt, status, $, DEFAULT_SIZE } from './state.js';
@@ -451,6 +451,30 @@ function borderPairs(refs, b) {
   if (b.node?.image != null) put('image_border', refs.image);
   return pairs;
 }
+// 背景色と背景の余白は、枠線と同じく、最初に選んだボックスに合わせる。画像の背景と、分けた背景はそろえない
+const bgColorOf = (b) => {
+  const bg = b.node?.background;
+  if (bg == null) return null;
+  if (typeof bg === 'string') return bg.startsWith('#') ? bg.toUpperCase() : bg;
+  return isBgTree(bg) || bg.image || !bg.color ? undefined : String(bg.color).toUpperCase();
+};
+function backgroundPairs(a, b) {
+  if (!a || a === b) return [];
+  const ca = bgColorOf(a);
+  const cb = bgColorOf(b);
+  if (ca === undefined || cb === undefined) return [];
+  const pairs = ca === cb ? [] : [['background', ca ?? undefined]];
+  const padOf = (x) => {
+    if (x.node?.background_padding === 'auto') return 'auto';
+    const p = backgroundPadding(x.node, x.kind, S.layout.unit);
+    const v = [p.t, p.r, p.b, p.l].map((y) => Math.round(y * 1000) / 1000);
+    return v.every((y) => y === v[0]) ? v[0] : v;
+  };
+  if (ca == null) {
+    if (b.node?.background_padding != null) pairs.push(['background_padding', undefined]);
+  } else if (cb == null || !sameVal(padOf(a), padOf(b))) pairs.push(['background_padding', padOf(a)]);
+  return pairs;
+}
 function padAlignRefs(bs) {
   const text = bs.find((b) => hasBoxText(b.node)) || bs[0];
   const image = bs.find((b) => b.node?.image != null) || null;
@@ -463,13 +487,13 @@ function padAlignPairs(refs, b) {
     const v = boxPad4(a, key);
     if (!padEq(boxPad4(b, key), v)) pairs.push([key, padForNode(b, key, v)]);
   }
-  pairs.push(...borderPairs(refs, b));
+  pairs.push(...borderPairs(refs, b), ...backgroundPairs(refs.box, b));
   return refs.text !== b ? [...pairs, ...textFormatPairs(refs.text, b)] : pairs;
 }
 function padAlignState(bs) {
   if (bs.length < 2 || bs.some((b) => !b.src || b.kind === 'arrow')) return { ok: false, why: 'ボックスだけを選んでください' };
   const refs = padAlignRefs(bs);
-  return bs.some((b) => padAlignPairs(refs, b).length) ? { ok: true } : { ok: false, why: '余白・枠線・文字の書式はもう揃っています' };
+  return bs.some((b) => padAlignPairs(refs, b).length) ? { ok: true } : { ok: false, why: '余白・枠線・背景・文字の書式はもう揃っています' };
 }
 export async function runPadAlign() {
   const bs = (S.sel || []).map(findBox).filter(Boolean);

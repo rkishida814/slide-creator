@@ -1,5 +1,5 @@
 // 編集履歴（undo/redo）・分割・統合・行複製・削除・マス目分割
-import { toUnit, parseBox } from '../src/core/units.js';
+import { toUnit, parseBox, backgroundPadding } from '../src/core/units.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { S, findBox, status, curSlide, $, h } from './state.js';
 import { rebuild } from './loader.js';
@@ -101,10 +101,19 @@ export function withImageAlign(box, pairs) {
   const more = ['align', 'valign'].filter((k) => pairs.some(([x]) => x === k) && box.node?.[`image_${k}`] != null && !pairs.some(([x]) => x === `image_${k}`));
   return [...pairs, ...more.map((k) => [`image_${k}`, undefined])];
 }
+// 背景を新しく付けたら、背景の余白は、文字と画像の余白の小さいほうに合わせる（auto）。背景を外したら、背景の余白も外す。
+// すでに背景のあるボックスでは変えない
+function withBgPad(box, pairs) {
+  const bg = pairs.find(([k]) => k === 'background');
+  if (!bg || S.layer === 'bg' || pairs.some(([k]) => k === 'background_padding')) return pairs;
+  const n = box.node || {};
+  if (bg[1] == null) return n.background_padding != null ? [...pairs, ['background_padding', undefined]] : pairs;
+  return n.background == null && isLeaf(box) ? [...pairs, ['background_padding', 'auto']] : pairs;
+}
 // 選んだ枠の設定を 1 つ変える
 export const editOne = (box, key, value) => edit(box, key, value);
 export function edit(box, key, value) {
-  if (key === 'align' || key === 'valign') return editMany(box, [[key, value]]);
+  if (['align', 'valign', 'background'].includes(key)) return editMany(box, [[key, value]]);
   const { file, path } = box.src;
   try {
     setProp(S.files[file].doc, path, key, value);
@@ -134,7 +143,7 @@ export function editMany(box, pairs) {
   }
   // トリミングを外したら、その中の回転も外す（全体のままでは欠けが出る）
   if (n0.crop_rotate != null && pairs.some(([k, v]) => k === 'crop' && v === undefined) && !pairs.some(([k]) => k === 'crop_rotate')) pairs = [...pairs, ['crop_rotate', undefined]];
-  pairs = withImageAlign(box, pairs);
+  pairs = withBgPad(box, withImageAlign(box, pairs));
   for (const [k, v] of pairs) setProp(S.files[file].doc, path, k, v);
   noteUse(box, pairs);
   return fileChanged(file);
@@ -176,7 +185,23 @@ function changeKind(box, kind, imagePath) {
 // 枠を n 個に分ける。中身（と揃え方などの設定）は 1 つ目に移し、
 // 枠そのものの設定（id・余白・背景・枠線）は外側に残す。表示の拡大はしない
 // 外側の枠に残す設定（余白は残さない。外側の枠はクリックで選べず、見えない余白になるため）
-export const FRAME_KEYS = ['id', 'background', 'border'];
+export const FRAME_KEYS = ['id', 'background', 'background_padding', 'border'];
+// 中身を分けるときに、外側の枠に残す設定。文字・画像の余白に合わせていた背景の余白は、合わせる相手が内側へ移るので、今の長さで書く
+export function frameOf(node) {
+  const o = Object.fromEntries(Object.entries(node && typeof node === 'object' ? node : {}).filter(([k]) => FRAME_KEYS.includes(k)));
+  if (o.background_padding === 'auto') {
+    const p = backgroundPadding(node, 'text', S.layout.unit);
+    const a = [p.t, p.r, p.b, p.l].map((x) => Math.round(x * 1000) / 1000);
+    o.background_padding = a.every((x) => x === a[0]) ? a[0] : a;
+  }
+  return o;
+}
+// 1 つだけ残った中身 child を、外側の枠の設定 keep と合わせる。背景は外側のものを使うので、余白も外側のものにする
+function inFrame(child, keep) {
+  const o = { ...child, ...keep };
+  if (keep.background != null && keep.background_padding == null) delete o.background_padding;
+  return o;
+}
 const MOVE_TO_CHILD = ['padding', 'background_inset'];
 // at：中身（文字・画像）を入れる部分の番号
 export function splitBox(box, dir, n, cols = 1, ratio = null, at = 0) {
@@ -204,7 +229,7 @@ export function splitBox(box, dir, n, cols = 1, ratio = null, at = 0) {
   const children = grid(Array.from({ length: n }, (_, i) => ({ ...(i === at && hasContent ? content : {}), ...structuredClone(pad) })), () => structuredClone(pad));
   if (mode === 'direct') {
     const cur = getJS(doc, path);
-    const keep = cur && typeof cur === 'object' ? Object.fromEntries(Object.entries(cur).filter(([k]) => FRAME_KEYS.includes(k))) : {};
+    const keep = frameOf(cur);
     replaceNode(doc, path, { ...keep, split: dir, ...R, children });
   } else {
     for (const k of CONTENT_KEYS) setProp(doc, path, k, null);
@@ -769,8 +794,8 @@ export function writeEntries(lca, list) {
     // 外側の枠に余白が残っていて、残す中身に余白が無ければ、外側の余白を引き継ぐ（見た目を変えないため）
     if (cur && cur.padding != null && child.padding == null) child.padding = cur.padding;
     if (mode === 'direct') {
-      const keep = Object.fromEntries(Object.entries(cur).filter(([x]) => FRAME_KEYS.includes(x)));
-      replaceNode(doc, path, { ...child, ...keep });
+      const keep = frameOf(cur);
+      replaceNode(doc, path, inFrame(child, keep));
     } else {
       // テンプレートの値を打ち消すため、使わない種類の中身は null にする
       for (const x of CONTENT_KEYS) setProp(doc, path, x, x in child ? child[x] : null);
@@ -967,8 +992,8 @@ export function removeFromParent(parent, idx) {
     child = child || {};
     if (mode === 'direct') {
       const cur = getJS(doc, path) || {};
-      const keep = Object.fromEntries(Object.entries(cur).filter(([k]) => FRAME_KEYS.includes(k)));
-      replaceNode(doc, path, { ...child, ...keep });
+      const keep = frameOf(cur);
+      replaceNode(doc, path, inFrame(child, keep));
     } else {
       // テンプレートの値を打ち消すため、使わない種類の中身は null にする
       for (const k of CONTENT_KEYS) setProp(doc, path, k, k in child ? child[k] : null);
