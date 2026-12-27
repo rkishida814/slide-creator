@@ -5,12 +5,14 @@
 //     spread … 似た色へ広げる強さ（0〜100）。0 なら、なぞった所だけ
 //     pts    … [x, y, x, y, …]。元の画像（回転・反転する前）の中の割合
 // 決め方：印の画素から、色の近い隣へ順に広げる。どこまで広がるかは、途中でいちばん大きかった色の違いで決まる。
+//   印の色だけでなく、途中で通った色との違いも数える（中間の色に置いた印から、暗い背景を渡って、明るい対象へ届くのを防ぐ）。
 //   「消す」と「残す」が出会った所は、色の違いの小さいほうが取る。境界の線は越えない。
 //   境界の線は、先に「消す」が届いた側を背景とし、反対側を「残す」、背景の側を「消す」の印として、もう一度広げる
 //   （線の端を回り込んで、反対側まで消えるのを防ぐ）。
 // ファイルに依存しない。
 export const CUT_MAX = 1000; // 計算に使う画像の、長い辺の画素数
 export const CUT_MODES = ['remove', 'keep', 'edge'];
+const AROUND = [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [2, -2], [-2, 2], [-2, -2]];
 const TOP = 200; // 色の違いの段階の数（TOP が、広げる限度）
 
 // 使える印だけを返す。無ければ null
@@ -141,6 +143,7 @@ function grow({ w, h, lab }, mark, wall, reach, seed, near) {
   const n = w * h;
   const owner = new Int32Array(n);
   const from = new Int32Array(n); // 広がりの元になった印の画素（色を比べる相手）
+  const far = new Int32Array(n); // ここまでの道で、印の色からいちばん離れた色の画素
   const best = new Uint8Array(n).fill(255);
   const done = new Uint8Array(n);
   const when = new Int32Array(n);
@@ -148,6 +151,7 @@ function grow({ w, h, lab }, mark, wall, reach, seed, near) {
   for (let i = 0; i < n; i++) if (mark[i]) {
     owner[i] = mark[i];
     from[i] = i;
+    far[i] = i;
     best[i] = 0;
     q[0].push(i);
   }
@@ -166,8 +170,19 @@ function grow({ w, h, lab }, mark, wall, reach, seed, near) {
       for (let d = 0; d < 4; d++) {
         const j = d === 0 ? (x > 0 ? p - 1 : -1) : d === 1 ? (x < w - 1 ? p + 1 : -1) : d === 2 ? p - w : p + w;
         if (j < 0 || j >= n || done[j] || wall[j] === 1) continue;
-        // 隣との違い（輪郭）と、印の色との違い
-        const cost = (diff(p, j) + 0.6 * diff(from[p], j)) / lim;
+        // 輪郭の段差：隣だけでなく、3 画素以内の、もう取った画素とも比べる（ぼけた輪郭を、少しずつ登って越えないように）
+        let step = diff(p, j);
+        const jx = j % w;
+        const jy = (j - jx) / w;
+        for (const [dx, dy] of AROUND) {
+          const u = jx + dx;
+          const v = jy + dy;
+          if (u < 0 || v < 0 || u >= w || v >= h) continue;
+          const k = v * w + u;
+          if (done[k] && owner[k] === owner[p] && wall[k] !== 1) step = Math.max(step, diff(k, j));
+        }
+        // それに、印の色・途中で通った色との違いを足す
+        const cost = (step + 0.6 * Math.max(diff(from[p], j), diff(far[p], j))) / lim;
         if (cost > 1) continue;
         // 境界の線から決めた「残す」は、線の近くだけに効かせる（離れた背景まで戻さないため）
         if (owner[p] === seed) {
@@ -179,6 +194,7 @@ function grow({ w, h, lab }, mark, wall, reach, seed, near) {
         best[j] = nl;
         owner[j] = owner[p];
         from[j] = from[p];
+        far[j] = diff(from[p], j) > diff(from[p], far[p]) ? j : far[p];
         q[nl].push(j);
       }
     }
@@ -188,7 +204,7 @@ function grow({ w, h, lab }, mark, wall, reach, seed, near) {
 }
 
 // 境界の線ごとに、背景の側を決め、反対側の画素に「残す」の印（番号 seed）を、背景の側に「消す」の印（seed + 1）を置く。置いたら true
-function hintSides(marks, g, mark, wall, isRemove, seed, near, { w, h }) {
+function hintSides(marks, g, mark, wall, isRemove, seed, near, { w, h, lab }) {
   let put = false;
   for (const m of marks) {
     if (m.mode !== 'edge') continue;
@@ -221,9 +237,21 @@ function hintSides(marks, g, mark, wall, isRemove, seed, near, { w, h }) {
       if (a !== b) score += a < b ? 1 : -1;
     }
     if (!score) continue; // どちらにも届いていない
+    // 線のうち、両側（前後 10 画素の平均）がほぼ同じ色の所は、輪郭から外れた所とみて印を置かない（線の端の先に背景が残るのを防ぐ）。
+    // 線の全体がそうなら、色では分からない境を示した線なので、全体に置く
+    const mean = sides.map((s) => {
+      const sum = line.map(() => [0, 0, 0, 0]);
+      for (const [p, i] of s) for (let v = Math.max(0, i - 10); v <= Math.min(line.length - 1, i + 10); v++) {
+        for (let c = 0; c < 3; c++) sum[v][c] += lab[p * 3 + c];
+        sum[v][3]++;
+      }
+      return sum;
+    });
+    let flat = line.map((_, i) => Math.hypot(...[0, 1, 2].map((c) => mean[0][i][c] / mean[0][i][3] - mean[1][i][c] / mean[1][i][3])) < 3);
+    if (flat.every(Boolean)) flat = flat.map(() => false);
     // 両側に置くと、線が途切れている所では、線をそのまま延ばした所で分かれる
-    [[score > 0 ? 1 : 0, seed], [score > 0 ? 0 : 1, seed + 1]].forEach(([k, id]) => sides[k].forEach(([p]) => {
-      if (mark[p]) return;
+    [[score > 0 ? 1 : 0, seed], [score > 0 ? 0 : 1, seed + 1]].forEach(([k, id]) => sides[k].forEach(([p, i]) => {
+      if (mark[p] || flat[i]) return;
       mark[p] = id;
       near[p] = line.length / 4;
       put = true;
