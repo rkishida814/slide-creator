@@ -1315,6 +1315,8 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
         return;
       }
       if (e.key !== 'Enter') return;
+      // 押し続けた分では動かさない（背景の削除の画面を Enter で閉じたあと、押したままで適用したり、また開いたりしない）
+      if (e.repeat) return e.preventDefault();
       // 数値・文字の入力欄やプルダウンにカーソルがあるときの Enter は、その欄の値を反映するだけでトリミング画面は閉じない
       if (e.target.matches?.('input:not([type=checkbox]):not([type=radio]), select, textarea')) {
         e.preventDefault();

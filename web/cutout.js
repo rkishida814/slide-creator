@@ -359,8 +359,10 @@ export async function openCut({ src, url, turn, crop, marks: marks0 }) {
     else if (mod && ['+', '=', ';'].includes(e.key)) setZoom(zoom * 1.25);
     else if (mod && e.key === '-') setZoom(zoom / 1.25);
     else if (mod && e.key === '0') setZoom(1);
-    else if (e.key === 'Enter' && !e.target.closest?.('button')) dlg.close('ok');
-    else hit = false;
+    else if (e.key === 'Enter' && e.target.value !== 'cancel') {
+      // Enter は「完了」。直前に押したボタン（消す・残すなど）にフォーカスが残っていても効かせる（Tab で「戻る」に合わせたときだけ、「戻る」にする）
+      if (!e.repeat && !stroke) dlg.close('ok');
+    } else hit = false;
     if (hit) e.preventDefault();
     e.stopPropagation();
   };
