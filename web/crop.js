@@ -58,9 +58,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   const cutBtn = $('#crop-cutout');
   cutBtn.hidden = !cutout;
   const syncCut = () => {
-    const on = cut.some((m) => m.mode === 'remove');
-    cutBtn.classList.toggle('on', on);
-    $('#crop-in').classList.toggle('cut', on);
+    $('#crop-in').classList.toggle('cut', cut.some((m) => m.mode === 'remove'));
   };
   let cutNo = 0;
   const setCut = async (marks) => {

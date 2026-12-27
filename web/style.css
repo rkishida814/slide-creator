@@ -95,7 +95,6 @@ button.tool.on { background: var(--text); color: #fff; border-color: var(--text)
 #crop-clip { overflow: hidden; }
 #crop-in { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 #crop-in.cut { background: #fff conic-gradient(#d1d5db 25%, transparent 0 50%, #d1d5db 0 75%, transparent 0) 0 0 / 16px 16px; }
-#crop-cutout.on { background: #dbe8fb; border-color: #4a7fd6; color: #1d4ed8; }
 /* 背景の削除 */
 #crop-dialog.behind { visibility: hidden; }
 #cut-dialog { border: 0; border-radius: 10px; padding: 14px 16px; max-width: 94vw; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
