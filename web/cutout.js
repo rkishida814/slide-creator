@@ -2,6 +2,7 @@
 // 消す範囲の決め方は src/core/cutout.js
 import { CUT_MAX, cutAlpha, cutEdge, cutKey, cutMarksOf, cutMask, cutPrepare } from '../src/core/cutout.js';
 import { S } from './state.js';
+import { restZoom } from './zoom-pop.js';
 
 const $ = (s) => document.querySelector(s);
 const loadImg = (url) => new Promise((res, rej) => {
@@ -248,14 +249,15 @@ export async function openCut({ src, url, turn, crop, marks: marks0 }) {
     sync();
   };
 
-  // 大きさ：100% で画面に収まる。at（画面の座標）の下の点を動かさずに拡大・縮小する
+  // 大きさ：100% で画面に収まる。at（画面の座標 x・y）の下の点を動かさずに拡大・縮小する。
+  // at に画像の中の割合 fx・fy があれば、その点が x・y に来るようにする（端で止まって点がずれても、続けて動かすうちに戻る）
   const fitW = () => Math.min(window.innerWidth * 0.86, (window.innerHeight * 0.6 * W) / H, 1400);
   const setZoom = (z, at) => {
     const r0 = stage.getBoundingClientRect();
     const v = view.getBoundingClientRect();
     const p = at || { x: v.left + v.width / 2, y: v.top + v.height / 2 };
-    const fx = r0.width ? (p.x - r0.left) / r0.width : 0.5;
-    const fy = r0.height ? (p.y - r0.top) / r0.height : 0.5;
+    const fx = p.fx ?? (r0.width ? (p.x - r0.left) / r0.width : 0.5);
+    const fy = p.fy ?? (r0.height ? (p.y - r0.top) / r0.height : 0.5);
     zoom = Math.min(8, Math.max(1, z));
     const w = fitW();
     view.style.width = `${Math.ceil(w)}px`;
@@ -368,10 +370,12 @@ export async function openCut({ src, url, turn, crop, marks: marks0 }) {
     dlg.showModal();
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', onResize);
+    const stopZoom = restZoom({ dialog: dlg, view, stage, zoom: () => zoom, setZoom });
     setZoom(1);
     setMode('remove');
     compute();
     dlg.onclose = () => {
+      stopZoom();
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', onResize);
       resolve(dlg.returnValue === 'ok' ? marks : null);
