@@ -6,7 +6,7 @@ import { isGraphSrc, editGraph } from './graph.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { scaleLengths, canvasFactors } from '../src/core/resize-canvas.js';
 import { openCrop } from './crop.js';
-import { noteSb, sbNext } from './last-style.js';
+import { noteSb, noteSbSpot, sbNext, sbSpotNext } from './last-style.js';
 import { forgetCuts, openCut, prepareCut } from './cutout.js';
 import { cutMarksOf } from '../src/core/cutout.js';
 import { spinOf, coverCrop, drawSpun, spinVec, normDeg } from '../src/core/spin.js';
@@ -1694,6 +1694,7 @@ export async function cropDialog(box, node, el) {
     fitOpts: FIT_OPTS,
     scalebar: node.scalebar ?? null,
     sbLast: sbNext(),
+    sbSpot: sbSpotNext(curSlide(), box.path),
     ...sbc,
     otherImages: otherImageBoxes(box).length,
     cropFrom: cropFromList(box),
@@ -1714,7 +1715,9 @@ export async function cropDialog(box, node, el) {
   if (result.fit !== (node.fit ?? box.inherited?.fit ?? 'contain')) pairs.push(['fit', result.fit]);
   if (result.scalebar !== undefined && JSON.stringify(result.scalebar) !== JSON.stringify(node.scalebar ?? null)) {
     pairs.push(['scalebar', result.scalebar ?? undefined]);
-    noteSb(result.scalebar, plain(node.scalebar));
+    const was = plain(node.scalebar);
+    noteSb(result.scalebar, was);
+    if (result.scalebar && !(was && was.x === result.scalebar.x && was.y === result.scalebar.y)) noteSbSpot(result.sbSpot);
   }
   // このスライドのほかのスケールバーにも、同じ見た目（色・光彩・文字・線・間隔）を書く
   if (result.sbAll && result.sbLook) {

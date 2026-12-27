@@ -4,7 +4,7 @@ import { sbStyle, barPx, metersPerPx, SB_DEFAULT, sbNatXY, sbRelXY, sbPeer, sbPe
 import { findBox, S, $, h, curSlide, status, numEl, selectEl } from './state.js';
 import { canvasPoint, placeIn, applyView, setSel, hover } from './preview.js';
 import { fileChanged, plain } from './history-split.js';
-import { noteSb } from './last-style.js';
+import { noteSb, noteSbSpot, sbSpotAt } from './last-style.js';
 import { renderProps } from './props.js';
 import { supportPos, closeSupport, restoreSupportPos, positionSupport, openAvoidTarget } from './inline-support.js';
 import { ALIGN_DIR, dirEdge, alignDelta } from './align.js';
@@ -129,6 +129,7 @@ function sbHover(p) {
 // スケールバーを動かした分（キャンバスの単位）を、画像の中の位置（割合）に直して書く。⌘Z 1 回で戻るよう 1 回として記録する
 async function sbMoveWrite(moves) {
   if (S.support) S.support.hold = false; // バーを動かしたら、パネルは重なりを避けてよい
+  if (moves.length) noteSbSpot(sbSpotAt(curSlide(), moves[0].path, moves[0].dx, moves[0].dy)); // 次に付けるスケールバーの位置
   const files = new Set();
   const r4 = (v) => Math.round(v * 10000) / 10000;
   for (const { path, dx, dy } of moves) {

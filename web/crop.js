@@ -2,12 +2,12 @@
 // rotate：トリミングの中の回転（度）。undefined なら、回転の道具を出さない
 // 戻り値：{ crop: 配列 | 'clear'（全体）, rotate: 度, fit: 収め方, ... }（適用）/ null（戻る）
 import { spinVec, spinBack, covers, nearestSpin, coverCrop, normDeg, startSpin, spinBy } from '../src/core/spin.js';
-import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_DEFAULT, sbNatXY, sbRelXY, sbPeerX, sbPeerWhy } from '../src/core/scalebar.js';
+import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_DEFAULT, sbNatXY, sbRelXY, sbPeerX, sbSpotOf, sbSpotXY, sbPeerWhy } from '../src/core/scalebar.js';
 
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, sbLast, sbPages = [], scaleRefs = [], otherImages = 0, cropFrom = [], rotate, boxFitOpt = false, graphSwitch = false, cutout }) {
+export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, sbLast, sbSpot, sbPages = [], scaleRefs = [], otherImages = 0, cropFrom = [], rotate, boxFitOpt = false, graphSwitch = false, cutout }) {
   const dlg = $('#crop-dialog');
   const areaEl = $('#crop-area');
   const img = $('#crop-img');
@@ -135,7 +135,9 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
   // トリミングの範囲と角度は変えずに持っておき、較正を終えたら元の表示に戻す
   let calibView = false;
   let calibFrom = null; // 較正を始める前の状態（「較正をやめる」で戻す）
-  let barHome = null; // 較正を終えたときにバーを置く、範囲の中の割合 [x, y]（null なら左下）
+  let barHome = null; // 較正を終えたときにバーを置く、範囲の中の割合 [x, y]（null なら、新しいバーとして置く）
+  // 新しいバーを、まだ自分で動かしていないか。そのあいだは、長さや範囲を変えても、直前のバーと同じ所（sbSpot）に置き直す
+  let autoSpot = false;
   const draw = () => {
     dlg.classList.toggle('calib', calibView);
     // 較正中は、トリミングの設定を変えられなくする（変えても画面に出ないため）
@@ -326,13 +328,14 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     barHome = barFrac();
     calibView = true;
   };
-  // 較正の表示を終える。バーは、基準の線の所ではなく、較正の前にあった所（無ければ、範囲の左下）に置く
+  // 較正の表示を終える。バーは、基準の線の所ではなく、較正の前にあった所（無ければ、新しいバーの位置）に置く
   const endCalib = () => {
     if (!calibView) return;
     calibView = false;
     calibFrom = null;
     if (!sb) return;
     const [fx, fy] = barHome || [0.05, 0.92];
+    if (!barHome) autoSpot = true;
     const r5 = (v) => Math.round(v * 100000) / 100000;
     sb.x = r5(l + fx * (r - l));
     sb.y = r5(t + fy * (b - t));
@@ -478,6 +481,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
       return;
     }
     if (!sb) return;
+    placeAuto();
     const px = calibLocked && calib ? barPx({ ...sb, calib }) : draftPxOf();
     if (!px) return;
     const st = sbStyle({ ...sb, ...look() });
@@ -655,7 +659,10 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     if (calibLocked && calib) {
       if (v && v.len > 0) {
         const r4 = (val) => Math.round(val * 10000) / 10000;
-        if (!sb) sb = { x: r4(l + 0.05 * (r - l)), y: r4(t + 0.92 * (b - t)) };
+        if (!sb) {
+          sb = { x: r4(l + 0.05 * (r - l)), y: r4(t + 0.92 * (b - t)) };
+          autoSpot = true;
+        }
         sb.len = v.len;
         sb.unit = v.unit;
         delete sb.px;
@@ -740,8 +747,13 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     // ほかのバーの位置：トリミングした範囲の中の割合なら、この画像の今の範囲の中の同じ割合にする
     // （範囲の外にあるバーの位置は写さない。写すと、この画像でもバーが見えない所に置かれる）
     const outside = src.frame === 'crop' && (src.x < 0 || src.x > 1 || src.y < 0 || src.y > 1);
-    if (src.x != null && src.y != null && !outside) Object.assign(sb, src.frame === 'crop' ? { x: l + src.x * (r - l), y: t + src.y * (b - t) } : { x: src.x, y: src.y });
-    else if (sb.x == null) Object.assign(sb, { x: l + 0.05 * (r - l), y: t + 0.92 * (b - t) });
+    const copyXY = src.x != null && src.y != null && !outside;
+    if (copyXY) autoSpot = false;
+    if (copyXY) Object.assign(sb, src.frame === 'crop' ? { x: l + src.x * (r - l), y: t + src.y * (b - t) } : { x: src.x, y: src.y });
+    else if (sb.x == null) {
+      Object.assign(sb, { x: l + 0.05 * (r - l), y: t + 0.92 * (b - t) });
+      autoSpot = true;
+    }
     if (src.len > 0 && src.unit) {
       Object.assign(sb, { len: src.len, unit: src.unit });
       setLenStr(fmtLen(src.len, src.unit));
@@ -805,6 +817,21 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     }
     return { vl, vt, kx, ky, w: (vr - vl) * natural.w * kx, h: (vb - vt) * natural.h * ky, len: px * kx };
   };
+  // 新しいバーを、直前のバーと同じ所に置く（直前のバーが無ければ、範囲の左下のまま）
+  const placeAuto = () => {
+    if (!autoSpot || !sbSpot || !sb || calibView) return;
+    const g = pageGeom();
+    if (!g) return;
+    const { x, y } = sbSpotXY(sbSpot, g);
+    const r5 = (v) => Math.round(v * 100000) / 100000;
+    sb.x = r5(g.vl + x / (natural.w * g.kx));
+    sb.y = r5(g.vt + y / (natural.h * g.ky));
+  };
+  // いまのバーの位置（次の新しいバーに使う）
+  const spotNow = () => {
+    const g = pageGeom();
+    return g && sbSpotOf({ ...g, x: (sb.x - g.vl) * natural.w * g.kx, y: (sb.y - g.vt) * natural.h * g.ky });
+  };
   const pageWhy = (i) => {
     const g = pageGeom();
     return g ? sbPeerWhy(g, sbPages[i].peer) : 'この画像にバーがない';
@@ -813,6 +840,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     const g = pageGeom();
     if (!g || pageWhy(i)) return;
     const { peer } = sbPages[i];
+    autoSpot = false;
     const r5 = (v) => Math.round(v * 100000) / 100000;
     sb.x = r5(g.vl + sbPeerX(peer, g.len) / (natural.w * g.kx));
     sb.y = r5(g.vt + peer.y / (natural.h * g.ky));
@@ -883,6 +911,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
       return drawSB();
     }
     if (endDrag && sb) {
+      if (!calibView) autoSpot = false;
       const mx = Math.round(natPt(e).x);
       const fx = Math.round(endDrag.fixedX);
       const xL = endDrag.side === 'l' ? Math.min(mx, fx - 1) : fx;
@@ -906,6 +935,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
       return drawSB();
     }
     if (barDrag) {
+      if (!calibView) autoSpot = false;
       const p = natPt(e);
       const r4 = (v) => Math.round(v * 10000) / 10000;
       sb.x = r4(Math.min(Math.max(spanX()[0], barDrag.x0 + (p.x - barDrag.p0.x) / natural.w), Math.max(spanX()[0], spanX()[1] - barDrag.wN)));
@@ -1148,7 +1178,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
   // この画面の中の「元に戻す」（⌘Z）・「やり直す」（⇧⌘Z）。トリミングの範囲・スケールバーの位置・長さ・見た目を、操作ごとに記録する
   const hist = [];
   const fwd = [];
-  const snap = () => JSON.stringify({ c: [l, t, r, b], a: [ang, ox, oy], sb, calib, calibLocked, copiedCalib, tgt: cropTarget, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, box: boxSel.value, fit: fitSel.value, on: !sbTools.hidden, cut, cv: calibView, cf: calibFrom, bh: barHome });
+  const snap = () => JSON.stringify({ c: [l, t, r, b], a: [ang, ox, oy], sb, calib, calibLocked, copiedCalib, tgt: cropTarget, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, box: boxSel.value, fit: fitSel.value, on: !sbTools.hidden, cut, cv: calibView, cf: calibFrom, bh: barHome, as: autoSpot });
   let cur = null;
   let nudging = false;
   const commit = () => {
@@ -1187,6 +1217,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     calibView = !!o.cv;
     calibFrom = o.cf;
     barHome = o.bh;
+    autoSpot = !!o.as;
     if (o.lk) setFields(o.lk);
     if (cutout) setCut(o.cut || []);
     setLenStr(o.len);
@@ -1293,6 +1324,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
         if (cropTarget === 'sb' && sbOK && sb && !sbTools.hidden) {
           const px = (calibLocked && calib ? barPx({ ...sb, calib }) : draftPxOf()) || 0;
           const wN = px / natural.w;
+          if (!calibView) autoSpot = false;
           const r5 = (v) => Math.round(v * 100000) / 100000;
           sb.x = r5(Math.min(Math.max(spanX()[0], sb.x + dx), Math.max(spanX()[0], spanX()[1] - wN)));
           sb.y = r5(Math.min(Math.max(spanY()[0], sb.y + dy), spanY()[1]));
@@ -1342,7 +1374,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
         const r5 = (v) => Math.round(v * 1e5) / 1e5;
         const rd = ang ? r5 : r3; // 回しているときは、丸めで端に欠けが出ないように細かく書く
         const full = l <= 0.0005 && t <= 0.0005 && r >= 0.9995 && b >= 0.9995;
-        resolve({ crop: full ? 'clear' : [rd(l), rd(t), rd(r), rd(b)], rotate: rotate === undefined ? undefined : ang, fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, boxFit: boxSel.value, cutout: cutout ? cut : undefined });
+        resolve({ crop: full ? 'clear' : [rd(l), rd(t), rd(r), rd(b)], rotate: rotate === undefined ? undefined : ang, fit: fitSel.value, scalebar: sbResult(), sbSpot: sbOK && sb ? spotNow() : null, sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, boxFit: boxSel.value, cutout: cutout ? cut : undefined });
       } else if (v === 'graph') resolve({ switchTo: 'graph' });
       else resolve(null);
     };

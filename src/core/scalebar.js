@@ -134,6 +134,21 @@ export function sbPeer(slide, rect) {
 export function sbPeerX(peer, len) {
   return peer.x + peer.len / 2 > peer.w / 2 ? peer.x + peer.len - len : peer.x;
 }
+// ---- 新しいバーを、直前のバーと同じ所に置く
+// 画像（大きさ w・h）の中の位置 x・y（左上から、線の左端・線の真ん中まで。線の長さ len）を、近いほうの辺からの距離で表す。
+// 画像の大きさやバーの長さが違っても、同じ隅から同じだけ離れた所に置けるように。線が画像の外に出ていれば null
+export function sbSpotOf({ w, h, x, y, len }) {
+  if (x < -0.01 * w || x + len > 1.01 * w || y < 0 || y > h) return null;
+  const right = x + len / 2 > w / 2;
+  const bottom = y > h / 2;
+  return { right, dx: Math.max(0, right ? w - x - len : x), bottom, dy: bottom ? h - y : y };
+}
+// 大きさ w・h の画像で、長さ len のバーを spot に置くときの x・y（画像からはみ出すときは、中に収める）
+export function sbSpotXY(spot, { w, h, len }) {
+  const x = spot.right ? w - spot.dx - len : spot.dx;
+  const y = spot.bottom ? h - spot.dy : spot.dy;
+  return { x: Math.max(0, Math.min(x, w - len)), y: Math.max(0, Math.min(y, h)) };
+}
 // 位置を合わせられない理由（合わせられるなら null）。画像の大きさが違うと、合わせても揃わないので使えない。
 // 差が 2% 未満なら同じとみなす（段の高さの、わずかな丸めの差があるため）
 export function sbPeerWhy(mine, peer) {

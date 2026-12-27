@@ -3,10 +3,11 @@
 //   線 … 新しく引く線に書く。
 //   文字 … 文字も文字の設定も無いボックス（「T」で置いた直後のものも）に、初めて文字を書く・書式を変えるときに書く。
 //   枠線 … 枠線の無いものに、新しく付けるときに使う。
-//   スケールバー … スケールバーの無い画像に、新しく付けるときに使う。
+//   スケールバー … スケールバーの無い画像に、新しく付けるときに使う（見た目と、画像のどの隅からどれだけ離れているか）。
 // すでに設定のあるものは書き換えない。図のファイルには何も足さず、ブラウザに覚える。
 import { ARROW_DEFAULT, dashOf, hasBoxText } from '../src/core/layout.js';
-import { sbStyle } from '../src/core/scalebar.js';
+import { sbSpotOf, sbStyle } from '../src/core/scalebar.js';
+import { PER_INCH } from '../src/core/units.js';
 import { S } from './state.js';
 import { textFormat, textFormatPairs } from './align.js';
 import { plain } from './history-split.js';
@@ -119,7 +120,7 @@ export function textNextPairs(b) {
   return node ? textFormatPairs({ node }, b) : [];
 }
 export const isTextKey = (k) => TEXT_KEYS.includes(top(k));
-// スケールバーの見た目（長さ・位置・較正・文字の横のずれは、画像ごとのものなので覚えない）
+// スケールバーの見た目（長さ・較正・文字の横のずれは、画像ごとのものなので覚えない）
 const SB_KEYS = ['color', 'glow', 'size', 'width', 'gap', 'bold', 'hide_text'];
 const sbLookOf = (sb) => Object.fromEntries(SB_KEYS.filter((k) => sb?.[k] != null).map((k) => [k, sb[k]]));
 // スケールバーを before（無かったなら null）から sb に変えたとき。見た目を変えた・新しく付けたときだけ覚える
@@ -130,4 +131,31 @@ export function noteSb(sb, before) {
   remember({ scalebar });
 }
 export const sbNext = () => S.lastUse?.scalebar || null;
+// スケールバーの位置（近い辺からの距離。pt）。置いた・動かしたときに覚える
+export function noteSbSpot(spot) {
+  if (!S.lastUse || !spot) return;
+  const r2 = (v) => Math.round(v * 100) / 100;
+  remember({ sbSpot: { ...spot, dx: r2(spot.dx), dy: r2(spot.dy) } });
+}
+// スライドの上のバーの位置。mx・my は、これから動かす量（スライドの単位）
+export function sbSpotAt(slide, path, mx = 0, my = 0) {
+  const bar = slide?.elements.find((e) => e.type === 'scalebar' && e.path === path);
+  const im = slide?.elements.find((e) => e.type === 'image' && e.path === path);
+  if (!bar || !im) return null;
+  const pt = (v) => (v / PER_INCH[S.layout.unit]) * 72;
+  return sbSpotOf({ w: pt(im.rect.w), h: pt(im.rect.h), x: pt(Math.min(bar.x1, bar.x2) + mx - im.rect.x), y: pt(bar.y + my - im.rect.y), len: pt(Math.abs(bar.x2 - bar.x1)) });
+}
+// 新しいバーを置く位置：最後に置いた・動かしたバーと同じ所。まだ覚えていなければ、同じページ、無ければ近いページのバーに合わせる。どこにも無ければ null
+export function sbSpotNext(slide, skip) {
+  if (S.lastUse?.sbSpot) return S.lastUse.sbSpot;
+  const all = S.layout?.slides || [];
+  const at = all.indexOf(slide);
+  for (const s of [...all].sort((a, b) => Math.abs(all.indexOf(a) - at) - Math.abs(all.indexOf(b) - at))) {
+    for (const e of [...s.elements].reverse()) {
+      const spot = e.type === 'scalebar' && !(s === slide && e.path === skip) && sbSpotAt(s, e.path);
+      if (spot) return spot;
+    }
+  }
+  return null;
+}
 export const borderNext = () => S.lastUse?.border || { width: 1, color: '#000000' };
