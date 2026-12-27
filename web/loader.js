@@ -12,6 +12,7 @@ import { pushHistory, round2 } from './history-split.js';
 import { pct, graphFigWidth, renderProps } from './props.js';
 import { syncSupport } from './inline-support.js';
 import { refreshAutoBlocks } from './layers-export.js';
+import { collectCuts, prepareCut, pruneCuts } from './cutout.js';
 
 // ---------------------------------------------------------------- 読み込み
 
@@ -435,6 +436,15 @@ export async function rebuild() {
         }
       })));
     } else await Promise.all(imgs.map(loadImage));
+    // 背景を消した画像を作る（同じ画像・同じ印のものは作り直さない）
+    const cuts = [];
+    (resolved.slides || []).forEach((s) => {
+      collectCuts(s.root, cuts);
+      (s.free || []).forEach((f) => collectCuts(f, cuts));
+    });
+    const cutKeys = new Set();
+    for (const [src, marks] of cuts) if (!isGraphSrc(src)) cutKeys.add(await prepareCut(src, marks));
+    pruneCuts(cutKeys);
     // グラフ（graph-app の YAML）：ボックスの大きさを測ってから graph-app に描かせる。
     // すべて「図として固定」済みなら外部サーバーを待たないため、読み込み完了まで待ってから 1 回で表示する（400ms で仮表示しない）
     const hasUnfixedGraph = (node) => {

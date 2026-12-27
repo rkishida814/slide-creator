@@ -20,7 +20,7 @@
   } catch (e) {}
   var q = '?v=' + encodeURIComponent(v || String(Date.now()));
   document.getElementById('main-css').href = 'style.css' + q;
-  var files = ['align.js', 'app.js', 'autofit.js', 'boxfit.js', 'canvas-ops.js', 'copy-mark.js', 'crop.js', 'edit.js', 'graph-axis.js', 'graph.js', 'history-split.js', 'inline-support.js', 'last-style.js', 'layers-export.js', 'loader.js', 'page-list.js', 'preview.js', 'props.js', 'scalebar-ui.js', 'source.js', 'state.js', 'tiff.js', 'version.js', 'zoom-pop.js', '../src/core/html.js', '../src/core/import.js', '../src/core/layout.js', '../src/core/linegeom.js', '../src/core/pptx.js', '../src/core/resize-canvas.js', '../src/core/resolve.js', '../src/core/richtext.js', '../src/core/scalebar.js', '../src/core/spin.js', '../src/core/units.js', 'scale-sel.js'];
+  var files = ['align.js', 'app.js', 'autofit.js', 'boxfit.js', 'canvas-ops.js', 'copy-mark.js', 'crop.js', 'cutout.js', 'edit.js', 'graph-axis.js', 'graph.js', 'history-split.js', 'inline-support.js', 'last-style.js', 'layers-export.js', 'loader.js', 'page-list.js', 'preview.js', 'props.js', 'scalebar-ui.js', 'source.js', 'state.js', 'tiff.js', 'version.js', 'zoom-pop.js', '../src/core/cutout.js', '../src/core/html.js', '../src/core/import.js', '../src/core/layout.js', '../src/core/linegeom.js', '../src/core/pptx.js', '../src/core/resize-canvas.js', '../src/core/resolve.js', '../src/core/richtext.js', '../src/core/scalebar.js', '../src/core/spin.js', '../src/core/units.js', 'scale-sel.js'];
   var imports = {};
   files.forEach(function (f) { var u = new URL(f, location.href).href; imports[u] = u + q; });
   var map = document.createElement('script');
@@ -88,6 +88,28 @@
     </div>
   </div>
 </main>
+<dialog id="cut-dialog">
+  <form method="dialog" novalidate>
+    <h3>背景の削除 <small id="cut-src"></small></h3>
+    <div class="cut-bar">
+      <span class="cut-modes"><button type="button" data-cut="remove"><i style="background:#e11d48"></i>消す</button><button type="button" data-cut="keep"><i style="background:#16a34a"></i>残す</button><button type="button" data-cut="edge"><i style="background:#facc15"></i>境界を引く</button></span>
+      <label>筆の太さ <input id="cut-width" type="range" min="2" max="80" value="8"> <span id="cut-width-v"></span></label>
+      <label title="似た色へ、どこまで広げるか。直前になぞった所にも、その場で効く。0 なら、なぞった所だけ">似た色へ広げる強さ <input id="cut-spread" type="range" min="0" max="100" value="15"> <span id="cut-spread-v"></span></label>
+    </div>
+    <div id="cut-view"><div id="cut-stage"><canvas id="cut-base"></canvas><canvas id="cut-ink"></canvas><div id="cut-ring" hidden></div></div></div>
+    <p id="cut-hint"></p>
+    <div class="cut-bar">
+      <button type="button" id="cut-undo" title="⌘Z">元に戻す</button>
+      <button type="button" id="cut-redo" title="⇧⌘Z">やり直す</button>
+      <button type="button" id="cut-clear" title="消す・残す・境界の印をすべて外し、元の画像に戻す">すべて外す</button>
+      <label class="chk"><input type="checkbox" id="cut-result"> 仕上がりを表示</label>
+      <label title="option（Alt）を押しながらホイールでも変えられる">拡大 <input id="cut-zoom" type="range" min="100" max="800" value="100"> <span id="cut-zoom-v"></span></label>
+      <span class="sep"></span>
+      <button value="cancel" title="この画面で変えたことをやめて、トリミングに戻る">戻る</button>
+      <button value="ok" class="primary" title="トリミングに戻る。トリミングの画面の「適用」で決まる">完了</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="crop-dialog">
   <form method="dialog" novalidate>
     <h3>トリミング <small id="crop-src"></small></h3>
@@ -110,6 +132,7 @@
         <label>ボックスの縦横比をトリミングに合わせる <select id="crop-boxfit"><option value="none">変えない</option><option value="w">幅を固定して高さを変える</option><option value="h">高さを固定して幅を変える</option></select></label>
       </div>
       <div class="crop-row">
+        <button type="button" id="crop-cutout" title="画像の背景を消す画面を開く">背景の削除…</button>
         <button type="button" id="sb-btn" title="押すと入／切。入にして画像の上をドラッグすると、横のスケールバーを置く。切にするとスケールバーを外す">スケールバー</button>
         <span id="sb-calib-wrap" hidden><span id="sb-calib-info"></span> <button type="button" id="sb-calib-ok">較正を確定</button><button type="button" id="sb-recal" class="sb-link" hidden>較正をやり直す</button></span>
       </div>

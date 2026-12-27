@@ -21,7 +21,7 @@ const hex = (c, fb) => {
 //   裏返し・回転・切り抜きを済ませた絵（枠の範囲だけ。spin.js の drawSpun）にする
 export function bakeKey(src, e) {
   const lum = e?.adj && (e.adj.b || e.adj.c) ? [e.adj.b, e.adj.c] : null;
-  if (!lum && !e?.spin) return null;
+  if (!lum && !e?.spin && !e?.cutout) return null; // cutout：背景を消した画像（src は、その画像の鍵）
   return JSON.stringify([src, lum, ...(e.spin ? [e.spin, e.crop, e.turn ?? null] : [])]);
 }
 

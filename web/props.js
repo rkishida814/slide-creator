@@ -6,6 +6,8 @@ import { isGraphSrc, editGraph } from './graph.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { scaleLengths, canvasFactors } from '../src/core/resize-canvas.js';
 import { openCrop } from './crop.js';
+import { forgetCuts, openCut, prepareCut } from './cutout.js';
+import { cutMarksOf } from '../src/core/cutout.js';
 import { spinOf, coverCrop, drawSpun, spinVec, normDeg } from '../src/core/spin.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
 import { sbStyle, metersPerPx, barPx, sbPeer, sbCrop, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
@@ -1208,6 +1210,7 @@ export async function setGraphFixed(box, on) {
   }
   S.imageSizes.delete(name);
   S.imageURLs.delete(name);
+  forgetCuts(name);
   // 固定した図のプロット（軸で囲まれた部分）の高さ・幅と 4 辺の余白も記録する（同じ列・段の未固定グラフの軸位置合わせの基準にするため）
   const ph = plotHeightOf(box);
   const pw = plotWidthOf(box);
@@ -1654,7 +1657,17 @@ export async function cropDialog(box, node, el) {
   const sbc = scalebarCtx(box);
   const turn = imageTurnOf(node);
   const url0 = S.imageURLs.get(String(node.image));
-  const url = turn && url0 ? await turnedURL(url0, turn) : url0;
+  // 背景の印 marks を当てた画像の URL（スライドと同じ向き）
+  const made = [];
+  const cutURL = async (marks) => {
+    const ok = cutMarksOf({ image_cutout: marks });
+    const u = (ok && S.imageURLs.get(await prepareCut(String(node.image), ok))) || url0;
+    if (!turn || !u) return u;
+    made.push(await turnedURL(u, turn));
+    return made[made.length - 1];
+  };
+  const marks0 = plain(node.image_cutout) || [];
+  const url = await cutURL(marks0);
   const result = await openCrop({
     src: String(node.image),
     url,
@@ -1686,14 +1699,17 @@ export async function cropDialog(box, node, el) {
     // グラフは、ボックスの形に合わせて描き直されるので、ボックスをトリミングに合わせることはできない
     boxFitOpt: !isGraphSrc(node.image),
     graphSwitch: isGraphSrc(node.image),
+    // 背景の削除（グラフは描き直されるので、対象にしない）
+    cutout: isGraphSrc(node.image) ? undefined : { marks: marks0, url: cutURL, edit: (marks, crop) => openCut({ src: String(node.image), url: url0, turn, crop, marks }) },
   });
-  if (url !== url0) URL.revokeObjectURL(url);
+  made.forEach((u) => URL.revokeObjectURL(u));
   if (!result) return;
   if (result.switchTo === 'graph') return openGraphEdit(box);
   // 画像を削除：ボックスから画像とトリミングを外す（フォルダの画像のファイルは残す）
   if (result.remove) return editMany(box, [['image', undefined], ['crop', undefined]]).then(() => status('画像を削除しました（⌘Z で戻せます）'));
   const pairs = [['crop', result.crop === 'clear' ? undefined : result.crop]];
   if (result.rotate !== undefined && (result.rotate || node.crop_rotate != null)) pairs.push(['crop_rotate', result.rotate || undefined]);
+  if (result.cutout && JSON.stringify(result.cutout) !== JSON.stringify(marks0)) pairs.push(['image_cutout', result.cutout.length ? result.cutout : undefined]);
   if (result.fit !== (node.fit ?? box.inherited?.fit ?? 'contain')) pairs.push(['fit', result.fit]);
   if (result.scalebar !== undefined && JSON.stringify(result.scalebar) !== JSON.stringify(node.scalebar ?? null)) pairs.push(['scalebar', result.scalebar ?? undefined]);
   // このスライドのほかのスケールバーにも、同じ見た目（色・光彩・文字・線・間隔）を書く
@@ -2051,6 +2067,7 @@ async function importImageFile(file) {
     const u = S.imageURLs.get(path);
     if (u && u.startsWith('blob:') && CONV_RE.test(path)) URL.revokeObjectURL(u);
     S.imageURLs.delete(path);
+    forgetCuts(path);
     S.imageSizes.delete(path);
     S.heicJpegs.delete(path);
     S.graphs.delete(path);

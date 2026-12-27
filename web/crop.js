@@ -7,7 +7,7 @@ import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, sbPages = [], scaleRefs = [], otherImages = 0, cropFrom = [], rotate, boxFitOpt = false, graphSwitch = false }) {
+export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, sbPages = [], scaleRefs = [], otherImages = 0, cropFrom = [], rotate, boxFitOpt = false, graphSwitch = false, cutout }) {
   const dlg = $('#crop-dialog');
   const areaEl = $('#crop-area');
   const img = $('#crop-img');
@@ -53,6 +53,29 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   let ang = rotate || 0;
   let ox = 0;
   let oy = 0;
+  // 背景の削除の印。変えたら、当てた画像に差し替える
+  let cut = cutout?.marks || [];
+  const cutBtn = $('#crop-cutout');
+  cutBtn.hidden = !cutout;
+  const syncCut = () => {
+    const on = cut.some((m) => m.mode === 'remove');
+    cutBtn.classList.toggle('on', on);
+    $('#crop-in').classList.toggle('cut', on);
+  };
+  let cutNo = 0;
+  const setCut = async (marks) => {
+    const same = JSON.stringify(marks) === JSON.stringify(cut);
+    cut = marks;
+    syncCut();
+    if (same) return;
+    const no = ++cutNo;
+    const u = await cutout.url(marks);
+    if (no !== cutNo || !dlg.open) return;
+    url = u;
+    img.src = url;
+    draw();
+  };
+  syncCut();
   let drag = null;
   const inImg = $('#crop-in-img');
   const rotKnob = $('#crop-rot');
@@ -1030,7 +1053,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   // この画面の中の「元に戻す」（⌘Z）・「やり直す」（⇧⌘Z）。トリミングの範囲・スケールバーの位置・長さ・見た目を、操作ごとに記録する
   const hist = [];
   const fwd = [];
-  const snap = () => JSON.stringify({ c: [l, t, r, b], a: [ang, ox, oy], sb, calib, calibLocked, copiedCalib, tgt: cropTarget, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, box: boxSel.value, fit: fitSel.value, on: !sbTools.hidden });
+  const snap = () => JSON.stringify({ c: [l, t, r, b], a: [ang, ox, oy], sb, calib, calibLocked, copiedCalib, tgt: cropTarget, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, box: boxSel.value, fit: fitSel.value, on: !sbTools.hidden, cut });
   let cur = null;
   let nudging = false;
   const commit = () => {
@@ -1067,6 +1090,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
     calibLocked = !!o.calibLocked;
     copiedCalib = o.copiedCalib;
     if (o.lk) setFields(o.lk);
+    if (cutout) setCut(o.cut || []);
     setLenStr(o.len);
     setSbOn(sbOK && (!!o.sb || !!o.on));
     setTarget(o.tgt || 'crop', false);
@@ -1096,6 +1120,15 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
   };
 
   rectEl.onpointerdown = onDown;
+  cutBtn.onclick = async () => {
+    // 中の画像を回しているときは、枠が傾いて重なるので、範囲の点線は出さない
+    // 背景の削除の画面を出しているあいだは、トリミングの画面を隠す
+    dlg.classList.add('behind');
+    const next = await cutout.edit(cut, ang ? null : [l, t, r, b]).finally(() => dlg.classList.remove('behind'));
+    if (!next) return;
+    await setCut(next);
+    commit();
+  };
   // 角度の欄
   angIn.onchange = () => {
     const want = angIn.value === '' ? 0 : normDeg(+angIn.value || 0);
@@ -1207,7 +1240,7 @@ export function openCrop({ src, url, natural, crop, cellAspect, coverAspect, cel
         const r5 = (v) => Math.round(v * 1e5) / 1e5;
         const rd = ang ? r5 : r3; // 回しているときは、丸めで端に欠けが出ないように細かく書く
         const full = l <= 0.0005 && t <= 0.0005 && r >= 0.9995 && b >= 0.9995;
-        resolve({ crop: full ? 'clear' : [rd(l), rd(t), rd(r), rd(b)], rotate: rotate === undefined ? undefined : ang, fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, boxFit: boxSel.value });
+        resolve({ crop: full ? 'clear' : [rd(l), rd(t), rd(r), rd(b)], rotate: rotate === undefined ? undefined : ang, fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, boxFit: boxSel.value, cutout: cutout ? cut : undefined });
       } else if (v === 'remove') resolve({ remove: true });
       else if (v === 'graph') resolve({ switchTo: 'graph' });
       else resolve(null);

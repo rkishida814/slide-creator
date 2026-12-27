@@ -3,6 +3,7 @@
 // ファイルやブラウザに依存しない（ブラウザ版でもそのまま使う）。
 import { spinOf, covers, subCrop } from './spin.js';
 import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, graphOut, isBgTree, imageAdjOf, imageTurnOf, backgroundPadding } from './units.js';
+import { cutMarksOf } from './cutout.js';
 import { barPx, sbStyle, fmtLen, sbNatXY } from './scalebar.js';
 import { ptsBounds } from './linegeom.js';
 
@@ -292,7 +293,10 @@ function layoutImage(node, rect, style, path, ctx) {
   valign = node.image_valign ?? valign;
   checkAlign(align, valign, path, ctx);
   // 画像を引く鍵。ふつうは場所そのもの。ボックスごとに別の絵になるもの（グラフ）は、env.imageKey がボックスごとの鍵を返す
-  const key = ctx.env.imageKey ? ctx.env.imageKey(src, path) : src;
+  const key = ctx.env.imageKey ? ctx.env.imageKey(src, path, node) : src;
+  // 背景の削除：消した画像は画面（web）が作る。作れない所（コマンド）では、元の画像のまま描いて知らせる
+  const cutout = !!cutMarksOf(node);
+  if (cutout && !ctx.env.imageKey) ctx.issues.push({ level: 'warn', path, msg: `背景の削除（image_cutout）は、画面からの書き出しだけで効く。ここでは元の画像のまま描く: ${src}` });
   const nat = ctx.env.imageSize(key);
   if (!nat) {
     ctx.issues.push({ level: 'error', path, msg: `画像が読めない: ${src}` });
@@ -344,7 +348,7 @@ function layoutImage(node, rect, style, path, ctx) {
   const adj = imageAdjOf(node, adjErrs);
   const turn = imageTurnOf(node, adjErrs);
   for (const m of adjErrs) ctx.issues.push({ level: 'error', path, msg: m });
-  ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, fit, align, valign, crop: spin ? subCrop(crop0, [l, t, r, b], nat, spin) : [l, t, r, b], ...(spin ? { spin } : {}), natural: nat, dpi: Math.round(dpi), ...(adj ? { adj } : {}), ...(turn ? { turn } : {}) });
+  ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, fit, align, valign, crop: spin ? subCrop(crop0, [l, t, r, b], nat, spin) : [l, t, r, b], ...(spin ? { spin } : {}), natural: nat, dpi: Math.round(dpi), ...(adj ? { adj } : {}), ...(turn ? { turn } : {}), ...(cutout && ctx.env.imageKey ? { cutout } : {}) });
   const bd = ctx.bg ? null : borderEl(node.image_border, disp, path, 'image', ctx);
   if (bd) ctx.borders.push(bd);
   // スケールバー：元画像の画素の位置を、表示している画像の位置に直して描く

@@ -94,6 +94,30 @@ button.tool.on { background: var(--text); color: #fff; border-color: var(--text)
 /* 画像は回ることがあるので、下の画像（暗い）と枠の中の画像を、それぞれの範囲で切って見せる */
 #crop-clip { overflow: hidden; }
 #crop-in { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#crop-in.cut { background: #fff conic-gradient(#d1d5db 25%, transparent 0 50%, #d1d5db 0 75%, transparent 0) 0 0 / 16px 16px; }
+#crop-cutout.on { background: #dbe8fb; border-color: #4a7fd6; color: #1d4ed8; }
+/* 背景の削除 */
+#crop-dialog.behind { visibility: hidden; }
+#cut-dialog { border: 0; border-radius: 10px; padding: 14px 16px; max-width: 94vw; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+#cut-dialog h3 { margin: 0 0 8px; font-size: 17px; }
+#cut-dialog small { color: var(--muted); font-weight: normal; }
+#cut-dialog label, #cut-dialog button { white-space: nowrap; }
+#cut-dialog label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.cut-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 8px 0; }
+.cut-bar .sep { flex: 1; width: auto; height: auto; margin: 0; background: none; border: 0; }
+.cut-bar input[type=range] { width: 110px; }
+#cut-spread-v { min-width: 7.5em; }
+#cut-width-v, #cut-zoom-v { min-width: 3em; }
+.cut-modes { display: inline-flex; gap: 4px; }
+.cut-modes button { display: inline-flex; align-items: center; gap: 5px; }
+.cut-modes button.on { background: #dbe8fb; border-color: #4a7fd6; color: #1d4ed8; }
+.cut-modes i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(0,0,0,.35); }
+#cut-view { overflow: auto; margin: 0 auto; max-width: 100%; }
+#cut-stage { position: relative; cursor: crosshair; touch-action: none; user-select: none; overflow: hidden; background: #fff conic-gradient(#d1d5db 25%, transparent 0 50%, #d1d5db 0 75%, transparent 0) 0 0 / 16px 16px; }
+#cut-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#cut-ring { position: absolute; border: 1px solid #000; box-shadow: 0 0 0 1px #fff; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+#cut-ring[hidden] { display: none; }
+#cut-hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); min-height: 1.4em; }
 #crop-in img { position: absolute; display: block; max-width: none; }
 #crop-rot { position: absolute; z-index: 4; left: 50%; top: -36px; width: 26px; height: 26px; margin-left: -13px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #fff; color: #2563eb; border: 1.5px solid #2563eb; box-sizing: border-box; cursor: grab; line-height: normal; touch-action: none; }
 #crop-rot.in { top: 8px; }

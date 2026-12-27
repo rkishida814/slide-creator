@@ -27,7 +27,7 @@ function scaledText(t, k) {
     .replace(/<u\s[^>]*\bimg\s*=[^>]*>/gi, (m) => (/\bw\s*=/i.test(m) ? m.replace(/(\bw\s*=\s*"?)([\d.]+)/i, (_, p, n) => p + r3(+n * k)) : m.replace(/>$/, ` w="${r3(2 * k)}">`)));
 }
 
-const SKIP = new Set(['crop', 'canvas', 'check']); // 割合で決めるもの・ここで変えないもの
+const SKIP = new Set(['crop', 'image_cutout', 'canvas', 'check']); // 割合で決めるもの・ここで変えないもの
 const BOTH = new Set(['padding', 'image_padding', 'background_padding', 'plot_height', 'plot_width', 'graph_fixed_plot', 'graph_fixed_plot_w', 'graph_fixed_margins', 'graph_fixed_out']);
 const AXIS = new Set(['left', 'left_out', 'bottom', 'bottom_out']);
 const POINTS = new Set(['icon_size', 'para_space', 'graph_scale']);

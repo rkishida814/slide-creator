@@ -1,4 +1,5 @@
 // 共有状態 S・共通定数・基本クエリ・フォーム部品
+import { cutKey, cutMarksOf } from '../src/core/cutout.js';
 import { FONTS, JA_FONTS } from '../src/core/html.js';
 import { isGraphSrc } from './graph.js';
 import { round2 } from './history-split.js';
@@ -12,7 +13,11 @@ export const fixedMatches = (fx, src) => {
   return fx === `${base}.fixed.png` || new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.fixed-\\d+\\.png$`).test(fx);
 };
 export const LAYOUT_ENV = {
-  imageKey: (src, path) => (isGraphSrc(src) ? graphKey(src, path) : src),
+  imageKey: (src, path, node) => {
+    if (isGraphSrc(src)) return graphKey(src, path);
+    const marks = cutMarksOf(node);
+    return marks ? cutKey(src, marks) : src;
+  },
   // まだ描いていないグラフは、仮の大きさで置く
   imageSize: (k) => S.imageSizes.get(k) ?? (k.includes('\u0000') && !S.imageErrors.has(k) ? { w: 1000, h: 1000 } : null),
 };
