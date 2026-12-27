@@ -260,6 +260,11 @@ export function alignDefault(kind, node, key) {
   if (key === 'align') return imageOnly ? 'center' : 'left';
   return imageOnly ? 'middle' : 'top';
 }
+// 設定欄に出す揃え方。画像だけのボックスで、画像だけの位置（image_align・image_valign）があれば、見えているとおりにそれを出す
+export function alignNow(kind, node, inh, key) {
+  const own = kind === 'image' && !hasBoxText(node) ? node?.[`image_${key}`] : null;
+  return own ?? node?.[key] ?? inh?.[key] ?? alignDefault(kind, node, key);
+}
 
 function layoutImage(node, rect, style, path, ctx) {
   const src = node.image;
@@ -275,6 +280,9 @@ function layoutImage(node, rect, style, path, ctx) {
     if (node.align == null && Math.abs(ip.l - ip.r) > 1e-6) align = ip.l < ip.r ? 'left' : 'right';
   }
   if (!FITS.includes(fit)) ctx.issues.push({ level: 'error', path, msg: `fit は ${FITS.join('/')}（"${fit}"）` });
+  // 画像だけの位置（文字の位置は変えない）。トリミングで残した部分を、その場に残すために書く
+  align = node.image_align ?? align;
+  valign = node.image_valign ?? valign;
   checkAlign(align, valign, path, ctx);
   // 画像を引く鍵。ふつうは場所そのもの。ボックスごとに別の絵になるもの（グラフ）は、env.imageKey がボックスごとの鍵を返す
   const key = ctx.env.imageKey ? ctx.env.imageKey(src, path) : src;

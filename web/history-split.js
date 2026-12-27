@@ -96,9 +96,15 @@ export function redo() {
   restoreHistory(S.histI + 1).then(() => status('やり直しました')).finally(() => (S.undoing = false));
 }
 
+// 揃え方を選んだら、文字と画像の両方に効くように、画像だけの位置（トリミングのときに書いたもの）を外す
+export function withImageAlign(box, pairs) {
+  const more = ['align', 'valign'].filter((k) => pairs.some(([x]) => x === k) && box.node?.[`image_${k}`] != null && !pairs.some(([x]) => x === `image_${k}`));
+  return [...pairs, ...more.map((k) => [`image_${k}`, undefined])];
+}
 // 選んだ枠の設定を 1 つ変える
 export const editOne = (box, key, value) => edit(box, key, value);
 export function edit(box, key, value) {
+  if (key === 'align' || key === 'valign') return editMany(box, [[key, value]]);
   const { file, path } = box.src;
   try {
     setProp(S.files[file].doc, path, key, value);
@@ -122,12 +128,13 @@ export function editMany(box, pairs) {
   if (img && n0.scalebar != null && String(img[1] ?? '') !== String(n0.image ?? '') && !pairs.some(([k]) => k === 'scalebar')) {
     pairs = [...pairs, ['scalebar', undefined]];
   }
-  // 回転・反転も、前の画像に付けたものなので外す
+  // 回転・反転・画像だけの位置も、前の画像に付けたものなので外す
   if (img && String(img[1] ?? '') !== String(n0.image ?? '')) {
-    for (const x of ['image_rotate', 'image_flip', 'crop_rotate']) if (n0[x] != null && !pairs.some(([k]) => k === x)) pairs = [...pairs, [x, undefined]];
+    for (const x of ['image_rotate', 'image_flip', 'crop_rotate', 'image_align', 'image_valign']) if (n0[x] != null && !pairs.some(([k]) => k === x)) pairs = [...pairs, [x, undefined]];
   }
   // トリミングを外したら、その中の回転も外す（全体のままでは欠けが出る）
   if (n0.crop_rotate != null && pairs.some(([k, v]) => k === 'crop' && v === undefined) && !pairs.some(([k]) => k === 'crop_rotate')) pairs = [...pairs, ['crop_rotate', undefined]];
+  pairs = withImageAlign(box, pairs);
   for (const [k, v] of pairs) setProp(S.files[file].doc, path, k, v);
   noteUse(box, pairs);
   return fileChanged(file);
@@ -143,7 +150,7 @@ export function plain(node) {
   return out;
 }
 
-export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'scalebar', 'text'];
+export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_align', 'image_valign', 'scalebar', 'text'];
 
 function changeKind(box, kind, imagePath) {
   const { file, path, mode } = box.src;

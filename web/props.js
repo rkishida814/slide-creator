@@ -1,6 +1,6 @@
 // 左の設定欄・コピー＆ペースト・グラフ連携・画像補正・レイアウト取込・トリミング連携
 import { resolveDoc } from '../src/core/resolve.js';
-import { LINE_LABEL, alignDefault } from '../src/core/layout.js';
+import { LINE_LABEL, alignDefault, alignNow } from '../src/core/layout.js';
 import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, parseBox, graphOut, isBgTree, applyLum, imageTurnOf, turnCrop } from '../src/core/units.js';
 import { isGraphSrc, editGraph } from './graph.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
@@ -15,7 +15,7 @@ import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, 
 import { fitBoxesToCrop } from './boxfit.js';
 import { setSplitBelowMany, imageHasGap, fitImagesBelow, splitOffEnd, fitImageBelow } from './autofit.js';
 import { arrowFields, isFreeText, isEmptySpace } from './canvas-ops.js';
-import { edit, round2, fileChanged, splitEntries, round4, within, plain, retryAfterTranspose, writeEntries, setChildCount, editMany } from './history-split.js';
+import { edit, round2, fileChanged, splitEntries, round4, within, plain, retryAfterTranspose, writeEntries, setChildCount, editMany, withImageAlign } from './history-split.js';
 import { startInline } from './inline-support.js';
 import { markCopiedBoxes } from './copy-mark.js';
 import { resetAxis } from './graph-axis.js';
@@ -338,12 +338,11 @@ export function renderMulti(el) {
     .sort((a, b) => curSlide().boxes.indexOf(a) - curSlide().boxes.indexOf(b));
   if (posBoxes.length) {
     const f0 = posBoxes[0];
-    const dflt = (b, key) => alignDefault(b.kind, b.node, key);
-    const cur = (key) => (f0.node || {})[key] ?? (f0.inherited || {})[key] ?? dflt(f0, key);
+    const cur = (key) => alignNow(f0.kind, f0.node, f0.inherited, key);
     const setAll = (key, v) => {
       const files = new Set();
       for (const b of posBoxes) {
-        setProp(S.files[b.src.file].doc, b.src.path, key, v);
+        for (const [k, x] of withImageAlign(b, [[key, v]])) setProp(S.files[b.src.file].doc, b.src.path, k, x);
         files.add(b.src.file);
       }
       for (const f of files) fileChanged(f);
@@ -1394,8 +1393,8 @@ function imageFields(box, node, inh) {
   fs.append(
     row('画像', srcIn),
     row('収め方', selectEl(FIT_OPTS, node.fit ?? inh.fit ?? 'contain', (v) => edit(box, 'fit', v))),
-    row('横の位置', selectEl(H_OPTS, node.align ?? inh.align ?? alignDefault(box.kind, node, 'align'), (v) => edit(box, 'align', v))),
-    row('縦の位置', selectEl(V_OPTS, node.valign ?? inh.valign ?? alignDefault(box.kind, node, 'valign'), (v) => edit(box, 'valign', v))),
+    row('横の位置', selectEl(H_OPTS, alignNow(box.kind, node, inh, 'align'), (v) => edit(box, 'align', v))),
+    row('縦の位置', selectEl(V_OPTS, alignNow(box.kind, node, inh, 'valign'), (v) => edit(box, 'valign', v))),
   );
   if (isGraphSrc(node.image)) fs.append(graphGroupRow(box, node));
   const acts = h('div', 'actions');
@@ -1776,7 +1775,7 @@ export async function snapCoverHeights(paths, maxRel = 0.02) {
 
 // トリミングで片側だけを切ったとき、残した部分が、切る前と同じ所に見えるようにする。
 // 切る前に画像がマスの上端（下端・左端・右端）についていて、下だけ（上だけ・右だけ・左だけ）を切り、詰められずにマスに余りが残ったら、
-// 上寄せ（下寄せ・左寄せ・右寄せ）を書く。そうしないと、低くなった画像がマスの真ん中に寄り、上端が隣とそろわなくなる。
+// 画像だけの上寄せ（下寄せ・左寄せ・右寄せ）を書く（文字の位置は変えない）。そうしないと、低くなった画像がマスの真ん中に寄り、上端が隣とそろわなくなる。
 // 寄せを自分で書いてある画像は変えない。⌘Z 1 回でトリミングと合わせて戻る
 async function keepCroppedInPlace(paths, before) {
   const eps = 0.005;
@@ -1792,17 +1791,17 @@ async function keepCroppedInPlace(paths, before) {
     const pairs = [];
     const gapV = el.cell.h - el.rect.h > 0.01;
     const gapH = el.cell.w - el.rect.w > 0.01;
-    if (gapV && b.node?.valign == null) {
+    if (gapV && b.node?.valign == null && b.node?.image_valign == null) {
       const cutT = c[1] - o[1] > 1e-4;
       const cutB = o[3] - c[3] > 1e-4;
-      if (cutB && !cutT && Math.abs(D.y - C.y) < eps) pairs.push(['valign', 'top']);
-      else if (cutT && !cutB && Math.abs(D.y + D.h - (C.y + C.h)) < eps) pairs.push(['valign', 'bottom']);
+      if (cutB && !cutT && Math.abs(D.y - C.y) < eps) pairs.push(['image_valign', 'top']);
+      else if (cutT && !cutB && Math.abs(D.y + D.h - (C.y + C.h)) < eps) pairs.push(['image_valign', 'bottom']);
     }
-    if (gapH && b.node?.align == null) {
+    if (gapH && b.node?.align == null && b.node?.image_align == null) {
       const cutL = c[0] - o[0] > 1e-4;
       const cutR = o[2] - c[2] > 1e-4;
-      if (cutR && !cutL && Math.abs(D.x - C.x) < eps) pairs.push(['align', 'left']);
-      else if (cutL && !cutR && Math.abs(D.x + D.w - (C.x + C.w)) < eps) pairs.push(['align', 'right']);
+      if (cutR && !cutL && Math.abs(D.x - C.x) < eps) pairs.push(['image_align', 'left']);
+      else if (cutL && !cutR && Math.abs(D.x + D.w - (C.x + C.w)) < eps) pairs.push(['image_align', 'right']);
     }
     if (!pairs.length) continue;
     S.mergeHist = true;

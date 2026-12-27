@@ -1,7 +1,7 @@
 // インライン文字入力・リッチテキスト制御・書式サポートパネル
 import { moveByTab } from './app.js';
 import { markCopiedText, clearCopyMark, drawCopyMark } from './copy-mark.js';
-import { ARROW_DEFAULT, LINE_LABEL, alignDefault, dashOf } from '../src/core/layout.js';
+import { ARROW_DEFAULT, LINE_LABEL, alignNow, dashOf } from '../src/core/layout.js';
 import { dashArray } from '../src/core/linegeom.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf, textCSS } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
@@ -1877,11 +1877,11 @@ function buildSupport(box) {
       setProp(od, other.src.path, 'image', mine);
       setProp(od, other.src.path, 'crop', n0.crop != null ? plain(n0.crop) : undefined);
       setProp(od, other.src.path, 'scalebar', n0.scalebar != null ? plain(n0.scalebar) : undefined);
-      for (const x of ['image_rotate', 'image_flip', 'crop_rotate']) setProp(od, other.src.path, x, n0[x] ?? undefined);
+      for (const x of ['image_rotate', 'image_flip', 'crop_rotate', 'image_align', 'image_valign']) setProp(od, other.src.path, x, n0[x] ?? undefined);
       setProp(od, other.src.path, 'graph_fixed', n0.graph_fixed != null ? String(n0.graph_fixed) : undefined);
       if (other.src.file !== b.src.file) fileChanged(other.src.file);
       S.mergeHist = true;
-      return editMany(b, [['image', p], ['crop', on.crop != null ? plain(on.crop) : undefined], ['scalebar', on.scalebar != null ? plain(on.scalebar) : undefined], ['image_rotate', on.image_rotate ?? undefined], ['image_flip', on.image_flip ?? undefined], ['crop_rotate', on.crop_rotate ?? undefined], ['graph_fixed', on.graph_fixed != null ? String(on.graph_fixed) : undefined]]).then(() => {
+      return editMany(b, [['image', p], ['crop', on.crop != null ? plain(on.crop) : undefined], ['scalebar', on.scalebar != null ? plain(on.scalebar) : undefined], ['image_rotate', on.image_rotate ?? undefined], ['image_flip', on.image_flip ?? undefined], ['crop_rotate', on.crop_rotate ?? undefined], ['image_align', on.image_align ?? undefined], ['image_valign', on.image_valign ?? undefined], ['graph_fixed', on.graph_fixed != null ? String(on.graph_fixed) : undefined]]).then(() => {
         S.mergeHist = false;
         status(`${String(p).split('/').pop()} と ${mine.split('/').pop()} を、2 つのボックスで入れ換えました（⌘Z で戻せます）`);
       });
@@ -2148,8 +2148,8 @@ function buildSupport(box) {
   const n00 = node();
   const i00 = inh();
   const k00 = cur()?.kind;
-  const alignH = alignPick('align', ALIGN_ICONS, H_OPTS, '揃え方（横）', n00.align ?? i00.align ?? alignDefault(k00, n00, 'align'));
-  const alignV = alignPick('valign', VALIGN_ICONS, V_OPTS, '揃え方（縦）', n00.valign ?? i00.valign ?? alignDefault(k00, n00, 'valign'));
+  const alignH = alignPick('align', ALIGN_ICONS, H_OPTS, '揃え方（横）', alignNow(k00, n00, i00, 'align'));
+  const alignV = alignPick('valign', VALIGN_ICONS, V_OPTS, '揃え方（縦）', alignNow(k00, n00, i00, 'valign'));
   // 行ごとに入れ物を分け、行の中では折り返さない（パネルの幅は、いちばん長い行に合わせる）
   const line1 = h('div', 'rich-row');
   const line2 = h('div', 'rich-row');

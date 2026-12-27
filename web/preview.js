@@ -1154,7 +1154,7 @@ function setupFrame() {
         }
         continue;
       }
-      if ((b.style?.valign || b.node?.valign || 'middle') !== 'top' || !imageHasGap(b)) continue;
+      if ((b.node?.image_valign || b.style?.valign || b.node?.valign || 'middle') !== 'top' || !imageHasGap(b)) continue;
       const key = `img:${b.path}:${b.rect.h.toFixed(2)}`;
       if (S.autoFitTried.has(key)) continue;
       S.autoFitTried.add(key);
