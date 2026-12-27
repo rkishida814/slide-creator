@@ -11,7 +11,7 @@ import { forgetCuts, openCut, prepareCut } from './cutout.js';
 import { cutMarksOf } from '../src/core/cutout.js';
 import { spinOf, coverCrop, drawSpun, spinVec, normDeg } from '../src/core/spin.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
-import { sbStyle, metersPerPx, barPx, sbPeer, sbCrop, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
+import { sbStyle, metersPerPx, barPx, unitFactor, fmtLen, sbPeer, sbCrop, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
 import { $, S, findBox, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
@@ -1877,6 +1877,46 @@ function otherImageBoxes(box) {
   return (curSlide()?.boxes || []).filter((o) => o.path !== box.path && o.kind === 'image' && o.src?.mode === 'direct' && o.node && typeof o.node === 'object' && o.node.image != null);
 }
 
+// ページ slide の、較正した画像のスケール（スライドの上で 1 m が何 pt か）の一覧。skip は除く画像のパス。
+// 較正の線の 1 画素ほどのずれで別の候補に分かれないように、差が 3% までの画像は 1 つにまとめ、真ん中の大きさの画像を代表にする
+const SAME_SCALE = 1.03;
+function scaleItems(slide, skip) {
+  const u = S.layout.unit;
+  const short = shortNames(slide.boxes.filter((o) => o.node?.image != null).map((o) => String(o.node.image)));
+  const all = [];
+  for (const o of slide.boxes) {
+    if (o.path === skip || !o.node?.scalebar?.calib) continue;
+    const sb = plain(o.node.scalebar);
+    const mpp = metersPerPx(sb.calib);
+    const e = slide.elements.find((x) => x.type === 'image' && x.path === o.path);
+    if (!mpp || !e?.natural?.w) continue;
+    const src = String(o.node.image);
+    all.push({ ptPerMeter: ((e.rect.w / PER_INCH[u]) * 72) / ((e.crop[2] - e.crop[0]) * e.natural.w) / mpp, mpp, sb, src, name: short.get(src) || src });
+  }
+  const bar = (x) => (x.sb.len > 0 && unitFactor(x.sb.unit) ? x.sb : x.sb.calib); // バーの長さ（無ければ、較正に使った長さ）
+  const pixels = (len, x) => Math.round((len.len * unitFactor(len.unit)) / x.mpp);
+  const groups = [];
+  for (const x of all.sort((a, b) => a.ptPerMeter - b.ptPerMeter)) {
+    const g = groups[groups.length - 1];
+    if (g && x.ptPerMeter / g[0].ptPerMeter <= SAME_SCALE) g.push(x);
+    else groups.push([x]);
+  }
+  return groups.map((g) => {
+    const rep = g[Math.floor((g.length - 1) / 2)];
+    // 代表の画像のバーの長さが、それぞれの元画像で何 pixels か。ばらつきは ± で書く（大きく違うときは範囲で書く）
+    const len = bar(rep);
+    const px = g.map((x) => pixels(len, x));
+    const [lo, hi] = [Math.min(...px), Math.max(...px)];
+    const mid = [...px].sort((a, b) => a - b)[Math.floor((px.length - 1) / 2)];
+    const text = lo === hi ? `${lo}` : hi / lo > 1.3 ? `${lo}〜${hi}` : `${mid}±${Math.max(hi - mid, mid - lo)}`;
+    return {
+      ptPerMeter: rep.ptPerMeter,
+      label: `${fmtLen(len.len, len.unit)} = ${text} pixels（${rep.name}${g.length > 1 ? ` など ${g.length} 個` : ''}）`,
+      title: g.map((x) => `${x.src}：${fmtLen(bar(x).len, bar(x).unit)} = ${pixels(bar(x), x)} pixels`).join('\n'),
+    };
+  });
+}
+
 // トリミング画面のスケールバーに渡すもの：スライドでの 1 画素あたりの大きさ（pt）と、同じスライドのほかのスケールバーの設定
 function scalebarCtx(box) {
   const slide = curSlide();
@@ -1909,25 +1949,10 @@ function scalebarCtx(box) {
     const names = images.map((x) => short.get(x) || x).join('、');
     return { label: [len, ...differ.map((k) => looks[i][k])].join('・') + `（${names}）`, sb, image: images[0] };
   });
-  // 較正した、ほかの画像のスケール（スライドの上で 1 m が何 pt か）。同じスケールの画像は 1 つにまとめる
-  const scales = [];
-  for (const o of (slide?.boxes || []).filter((o) => o.path !== box.path && o.node?.scalebar?.calib)) {
-    const mpp = metersPerPx(plain(o.node.scalebar.calib));
-    const oe = slide.elements.find((x) => x.type === 'image' && x.path === o.path);
-    if (!mpp || !oe) continue;
-    const ptPerMeter = ((oe.rect.w / PER_INCH[u]) * 72) / ((oe.crop[2] - oe.crop[0]) * oe.natural.w) / mpp;
-    const name = short.get(String(o.node.image)) || String(o.node.image);
-    // その画像のバー：「1 µm = 402 pixels」（他画像と同じバー設定の一覧と同じ書き方）
-    const osb = plain(o.node.scalebar);
-    const obp = barPx(osb);
-    const bar = (osb.len > 0 && osb.unit ? `${osb.len} ${osb.unit}` : '長さなし') + (obp ? ` = ${Math.round(obp)} pixels` : '');
-    const same = scales.find((x) => Math.abs(x.ptPerMeter / ptPerMeter - 1) < 0.002);
-    if (same) {
-      same.names.push(name);
-      if (!same.bars.includes(bar)) same.bars.push(bar);
-    } else scales.push({ ptPerMeter, names: [name], bars: [bar] });
-  }
-  const scaleRefs = scales.map((x) => ({ ptPerMeter: x.ptPerMeter, label: `${x.bars.join('／')}（${x.names.join('、')}）` }));
+  // 較正した、ほかの画像のスケール。このページを先頭に、ほかのページは、較正した画像のあるものだけ
+  const scaleRefs = (S.layout.slides || []).map((s, i) => (s.id === slide?.id ? { label: 'このページ', items: scaleItems(s, box.path), here: true } : { label: `${i + 1}ページ`, items: scaleItems(s) }))
+    .filter((p) => p.here || p.items.length)
+    .sort((a, b) => !!b.here - !!a.here);
   // ほかのページの、同じ場所の画像のバー（位置を合わせる相手。大きさは pt）
   const pt = (v) => (v / PER_INCH[u]) * 72;
   const sbPages = (S.layout.slides || []).map((s, i) => ({ s, label: `${i + 1}ページ` })).filter((x) => x.s.id !== slide?.id).map(({ s, label }) => {

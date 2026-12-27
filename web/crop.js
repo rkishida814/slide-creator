@@ -452,7 +452,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
       calibOkBtn.disabled = !(dpx && v && v.len > 0);
       recalBtn.hidden = true;
     }
-    scaleRow.hidden = !(calibLocked && calib) || !scaleRefs.length;
+    scaleRow.hidden = !(calibLocked && calib) || !scaleRefs.some((p) => p.items.length);
   };
   // 開いたときに書く（ダイアログは使い回すので、書かないと前に開いた画像の較正が残る）
   showCalib();
@@ -845,7 +845,17 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     onCropMoved();
     drawSB();
   };
-  hoverMenu($('#sb-scale-from'), scaleRefs.map((x) => x.label), (i) => applyScale(scaleRefs[i]));
+  // 相手の画像は、はじめはこのページのものだけを出す。右の欄で、ほかのページに切り替える
+  const scalePage = $('#sb-scale-page');
+  scalePage.replaceChildren(...scaleRefs.map((p, i) => new Option(p.label, i)));
+  scalePage.hidden = scaleRefs.length < 2;
+  const listScales = () => {
+    const items = scaleRefs[scalePage.value]?.items || [];
+    if (items.length) hoverMenu($('#sb-scale-from'), items.map((x) => x.label), (i) => applyScale(items[i]), null, items.map((x) => x.title));
+    else hoverMenu($('#sb-scale-from'), ['較正した画像'], () => {}, () => 'このページにはない');
+  };
+  scalePage.onchange = listScales;
+  listScales();
   // トリミングの範囲を画像全体に戻す（画面は閉じない）
   $('#crop-clear').onclick = () => {
     [l, t, r, b] = [0, 0, 1, 1];
@@ -1055,7 +1065,8 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
   // プルダウンの代わりの一覧：押すと開き、項目にマウスを乗せると apply(i) でその設定を画面に出す（離れたら開いたときの状態に戻す）。
   // 項目を押すと、その設定に決める。一覧の外を押すと閉じて元に戻す
   // why(i)：その項目を使えない理由（使えるなら null）。一覧を開くたびに調べ、使えない項目は理由を添えてグレーにする
-  function hoverMenu(sel, labels, apply, why) {
+  // titles：項目にマウスを乗せたままにすると出る説明
+  function hoverMenu(sel, labels, apply, why, titles) {
     sel.hidden = true;
     let w = sel._hm;
     if (!w) {
@@ -1086,6 +1097,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
       const it = document.createElement('div');
       it.className = 'hm-item';
       it.textContent = text;
+      if (titles) it.title = titles[i];
       it.onmouseenter = () => {
         restore(saved);
         if (!it.classList.contains('off')) apply(i);
