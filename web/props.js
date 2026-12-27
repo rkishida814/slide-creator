@@ -6,6 +6,7 @@ import { isGraphSrc, editGraph } from './graph.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { scaleLengths, canvasFactors } from '../src/core/resize-canvas.js';
 import { openCrop } from './crop.js';
+import { noteSb, sbNext } from './last-style.js';
 import { forgetCuts, openCut, prepareCut } from './cutout.js';
 import { cutMarksOf } from '../src/core/cutout.js';
 import { spinOf, coverCrop, drawSpun, spinVec, normDeg } from '../src/core/spin.js';
@@ -1692,6 +1693,7 @@ export async function cropDialog(box, node, el) {
     fit: node.fit ?? box.inherited?.fit ?? 'contain',
     fitOpts: FIT_OPTS,
     scalebar: node.scalebar ?? null,
+    sbLast: sbNext(),
     ...sbc,
     otherImages: otherImageBoxes(box).length,
     cropFrom: cropFromList(box),
@@ -1712,7 +1714,10 @@ export async function cropDialog(box, node, el) {
   if (result.rotate !== undefined && (result.rotate || node.crop_rotate != null)) pairs.push(['crop_rotate', result.rotate || undefined]);
   if (result.cutout && JSON.stringify(result.cutout) !== JSON.stringify(marks0)) pairs.push(['image_cutout', result.cutout.length ? result.cutout : undefined]);
   if (result.fit !== (node.fit ?? box.inherited?.fit ?? 'contain')) pairs.push(['fit', result.fit]);
-  if (result.scalebar !== undefined && JSON.stringify(result.scalebar) !== JSON.stringify(node.scalebar ?? null)) pairs.push(['scalebar', result.scalebar ?? undefined]);
+  if (result.scalebar !== undefined && JSON.stringify(result.scalebar) !== JSON.stringify(node.scalebar ?? null)) {
+    pairs.push(['scalebar', result.scalebar ?? undefined]);
+    noteSb(result.scalebar, plain(node.scalebar));
+  }
   // このスライドのほかのスケールバーにも、同じ見た目（色・光彩・文字・線・間隔）を書く
   if (result.sbAll && result.sbLook) {
     const lk = result.sbLook;

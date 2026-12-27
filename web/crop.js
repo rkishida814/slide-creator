@@ -7,7 +7,7 @@ import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, sbPages = [], scaleRefs = [], otherImages = 0, cropFrom = [], rotate, boxFitOpt = false, graphSwitch = false, cutout }) {
+export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, sbLast, sbPages = [], scaleRefs = [], otherImages = 0, cropFrom = [], rotate, boxFitOpt = false, graphSwitch = false, cutout }) {
   const dlg = $('#crop-dialog');
   const areaEl = $('#crop-area');
   const img = $('#crop-img');
@@ -393,7 +393,8 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     hideText = st.hideText;
     syncHideText();
   };
-  setFields(sb);
+  // 新しいバーは、直前に使った見た目で始める
+  setFields(sb || sbLast);
   setLenStr(sb?.len > 0 && sb.unit ? fmtLen(sb.len, sb.unit) : '');
   // 同じスライドのほかのスケールバーの設定
   presetSel.parentElement.hidden = !(sbPresets || []).length && !(sb?.len > 0);
@@ -561,11 +562,21 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
         layer.append(g);
       }
     }
+    const pad = 5;
+    const frame = { left: `${boxL - pad}px`, top: `${boxT - pad}px`, width: `${boxR - boxL + pad * 2}px`, height: `${boxB - boxT + pad * 2}px` };
+    // 線と文字を囲む四角の中は、文字の左右の空いた所も、スケールバーとしてつかむ（下のトリミングの枠より優先する）。
+    // 較正中は、文字のわきからも新しい線を引けるように、置かない
+    if (!calibView) {
+      const area = document.createElement('div');
+      area.title = hit.title;
+      Object.assign(area.style, { position: 'absolute', cursor: 'move', pointerEvents: 'auto', ...frame });
+      area.onpointerdown = grabBar;
+      layer.prepend(area);
+    }
     if (cropTarget === 'sb') {
       const selBox = document.createElement('div');
       selBox.className = 'sb-sel-box';
-      const pad = 5;
-      Object.assign(selBox.style, { left: `${boxL - pad}px`, top: `${boxT - pad}px`, width: `${boxR - boxL + pad * 2}px`, height: `${boxB - boxT + pad * 2}px` });
+      Object.assign(selBox.style, frame);
       layer.append(selBox);
     }
   };

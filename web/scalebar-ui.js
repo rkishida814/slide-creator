@@ -3,7 +3,8 @@ import { setProp } from './edit.js';
 import { sbStyle, barPx, metersPerPx, SB_DEFAULT, sbNatXY, sbRelXY, sbPeer, sbPeerX, sbPeerWhy } from '../src/core/scalebar.js';
 import { findBox, S, $, h, curSlide, status, numEl, selectEl } from './state.js';
 import { canvasPoint, placeIn, applyView, setSel, hover } from './preview.js';
-import { fileChanged } from './history-split.js';
+import { fileChanged, plain } from './history-split.js';
+import { noteSb } from './last-style.js';
 import { renderProps } from './props.js';
 import { supportPos, closeSupport, restoreSupportPos, positionSupport, openAvoidTarget } from './inline-support.js';
 import { ALIGN_DIR, dirEdge, alignDelta } from './align.js';
@@ -186,6 +187,8 @@ export async function sbWriteFiles(files) {
 // 選んだスケールバーすべての設定を書く（[[キー, 値], ...]）
 async function sbSetAll(pairs) {
   if (S.support) S.support.hold = true; // パネルで値を変えているあいだは、バーの大きさが変わってもパネルを動かさない
+  const was = plain(findBox(sbSelList()[0])?.node.scalebar);
+  if (was) noteSb({ ...was, ...Object.fromEntries(pairs) }, was); // 次に付けるスケールバーの既定値
   const files = new Set();
   for (const p of sbSelList()) {
     const b = findBox(p);

@@ -1,10 +1,12 @@
-// 直前に使った設定：線の書式・文字の書式・枠線。同じ図（フォルダ）の中で、次に使うときの既定値にする。
+// 直前に使った設定：線の書式・文字の書式・枠線・スケールバーの見た目。同じ図（フォルダ）の中で、次に使うときの既定値にする。
 // 「使った」＝ 設定を変えた、または文字を書いた。選んだだけでは変わらない。
 //   線 … 新しく引く線に書く。
 //   文字 … 文字も文字の設定も無いボックス（「T」で置いた直後のものも）に、初めて文字を書く・書式を変えるときに書く。
 //   枠線 … 枠線の無いものに、新しく付けるときに使う。
+//   スケールバー … スケールバーの無い画像に、新しく付けるときに使う。
 // すでに設定のあるものは書き換えない。図のファイルには何も足さず、ブラウザに覚える。
 import { ARROW_DEFAULT, dashOf, hasBoxText } from '../src/core/layout.js';
+import { sbStyle } from '../src/core/scalebar.js';
 import { S } from './state.js';
 import { textFormat, textFormatPairs } from './align.js';
 import { plain } from './history-split.js';
@@ -117,4 +119,15 @@ export function textNextPairs(b) {
   return node ? textFormatPairs({ node }, b) : [];
 }
 export const isTextKey = (k) => TEXT_KEYS.includes(top(k));
+// スケールバーの見た目（長さ・位置・較正・文字の横のずれは、画像ごとのものなので覚えない）
+const SB_KEYS = ['color', 'glow', 'size', 'width', 'gap', 'bold', 'hide_text'];
+const sbLookOf = (sb) => Object.fromEntries(SB_KEYS.filter((k) => sb?.[k] != null).map((k) => [k, sb[k]]));
+// スケールバーを before（無かったなら null）から sb に変えたとき。見た目を変えた・新しく付けたときだけ覚える
+export function noteSb(sb, before) {
+  if (!S.lastUse || !sb) return;
+  const scalebar = sbLookOf(sb);
+  if (before && same({ ...sbStyle(scalebar) }, { ...sbStyle(sbLookOf(before)) })) return;
+  remember({ scalebar });
+}
+export const sbNext = () => S.lastUse?.scalebar || null;
 export const borderNext = () => S.lastUse?.border || { width: 1, color: '#000000' };
