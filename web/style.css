@@ -585,6 +585,9 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .tool-pop .pp-btn:nth-child(4) { border-radius: 0; }
 .tool-pop .pp-btn:nth-child(2) { border-radius: 13px 0 0 13px; }
 .tool-pop .pp-btn:last-child { border-radius: 0 13px 13px 0; }
+.cut-pop .pp-btn { width: auto; padding: 0 10px; gap: 5px; font-size: 13px; white-space: nowrap; }
+.cut-pop .pp-btn i { width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 1px solid rgba(0,0,0,.35); }
+.cut-pop .pp-btn:nth-child(2) { border-radius: 13px 0 0 13px; }
 .pp-btn.on { background: #dbeafe; color: #1d4ed8; }
 .pp-btn:hover, .pp-list:hover { background: #e5e7eb; }
 .pp-btn:active, .pp-list:active { background: #d1d5db; }

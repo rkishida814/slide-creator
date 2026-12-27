@@ -15,6 +15,8 @@ const TRACK = 130; // バーの長さ（px）
 const SIZE = { w: 28, open: 28 + TRACK + 74, h: 28 };
 
 const ZOOM_HTML = '<span class="zp-icon" title="拡大・縮小"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/><path d="M11 8v6"/><path d="M8 11h6"/></svg></span><span class="zp-track"><span class="zp-line"></span><span class="zp-knob"></span></span><span class="zp-val"></span>';
+const svg = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const TOOL_ICON = `<span class="zp-icon">${svg('M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-8 8l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 8-8z')}</span>`;
 // つまみの位置と倍率の表示を、いまの倍率に合わせる
 const showZoom = (p, z) => {
   p.querySelector('.zp-knob').style.left = `${(Math.log(z) / Math.log(8)) * 100}%`;
@@ -78,7 +80,6 @@ function build() {
   track.addEventListener('pointercancel', end);
   track.addEventListener('lostpointercapture', end);
   document.body.append(el);
-  const svg = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
   pg = h('div', 'zoom-pop page-pop');
   pg.hidden = true;
   pg.innerHTML = `<span class="zp-icon">${svg('M8 7l-5 5 5 5M16 7l5 5-5 5')}</span><span class="pp-list" title="ページの一覧"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M5 8h14l-7 9z"/></svg></span><span class="pp-btn" data-d="-1" title="前のページ">${svg('M15 5l-7 7 7 7')}</span><span class="pp-btn" data-d="1" title="次のページ">${svg('M9 5l7 7-7 7')}</span>`;
@@ -116,7 +117,7 @@ function build() {
       syncTools();
     }],
   ];
-  tl.innerHTML = `<span class="zp-icon">${svg('M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-8 8l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 8-8z')}</span>`;
+  tl.innerHTML = TOOL_ICON;
   for (const [title, icon, run] of tools) {
     const b = h('span', 'pp-btn');
     b.title = title;
@@ -371,38 +372,72 @@ window.addEventListener('resize', hideZoomPop);
 document.addEventListener('keydown', onKey, true);
 
 // ダイアログの中の画像（view の中の stage）にも、同じ虫眼鏡を出す。zoom()：いまの倍率、setZoom(倍率, 止めた場所)：
-// 止めた場所は、画面の座標 x・y と、画像の中の割合 fx・fy。閉じるときに stop() を呼ぶ
-export function restZoom({ dialog, view, stage, zoom, setZoom }) {
+// 止めた場所は、画面の座標 x・y と、画像の中の割合 fx・fy。閉じるときに stop() を呼ぶ。
+// tools を渡すと、カーソルの右上に道具のアイコンも出す。乗せると道具のボタンになる（{ label, title, color, run, on() }：on() は、いま選んでいる道具か）
+export function restZoom({ dialog, view, stage, zoom, setZoom, tools = [] }) {
   const p = h('div', 'zoom-pop');
   p.hidden = true;
   p.innerHTML = ZOOM_HTML;
   const track = p.querySelector('.zp-track');
   track.style.width = `${TRACK}px`;
   dialog.append(p);
+  // 道具のアイコン
+  const t = h('div', 'zoom-pop page-pop cut-pop');
+  t.innerHTML = TOOL_ICON;
+  const buttons = tools.map((x) => {
+    const b = h('span', 'pp-btn');
+    b.title = x.title;
+    const dot = h('i');
+    dot.style.background = x.color;
+    b.append(dot, x.label);
+    b.addEventListener('click', () => {
+      x.run();
+      down(); // 選んだら、画像の上の操作の邪魔にならないように消す
+    });
+    t.append(b);
+    return b;
+  });
+  dialog.append(t);
+  t.classList.add('open');
+  const tSize = { w: SIZE.w, open: t.offsetWidth, h: SIZE.h };
+  t.classList.remove('open');
+  t.hidden = true;
+  const shown = () => [p, t].filter((q) => !q.hidden);
   let spot = null; // 虫眼鏡を出したときの、止めた場所
   let pos = null; // 最後に「動いた」とみなした位置
   let wait = null;
   let shut = null;
   let drag = false;
   let kept = false; // 折りたたんだ直後（CLOSE のあいだは、カーソルが遠くても消さない）
-  const close = (q) => {
-    const r = p.getBoundingClientRect();
+  const close = (q) => shown().some((s) => {
+    const r = s.getBoundingClientRect();
     return Math.hypot(Math.max(r.left - q.x, q.x - r.right, 0), Math.max(r.top - q.y, q.y - r.bottom, 0)) <= AWAY;
-  };
+  });
   const hide = () => {
     clearTimeout(wait);
     clearTimeout(shut);
     drag = kept = false;
-    p.hidden = true;
-    p.classList.remove('open');
+    for (const s of [p, t]) {
+      s.hidden = true;
+      s.classList.remove('open');
+    }
   };
-  // カーソルの右下に出す。開いたバーが画像の表示の中に入らなければ、左下・右上・左上。どれも入らない細い画像では、画面の中に入る所
   const open = () => {
     if (!pos) return;
+    const v = view.getBoundingClientRect();
+    if (!stage.clientWidth || pos.x < v.left || pos.x > v.right || pos.y < v.top || pos.y > v.bottom) return;
+    openZoom();
+    if (!tools.length) return;
+    tools.forEach((x, i) => buttons[i].classList.toggle('on', x.on()));
+    // カーソルの右上に出す。画像の表示の中に入らなければ、画面の中に入る所
+    const taken = p.hidden ? [] : [p.getBoundingClientRect()];
+    for (const b of [v, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }]) if (t.hidden) placePill(t, tSize, 1, pos.x, pos.y, b, taken, 14);
+  };
+  // カーソルの右下に出す。開いたバーが画像の表示の中に入らなければ、左下・右上・左上。どれも入らない細い画像では、画面の中に入る所
+  const openZoom = () => {
     const { x, y } = pos;
     const r = stage.getBoundingClientRect();
     const v = view.getBoundingClientRect();
-    if (!r.width || x < v.left || x > v.right || y < v.top || y > v.bottom) return;
     const gap = 14;
     for (const b of [v, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }]) {
       for (const [left, up] of [[false, false], [true, false], [false, true], [true, true]]) {
@@ -425,7 +460,7 @@ export function restZoom({ dialog, view, stage, zoom, setZoom }) {
     clearTimeout(shut);
     shut = setTimeout(() => {
       kept = false;
-      if (drag || p.matches(':hover') || (pos && close(pos))) return;
+      if (drag || shown().some((s) => s.matches(':hover')) || (pos && close(pos))) return;
       hide();
       if (pos) start();
     }, CLOSE);
@@ -433,16 +468,19 @@ export function restZoom({ dialog, view, stage, zoom, setZoom }) {
   const foldUp = () => {
     if (drag) return;
     kept = true;
-    p.classList.remove('open');
+    for (const s of [p, t]) s.classList.remove('open');
     hideLater();
   };
-  p.addEventListener('mousedown', (e) => e.preventDefault());
-  p.addEventListener('mouseenter', () => {
-    clearTimeout(shut);
-    p.classList.add('open');
-    showZoom(p, zoom());
-  });
-  p.addEventListener('mouseleave', foldUp);
+  for (const s of [p, t]) {
+    s.addEventListener('mousedown', (e) => e.preventDefault());
+    s.addEventListener('mouseenter', () => {
+      if (drag) return;
+      clearTimeout(shut);
+      for (const q of [p, t]) q.classList.toggle('open', q === s);
+      if (s === p) showZoom(p, zoom());
+    });
+    s.addEventListener('mouseleave', foldUp);
+  }
   const set = (e) => {
     const r = track.getBoundingClientRect();
     setZoom(8 ** Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), spot);
@@ -470,7 +508,7 @@ export function restZoom({ dialog, view, stage, zoom, setZoom }) {
       pos = null;
       return hide();
     }
-    if (!p.hidden) {
+    if (shown().length) {
       if (kept || close(q)) {
         pos = q;
         return;
@@ -495,13 +533,14 @@ export function restZoom({ dialog, view, stage, zoom, setZoom }) {
   const leave = () => {
     clearTimeout(wait);
     pos = null;
-    if (!p.hidden) hideLater();
+    if (shown().length) hideLater();
   };
   const on = [[view, 'pointermove', move], [view, 'pointerdown', down], [view, 'pointerup', again], [view, 'wheel', again], [view, 'pointerleave', leave], [window, 'keydown', down], [window, 'resize', down]];
-  for (const [t, k, f] of on) t.addEventListener(k, f, { capture: k !== 'pointerleave', passive: true });
+  for (const [w, k, f] of on) w.addEventListener(k, f, { capture: k !== 'pointerleave', passive: true });
   return () => {
     hide();
-    for (const [t, k, f] of on) t.removeEventListener(k, f, { capture: k !== 'pointerleave' });
+    for (const [w, k, f] of on) w.removeEventListener(k, f, { capture: k !== 'pointerleave' });
     p.remove();
+    t.remove();
   };
 }

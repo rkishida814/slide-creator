@@ -92,7 +92,7 @@
   <form method="dialog" novalidate>
     <h3>背景の削除 <small id="cut-src"></small></h3>
     <div class="cut-bar">
-      <span class="cut-modes"><button type="button" data-cut="remove"><i style="background:#e11d48"></i>消す</button><button type="button" data-cut="keep"><i style="background:#16a34a"></i>残す</button><button type="button" data-cut="edge"><i style="background:#facc15"></i>境界を引く</button></span>
+      <span class="cut-modes"><button type="button" data-cut="remove"><i style="background:#e11d48"></i>削除</button><button type="button" data-cut="keep"><i style="background:#16a34a"></i>保持</button><button type="button" data-cut="edge"><i style="background:#facc15"></i>境界線</button></span>
       <label>筆の太さ <input id="cut-width" type="range" min="2" max="80" value="8"> <span id="cut-width-v"></span></label>
       <label title="大きいほど、色の違う所まで選ぶ。0 なら、なぞった所だけ。直前になぞった所にも、その場で効く">色のしきい値 <input id="cut-spread" type="range" min="0" max="100" value="15"> <span id="cut-spread-v"></span></label>
     </div>
@@ -101,7 +101,7 @@
     <div class="cut-bar">
       <button type="button" id="cut-undo" title="⌘Z">元に戻す</button>
       <button type="button" id="cut-redo" title="⇧⌘Z">やり直す</button>
-      <button type="button" id="cut-clear" title="消す・残す・境界の印をすべて外し、元の画像に戻す">すべて外す</button>
+      <button type="button" id="cut-clear" title="削除・保持・境界線の印をすべて外し、元の画像に戻す">すべて外す</button>
       <label class="chk"><input type="checkbox" id="cut-result"> 仕上がりを表示</label>
       <label title="option（Alt）を押しながらホイールか、画像の上でカーソルを止めると出る虫眼鏡でも変えられる">拡大 <input id="cut-zoom" type="range" min="100" max="800" value="100"> <span id="cut-zoom-v"></span></label>
       <span class="sep"></span>

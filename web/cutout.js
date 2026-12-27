@@ -104,9 +104,10 @@ export function forgetCuts(src) {
 // ---- 画面
 const HINTS = {
   remove: '背景をクリックするか、ドラッグでなぞると、似た色の続いている所が消えます（青い所が消える）',
-  keep: '残したい所をクリックするか、ドラッグでなぞると、似た色の続いている所が戻ります',
-  edge: '背景との境目をドラッグで大まかになぞると、線が近くの輪郭に吸い付きます。片側を背景、反対側を残す所として扱います',
+  keep: '保持したい所をクリックするか、ドラッグでなぞると、似た色の続いている所が戻ります',
+  edge: '背景との境目をドラッグで大まかになぞると、線が近くの輪郭に吸い付きます。片側を背景、反対側を保持する所として扱います',
 };
+const NAMES = { remove: '削除', keep: '保持', edge: '境界線' };
 const INK = { remove: '#e11d48', keep: '#16a34a', edge: '#facc15' };
 
 // url：もとの画像、turn：スライドでの回転・反転、crop：トリミングの範囲（点線で見せる。無ければ null）。
@@ -227,7 +228,7 @@ export async function openCut({ src, url, turn, crop, marks: marks0 }) {
     $('#cut-width-v').textContent = `${widthIn.value} px`;
     $('#cut-spread-v').textContent = spreadIn.value === '0' ? 'なぞった所だけ' : spreadIn.value;
     const none = marks.length && !marks.some((m) => m.mode === 'remove');
-    $('#cut-hint').textContent = none && mode !== 'remove' ? '「消す」で背景をクリックすると、背景が消えます' : HINTS[mode];
+    $('#cut-hint').textContent = none && mode !== 'remove' ? '「削除」で背景をクリックすると、背景が消えます' : HINTS[mode];
   };
   const change = (next) => {
     hist.push(marks);
@@ -321,7 +322,7 @@ export async function openCut({ src, url, turn, crop, marks: marks0 }) {
   };
   zoomIn.oninput = () => setZoom(+zoomIn.value / 100);
   widthIn.oninput = sync;
-  // 色のしきい値：直前の印（消す・残す）に、その場で効かせる。次の印にも使う
+  // 色のしきい値：直前の印（削除・保持）に、その場で効かせる。次の印にも使う
   let before = null;
   spreadIn.oninput = () => {
     const last = marks[marks.length - 1];
@@ -360,7 +361,7 @@ export async function openCut({ src, url, turn, crop, marks: marks0 }) {
     else if (mod && e.key === '-') setZoom(zoom / 1.25);
     else if (mod && e.key === '0') setZoom(1);
     else if (e.key === 'Enter' && e.target.value !== 'cancel') {
-      // Enter は「完了」。直前に押したボタン（消す・残すなど）にフォーカスが残っていても効かせる（Tab で「戻る」に合わせたときだけ、「戻る」にする）
+      // Enter は「完了」。直前に押したボタン（削除・保持など）にフォーカスが残っていても効かせる（Tab で「戻る」に合わせたときだけ、「戻る」にする）
       if (!e.repeat && !stroke) dlg.close('ok');
     } else hit = false;
     if (hit) e.preventDefault();
@@ -372,7 +373,14 @@ export async function openCut({ src, url, turn, crop, marks: marks0 }) {
     dlg.showModal();
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', onResize);
-    const stopZoom = restZoom({ dialog: dlg, view, stage, zoom: () => zoom, setZoom });
+    const stopZoom = restZoom({
+      dialog: dlg,
+      view,
+      stage,
+      zoom: () => zoom,
+      setZoom,
+      tools: Object.keys(NAMES).map((m) => ({ label: NAMES[m], title: HINTS[m], color: INK[m], run: () => setMode(m), on: () => mode === m })),
+    });
     setZoom(1);
     setMode('remove');
     compute();

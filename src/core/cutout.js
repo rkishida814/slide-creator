@@ -6,21 +6,21 @@
 //     pts    … [x, y, x, y, …]。元の画像（回転・反転する前）の中の割合
 // 決め方：印の画素から、色の近い隣へ順に広げる。どこまで広がるかは、途中でいちばん大きかった色の違いで決まる。
 //   印の色だけでなく、途中で通った色との違いも数える（中間の色に置いた印から、暗い背景を渡って、明るい対象へ届くのを防ぐ）。
-//   「消す」と「残す」が出会った所は、色の違いの小さいほうが取る。境界の線は越えない。
-//   境界の線は、近くにある画像の輪郭に合わせてから使う（cutEdge）。先に「消す」が届いた側を背景とし、反対側を「残す」、
-//   背景の側を「消す」の印として、もう一度広げる（線の端やすき間を回り込んで、反対側の対象まで消えるのを防ぐ）。
+//   「削除」と「保持」が出会った所は、色の違いの小さいほうが取る。境界の線は越えない。
+//   境界の線は、近くにある画像の輪郭に合わせてから使う（cutEdge）。先に「削除」が届いた側を背景とし、反対側を「保持」、
+//   背景の側を「削除」の印として、もう一度広げる（線の端やすき間を回り込んで、反対側の対象まで消えるのを防ぐ）。
 // ファイルに依存しない。
 export const CUT_MAX = 1000; // 計算に使う画像の、長い辺の画素数
 export const CUT_MODES = ['remove', 'keep', 'edge'];
 const AROUND = [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [2, -2], [-2, 2], [-2, -2]];
-const HOLD = 20; // 境界の線から決めた「残す」が、1 度に越えられる色の違いの限度
+const HOLD = 20; // 境界の線から決めた「保持」が、1 度に越えられる色の違いの限度
 const TOP = 200; // 色の違いの段階の数（TOP が、広げる限度）
 
 // 使える印だけを返す。無ければ null
 export function cutMarksOf(node) {
   const list = Array.isArray(node?.image_cutout) ? node.image_cutout : [];
   const ok = list.filter((m) => m && CUT_MODES.includes(m.mode) && Array.isArray(m.pts) && m.pts.length >= (m.mode === 'edge' ? 4 : 2) && m.pts.length % 2 === 0 && m.pts.every((v) => Number.isFinite(v)));
-  // 「消す」が無ければ、何も消えない
+  // 「削除」が無ければ、何も消えない
   return ok.some((m) => m.mode === 'remove') ? ok : null;
 }
 
@@ -199,7 +199,7 @@ export function cutEdge(P, pts) {
   return out;
 }
 
-// 印の画素：mark[画素] = 印の番号 + 1（あとに描いたものが勝つ）、wall[画素] = 1（境界の線）、2（両側が同じ色の線の、両端をまっすぐ延ばした線。hintSides の「残す」の印だけが越えられない）
+// 印の画素：mark[画素] = 印の番号 + 1（あとに描いたものが勝つ）、wall[画素] = 1（境界の線）、2（両側が同じ色の線の、両端をまっすぐ延ばした線。hintSides の「保持」の印だけが越えられない）
 function rasterize(marks, P) {
   const { w, h } = P;
   const mark = new Int32Array(w * h);
@@ -272,7 +272,7 @@ function grow({ w, h, lab }, mark, wall, reach, opt) {
         const cost = (step + 0.6 * Math.max(diff(from[p], j), diff(far[p], j))) / lim;
         if (owner[p] === seed && opt.sure[j] < opt.limit) continue;
         if (cost > 1 || (owner[p] === seed && cost * lim > HOLD)) continue;
-        // 境界の線から決めた「残す」は、線の近くだけに効かせる（離れた背景まで戻さないため）
+        // 境界の線から決めた「保持」は、線の近くだけに効かせる（離れた背景まで戻さないため）
         if (owner[p] === seed) {
           const f = from[p];
           if (Math.hypot((j % w) - (f % w), Math.floor(j / w) - Math.floor(f / w)) > opt.near[f]) continue;
@@ -291,8 +291,8 @@ function grow({ w, h, lab }, mark, wall, reach, opt) {
   return { owner, when, best };
 }
 
-// 境界の線ごとに、背景の側を決め、反対側の画素に「残す」の印（番号 seed）を、背景の側に「消す」の印（seed + 1）を置く。
-// rest：まだ印を置いていない線。one なら、「消す」がいちばん先に届いた線だけに置く。置いた線を rest から外し、置いたら true
+// 境界の線ごとに、背景の側を決め、反対側の画素に「保持」の印（番号 seed）を、背景の側に「削除」の印（seed + 1）を置く。
+// rest：まだ印を置いていない線。one なら、「削除」がいちばん先に届いた線だけに置く。置いた線を rest から外し、置いたら true
 function hintSides(rest, one, g, mark, wall, isRemove, opt, P, g0) {
   const { seed } = opt;
   const { w, h } = P;
@@ -317,7 +317,7 @@ function hintSides(rest, one, g, mark, wall, isRemove, opt, P, g0) {
         }
       });
     });
-    // 「消す」が先に届いた側を背景とする（あとから反対側へ回り込んだ分に左右されないように、早く届いた 5 画素で比べる）
+    // 「削除」が先に届いた側を背景とする（あとから反対側へ回り込んだ分に左右されないように、早く届いた 5 画素で比べる）
     const [a, b] = sides.map((s) => s.map(([p]) => (isRemove[g.owner[p]] ? g.when[p] : Infinity)).sort((x, y) => x - y)[Math.min(4, s.length - 1)] ?? Infinity);
     const when = Math.min(a, b);
     const score = a === b ? 0 : a < b ? 1 : -1;
@@ -327,7 +327,7 @@ function hintSides(rest, one, g, mark, wall, isRemove, opt, P, g0) {
   let put = false;
   for (const { m, sides, score, plain, reach } of one ? hit.slice(0, 1) : hit) {
     rest.splice(rest.indexOf(m), 1);
-    // 線が無いとした場合に、「消す」が反対側へ届き始める段階。それより先に届く所は、背景とみて「残す」を広げない
+    // 線が無いとした場合に、「削除」が反対側へ届き始める段階。それより先に届く所は、背景とみて「保持」を広げない
     if (!plain) {
       const lv = (score > 0 ? sides[1] : sides[0]).map(([p]) => (isRemove[g0.owner[p]] ? g0.best[p] : 255)).sort((a, b) => a - b);
       const turn = lv[Math.floor(lv.length * 0.2)] * 0.7;
@@ -359,20 +359,20 @@ export function cutMask(P, marks) {
   const reach = [0, ...marks.map((m) => Math.min(100, Math.max(0, Number(m.spread) || 0)))];
   const seed = marks.length + 1;
   reach[seed] = reach[seed + 1] = Math.max(...marks.map((m, i) => (m.mode === 'remove' ? reach[i + 1] : 0)));
-  // 境界の線から決めた「残す」の印（seed）の広げ方：
+  // 境界の線から決めた「保持」の印（seed）の広げ方：
   //   near  … 効く距離（印の画素ごと）
-  //   sure  … 線の両側に印を置く前に「消す」が届いた段階。limit より先に届いた所へは「残す」を広げない（確かな背景とみる）
+  //   sure  … 線の両側に印を置く前に「削除」が届いた段階。limit より先に届いた所へは「保持」を広げない（確かな背景とみる）
   const opt = { seed, near: new Float32Array(n), sure: new Uint8Array(n).fill(255), limit: 0 };
   let g = grow(P, mark, wall, reach, opt);
   const g0 = g;
   for (let i = 0; i < n; i++) if (isRemove[g.owner[i]]) opt.sure[i] = g.best[i];
   opt.limit = 255;
-  // 境界の線は、消える範囲を減らすだけにする：線の両側の印を置く前に「消す」が届く範囲（「残す」が無いとした場合）を、限りにする
+  // 境界の線は、消える範囲を減らすだけにする：線の両側の印を置く前に「削除」が届く範囲（「保持」が無いとした場合）を、限りにする
   let first = g.owner;
   if (marks.some((m) => m.mode === 'edge') && marks.some((m) => m.mode === 'keep')) {
     first = grow(P, mark.map((v) => (isRemove[v] ? v : 0)), wall, reach, opt).owner;
   }
-  // 先に 1 本だけ側を決めて広げ直し、そのあとで残りの線を決める（線のすき間から対象に入った「消す」で、ほかの線の側を取り違えないように）
+  // 先に 1 本だけ側を決めて広げ直し、そのあとで残りの線を決める（線のすき間から対象に入った「削除」で、ほかの線の側を取り違えないように）
   const rest = marks.filter((m) => m.mode === 'edge');
   for (const one of [true, false]) if (rest.length && hintSides(rest, one, g, mark, wall, isRemove, opt, P, g0)) g = grow(P, mark, wall, reach, opt);
   for (let i = 0; i < n; i++) out[i] = isRemove[g.owner[i]] && isRemove[first[i]] ? 1 : 0;
@@ -394,7 +394,7 @@ export function cutMask(P, marks) {
     if (d1 < d0) side.push(i);
   }
   for (const i of side) out[i] = 1;
-  // 消した範囲の中に残った、ごみのような小さい点も消す（「残す」が届いた所は残す）
+  // 消した範囲の中に残った、ごみのような小さい点も消す（「保持」が届いた所は残す）
   if (reach.some((v, k) => v > 0 && isRemove[k])) {
     const small = Math.max(8, n * 0.0005);
     const seen = new Uint8Array(n);
