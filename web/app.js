@@ -62,6 +62,8 @@ export function onKey(e) {
     save();
     return;
   }
+  // トリミングなどの画面を開いているあいだのキーは、後ろのスライドの操作にしない
+  if (document.querySelector('dialog[open]')) return;
   const tag = (e.target.tagName || '').toLowerCase();
   const mod = e.metaKey || e.ctrlKey;
   // 書く欄でカーソルを出して書いているか（選んだだけの状態なら、キーはボックスの操作にする）
@@ -165,7 +167,8 @@ export function onKey(e) {
   }
   if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && (S.sel || []).length && S.layer !== 'bg') {
     e.preventDefault();
-    clearSelection();
+    // 押し続けた分では消さない（トリミングの画面を Backspace で閉じたあと、押したままでボックスの中身まで消えるのを防ぐ）
+    if (!e.repeat) clearSelection();
     return;
   }
   if (e.key === 'Escape') {

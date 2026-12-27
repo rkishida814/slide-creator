@@ -1708,8 +1708,6 @@ export async function cropDialog(box, node, el) {
   made.forEach((u) => URL.revokeObjectURL(u));
   if (!result) return;
   if (result.switchTo === 'graph') return openGraphEdit(box);
-  // 画像を削除：ボックスから画像とトリミングを外す（フォルダの画像のファイルは残す）
-  if (result.remove) return editMany(box, [['image', undefined], ['crop', undefined]]).then(() => status('画像を削除しました（⌘Z で戻せます）'));
   const pairs = [['crop', result.crop === 'clear' ? undefined : result.crop]];
   if (result.rotate !== undefined && (result.rotate || node.crop_rotate != null)) pairs.push(['crop_rotate', result.rotate || undefined]);
   if (result.cutout && JSON.stringify(result.cutout) !== JSON.stringify(marks0)) pairs.push(['image_cutout', result.cutout.length ? result.cutout : undefined]);

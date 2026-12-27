@@ -1,6 +1,6 @@
 // トリミング画面。元画像の上で範囲を動かし、[左, 上, 右, 下]（0〜1）を返す。
 // rotate：トリミングの中の回転（度）。undefined なら、回転の道具を出さない
-// 戻り値：{ crop: 配列 | 'clear'（全体）, rotate: 度, fit: 収め方, ... }（適用）/ { remove: true }（画像を削除）/ null（戻る）
+// 戻り値：{ crop: 配列 | 'clear'（全体）, rotate: 度, fit: 収め方, ... }（適用）/ null（戻る）
 import { spinVec, spinBack, covers, nearestSpin, coverCrop, normDeg, startSpin, spinBy } from '../src/core/spin.js';
 import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_DEFAULT, sbNatXY, sbRelXY, sbPeerX, sbPeerWhy } from '../src/core/scalebar.js';
 
@@ -1267,8 +1267,8 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     fwd.length = 0;
     cur = null;
     commit();
-    // Enter は適用（form の既定では、最初の送信ボタン「画像を削除」になってしまう）
-    // Backspace・Delete は、画像を削除（ボックスから外す）
+    // Enter は適用（form の既定では、最初の送信ボタンになってしまう）
+    // Backspace は「戻る」（変えたことを当てずに閉じる）
     // 矢印キーは、選ばれている対象（トリミングボックスまたはスケールバー）を画面の 1 画素ずつ動かす（Shift で 10 画素）
     dlg.onkeydown = (e) => {
       if (e.isComposing) return;
@@ -1306,11 +1306,13 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
         }
         return;
       }
-      // 文字を書く欄で消す文字は、画像の削除にしない（チェックボックス・プルダウンにフォーカスがあるときは削除にする）
-      if ((e.key === 'Backspace' || e.key === 'Delete') && inTextInput) return;
-      if (e.key === 'Backspace' || e.key === 'Delete') {
+      // 文字を書く欄で文字を消すときは、閉じない。押し続けた分（欄で消していた続きなど）でも閉じない
+      if (e.key === 'Backspace') {
+        if (inTextInput) return;
         e.preventDefault();
-        return dlg.close('remove');
+        e.stopPropagation(); // 閉じたあとに、後ろのスライドで選んでいるボックスの中身まで消さない
+        if (!e.repeat) dlg.close('cancel');
+        return;
       }
       if (e.key !== 'Enter') return;
       // 数値・文字の入力欄やプルダウンにカーソルがあるときの Enter は、その欄の値を反映するだけでトリミング画面は閉じない
@@ -1339,8 +1341,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
         const rd = ang ? r5 : r3; // 回しているときは、丸めで端に欠けが出ないように細かく書く
         const full = l <= 0.0005 && t <= 0.0005 && r >= 0.9995 && b >= 0.9995;
         resolve({ crop: full ? 'clear' : [rd(l), rd(t), rd(r), rd(b)], rotate: rotate === undefined ? undefined : ang, fit: fitSel.value, scalebar: sbResult(), sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, boxFit: boxSel.value, cutout: cutout ? cut : undefined });
-      } else if (v === 'remove') resolve({ remove: true });
-      else if (v === 'graph') resolve({ switchTo: 'graph' });
+      } else if (v === 'graph') resolve({ switchTo: 'graph' });
       else resolve(null);
     };
   });
