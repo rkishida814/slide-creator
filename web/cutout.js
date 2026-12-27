@@ -1,6 +1,6 @@
 // 画像の背景の削除：消した画像を作る・覚えることと、「背景の削除」の画面（トリミングの画面から開く）。
 // 消す範囲の決め方は src/core/cutout.js
-import { CUT_MAX, cutAlpha, cutKey, cutMarksOf, cutMask, cutPrepare } from '../src/core/cutout.js';
+import { CUT_MAX, cutAlpha, cutEdge, cutKey, cutMarksOf, cutMask, cutPrepare } from '../src/core/cutout.js';
 import { S } from './state.js';
 
 const $ = (s) => document.querySelector(s);
@@ -104,7 +104,7 @@ export function forgetCuts(src) {
 const HINTS = {
   remove: '背景をクリックするか、ドラッグでなぞると、似た色の続いている所が消えます（青い所が消える）',
   keep: '残したい所をクリックするか、ドラッグでなぞると、似た色の続いている所が戻ります',
-  edge: '背景との境目をドラッグでなぞると、その線をまたいで消えなくなります（片側を背景、反対側を残す所として扱う）',
+  edge: '背景との境目をドラッグで大まかになぞると、線が近くの輪郭に吸い付きます。片側を背景、反対側を残す所として扱います',
 };
 const INK = { remove: '#e11d48', keep: '#16a34a', edge: '#facc15' };
 
@@ -182,11 +182,13 @@ export async function openCut({ src, url, turn, crop, marks: marks0 }) {
     const px = W / (stage.clientWidth || W); // 画面の 1 px
     for (const m of [...marks, ...(stroke ? [stroke] : [])]) {
       const w = m.mode === 'edge' ? 2.5 * px : Math.max(2 * px, m.width * W);
+      // 境界の線は、引き終えたら、画像の輪郭に合わせた位置（計算に使う線）で見せる
+      const pts = m.mode === 'edge' && m !== stroke ? cutEdge(P, m.pts).line.flatMap(([x, y]) => [(x + 0.5) / P.w, (y + 0.5) / P.h]) : m.pts;
       const path = () => {
         g.beginPath();
-        g.moveTo(m.pts[0] * W, m.pts[1] * H);
-        if (m.pts.length === 2) g.lineTo(m.pts[0] * W + 0.01, m.pts[1] * H);
-        for (let i = 2; i < m.pts.length; i += 2) g.lineTo(m.pts[i] * W, m.pts[i + 1] * H);
+        g.moveTo(pts[0] * W, pts[1] * H);
+        if (pts.length === 2) g.lineTo(pts[0] * W + 0.01, pts[1] * H);
+        for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i] * W, pts[i + 1] * H);
         g.stroke();
       };
       g.strokeStyle = m.mode === 'edge' ? '#000' : '#fff';
