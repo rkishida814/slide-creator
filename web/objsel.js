@@ -1,10 +1,10 @@
-// 矩形選択（道具のアイコンから選ぶ。S.tool が 'pickFree'・'pickBox'）と、
+// 矩形選択（道具のアイコンから選ぶ。S.tool が 'pickFree'）と、
 // いくつも選んだ自由な位置の要素（テキストボックス・線）とスケールバーを、まとめて動かす・揃える・消す処理。
 // テキストボックス・線は S.sel、スケールバーは S.sbSel に持つ。両方に入っていれば「混ざった選択」
 import { setProp } from './edit.js';
 import { samplePts } from '../src/core/linegeom.js';
 import { S, $, curSlide, findBox, status } from './state.js';
-import { canvasPoint, placeIn, applyView, setSel, select, hover, isLeaf, overlaps, shiftBox } from './preview.js';
+import { canvasPoint, placeIn, applyView, setSel, select, hover, shiftBox } from './preview.js';
 import { setTool, showGhost, normRect, isFreeText, arrowEl, movedPts, clampFree, groupParentOf, groupChildrenOf, evenPlanOf } from './canvas-ops.js';
 import { round2 } from './history-split.js';
 import { pickAt } from './layers-export.js';
@@ -15,7 +15,7 @@ import { sbSelList, sbHasBar, sbRect, sbLineRect, sbRange, sbHit, sbMoveSet, sbW
 
 const selBoxes = () => (S.sel || []).map(findBox).filter(Boolean);
 const allFree = (bs) => bs.every((b) => b.free && b.src);
-export const isPickTool = () => S.tool === 'pickFree' || S.tool === 'pickBox';
+export const isPickTool = () => S.tool === 'pickFree';
 // テキストボックス・線とスケールバーを、いっしょに選んでいるか
 export const isMixSel = () => S.layer === 'main' && (S.sel || []).length > 0 && sbSelList().length > 0;
 // スケールバーを ⌘クリックで足せる選択か（ふつうのボックスとは、いっしょに選べない）
@@ -213,10 +213,9 @@ const boxHit = (r, deg) => {
   return (R) => inside(c, R.x, R.y) || lineHit([...c, c[0]], R);
 };
 // 当たりを調べるもの（手前にあるものから）：{ key, rect, rotate, hit(R) }
-function pickItems(tool) {
+function pickItems() {
   const slide = curSlide();
   const bs = slide.boxes;
-  if (tool === 'pickBox') return bs.filter((b) => isLeaf(b) && !b.free).map((b) => ({ key: `b:${b.path}`, rect: b.rect, hit: (R) => overlaps(b.rect, R) }));
   const frees = bs.filter((b) => b.free && b.src).reverse().map((b) => {
     const a = b.kind === 'arrow' ? arrowEl(b) : null;
     const key = `b:${b.path}`;
@@ -284,7 +283,7 @@ function selectHits(hits) {
   renderProps();
 }
 
-// プレビューの上の操作：矩形選択と、いくつも選んだもののドラッグ。スケールバー・ふつうのボックスの操作より先に受け取る
+// プレビューの上の操作：矩形選択と、いくつも選んだもののドラッグ。スケールバー・ボックスの操作より先に受け取る
 export function installObjSel(doc) {
   let pick = null; // 矩形選択のドラッグ
   let move = null; // まとめて動かすドラッグ
@@ -327,7 +326,7 @@ export function installObjSel(doc) {
       take();
       eatClick = true;
       const p = canvasPoint(e);
-      pick = { p0: p, p, x: e.clientX, y: e.clientY, items: pickItems(S.tool), hits: [], moved: false };
+      pick = { p0: p, p, x: e.clientX, y: e.clientY, items: pickItems(), hits: [], moved: false };
       return;
     }
     if (S.tool || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.target.closest?.('.rsz, .rotk-knob')) return;

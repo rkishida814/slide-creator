@@ -1209,14 +1209,15 @@ function groupRectOfSel() {
   const y1 = Math.max(...vr.map((r) => r.y + r.h)) + pad;
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
-// 最初のボックスの左端（axis 'x'）か上端（'y'）に、ほかのボックスの同じ端を合わせる。1 回の操作として記録する
+// 最初のボックスの左端（axis 'x'）か上端（'y'）に、ほかのボックスの同じ端を合わせる（回したボックスは、見た目の端）。1 回の操作として記録する
 export function alignFree(boxes, axis) {
   const [base, ...rest] = boxes;
-  const v = round2(base.rect[axis]);
+  const v = visRect(base)[axis];
   const files = new Set();
   for (const b of rest) {
-    if (Math.abs(b.rect[axis] - v) < 1e-6) continue;
-    setProp(S.files[b.src.file].doc, b.src.path, axis, v);
+    const to = round2(b.rect[axis] + v - visRect(b)[axis]);
+    if (Math.abs(b.rect[axis] - to) < 1e-6) continue;
+    setProp(S.files[b.src.file].doc, b.src.path, axis, to);
     files.add(b.src.file);
   }
   if (!files.size) return status(axis === 'x' ? '左端は、もう合っています' : '上端は、もう合っています');
@@ -1370,9 +1371,9 @@ export function selectionRect() {
   return bs.length ? unionRect(bs.map((b) => b.rect)) : null;
 }
 // 回したボックスの見た目の範囲（回した四角を囲む、傾いていない四角）
-function visRect(b) {
+export function visRect(b) {
   const r = b.rect;
-  if (!b.rotate) return r;
+  if (!b?.rotate) return r;
   const a = (b.rotate * Math.PI) / 180;
   const c = Math.abs(Math.cos(a));
   const sn = Math.abs(Math.sin(a));

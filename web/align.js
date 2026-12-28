@@ -7,7 +7,7 @@ import { toUnit, convert, defaultPadding, imagePadding, parseBox, backgroundPadd
 import { isGraphSrc } from './graph.js';
 import { setProp, YAML } from './edit.js';
 import { h, curSlide, S, findBox, graphKey, fmt, status, $, DEFAULT_SIZE } from './state.js';
-import { isLeaf, setSel, applyView, selectionViewRect, placeIn, unionRect } from './preview.js';
+import { isLeaf, setSel, applyView, selectionViewRect, placeIn, unionRect, visRect } from './preview.js';
 import { textNeed, textNeedW, roomAlong } from './autofit.js';
 import { isFreeText, isEmptySpace, isBlankLeaf, arrowEl, movedPts } from './canvas-ops.js';
 import { editMany, round2, within, round4, plain, fileChanged } from './history-split.js';
@@ -128,10 +128,15 @@ export function alignPlan(a, b, kind) {
   }
   return movePlan(b, dir, d, rect);
 }
-// テキストボックスの動かした先が、ほかのテキストボックスと重なるか
+// テキストボックスの動かした先が、ほかのテキストボックスと重なるか（回したものは、見た目の範囲で比べる）
 export function freeOverlap(b, rect) {
   const eps = 0.005;
-  return curSlide().boxes.some((o) => o.path !== b.path && o.free && isFreeText(o) && rect.x < o.rect.x + o.rect.w - eps && o.rect.x < rect.x + rect.w - eps && rect.y < o.rect.y + o.rect.h - eps && o.rect.y < rect.y + rect.h - eps);
+  const r = visRect({ rect, rotate: b.rotate });
+  return curSlide().boxes.some((o) => {
+    if (o.path === b.path || !o.free || !isFreeText(o)) return false;
+    const q = visRect(o);
+    return r.x < q.x + q.w - eps && q.x < r.x + r.w - eps && r.y < q.y + q.h - eps && q.y < r.y + r.h - eps;
+  });
 }
 // 分割の中のボックス b を、並ぶ向き dir に d だけ動かす。動く先のすぐ隣が空きのボックスで、d 以上あるときだけできる
 // （そうでなければ、ほかのボックスと重なる）。b が外側の分割ごと動くときは、その中にほかの中身が無いときだけ
@@ -269,13 +274,14 @@ function arrowAlignSel() {
   if (!base || !movers.length) return null;
   return { base, movers };
 }
-// 揃えるときに比べる範囲。矢印は線の点の範囲、画像のボックスは見えている画像の範囲（余白・寄せを除く）、ほかは枠
+// 揃えるときに比べる範囲。矢印は線の点の範囲、画像のボックスは見えている画像の範囲（余白・寄せを除く）、ほかは枠。
+// 回したテキストボックスは、回したあとの見た目の範囲（回す前の枠の端は、見た目の端と違う所にある）
 export function alignRectOf(b) {
   if (b.kind === 'image') {
     const el = curSlide().elements.find((e) => e.path === b.path && e.type === 'image' && !e.background && !e.icon);
-    return el ? el.rect : b.rect;
+    return el && !b.rotate ? el.rect : visRect(b);
   }
-  if (b.kind !== 'arrow') return b.rect;
+  if (b.kind !== 'arrow') return visRect(b);
   const a = arrowEl(b);
   if (!a) return b.rect;
   const B = ptsBounds(a.pts, a.curve);
