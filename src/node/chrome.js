@@ -100,6 +100,7 @@ export async function measureText(project) {
       const out = [];
       for (const box of document.querySelectorAll('.txt')) {
         const inner = box.firstElementChild;
+        if (!inner.textContent.trim()) continue; // 文字の無いボックスは、はみ出すものが無い
         const b = box.getBoundingClientRect();
         const i = inner.getBoundingClientRect();
         const overH = i.height - b.height;

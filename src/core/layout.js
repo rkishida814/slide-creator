@@ -171,8 +171,16 @@ function walk(node, rect, inherited, autoPath, ctx, depth, parent) {
   const bd = borderEl(node.border, bgRect, path, 'box', ctx);
   if (bd) (ctx.bg ? ctx.elements : ctx.borders).push(bd); // 背景を分けた木の枠線は、中身の下に描く
   if (inner.w <= 0 || inner.h <= 0) {
-    ctx.issues.push({ level: 'error', path, msg: 'padding が大きすぎて中身の領域が無い' });
-    return;
+    // 文字・画像・空のボックス：余白が入りきらない向きは、余白が無いものとして中身を置く。
+    // 中身を置かないと、文字を書く欄もできず、小さく置いたテキストボックスに入力できない
+    const leaf = (kind === 'text' || kind === 'image' || kind === 'empty') && !ctx.bg && rect.w > 0 && rect.h > 0;
+    if (!leaf) {
+      ctx.issues.push({ level: 'error', path, msg: 'padding が大きすぎて中身の領域が無い' });
+      return;
+    }
+    if (kind === 'text' && hasBoxText(node)) ctx.issues.push({ level: 'warn', path, msg: 'padding がボックスに入りきらないので、入りきらない向きの余白を付けずに文字を置いた' });
+    if (inner.w <= 0) Object.assign(inner, { x: rect.x, w: rect.w });
+    if (inner.h <= 0) Object.assign(inner, { y: rect.y, h: rect.h });
   }
 
   if (kind === 'split') return layoutSplit(node, inner, style, path, ctx, depth);
