@@ -9,7 +9,7 @@ import { sbRelXY } from '../src/core/scalebar.js';
 import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, realSlide } from './state.js';
 import { markGraphBusy } from './loader.js';
 import { textNeed, fitTextBelow, growDown, freeFitSize, fitImageBelow, imageHasGap, pruneThinEmpty } from './autofit.js';
-import { oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, normRect, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
+import { setTool, oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, normRect, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
 import { closeSplitGrid, fileChanged, within, rowSwapPlan, rowDropTarget, edit, round2, swapRows, editMany, canRemove } from './history-split.js';
 import { renderProps, hasFiles, imageDropTarget, dropImage, sizeCtrl, snapCoverHeights, commonAncestor, selectionUnit } from './props.js';
 import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, isArmed, armInline, startInline, placeCaret, releaseFit, syncSupport } from './inline-support.js';
@@ -829,6 +829,7 @@ function setupFrame() {
       const at = lineCut(d.p0, canvasPoint(e), dir);
       const bs = lineBoxes(d.box, at, canvasPoint(e), dir);
       if (!bs.length) return status('線が通る、分けられるボックスがありません', true);
+      setTool(null); // ほかの道具と同じく、1 回分けたら終わる（分けられなかったときは続ける）
       return splitAtLines(bs, at, dir);
     }
     if (d.draw) {
