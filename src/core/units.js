@@ -30,8 +30,8 @@ export function convert(value, from, to) {
   return (value / PER_INCH[from]) * PER_INCH[to];
 }
 
-// 文字・画像・空のボックスで padding（文字の余白）を書かないときの余白：上下左右に 0.3 cm（余白の既定は、文字・画像・グラフとも、すべてこの値）
-export const PAD_DEFAULT = '0.3cm';
+// 文字・画像・空のボックスで padding（文字の余白）を書かないときの余白：上下左右に 0.2 cm（余白の既定は、文字・画像・グラフとも、すべてこの値）
+export const PAD_DEFAULT = '0.2cm';
 export const TEXT_PADDING = [PAD_DEFAULT, PAD_DEFAULT, PAD_DEFAULT, PAD_DEFAULT];
 export function defaultPadding(kind) {
   return kind === 'text' || kind === 'empty' || kind === 'image' ? TEXT_PADDING : null;

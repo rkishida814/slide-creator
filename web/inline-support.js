@@ -2095,13 +2095,13 @@ function buildSupport(box) {
   bgArrow.classList.add('rich-iconsel');
   bgDrop.classList.add('near');
   bgArrow.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M10 3.5l7.5 7.5-6.5 6.5-7.5-7.5z"/><path d="M4 10.5h13"/><path d="M20 13.5c1 1.5 1.5 2.3 1.5 3a1.5 1.5 0 0 1-3 0c0-.7.5-1.5 1.5-3z" fill="currentColor" stroke="none"/><rect class="bg-bar" x="3" y="20" width="18" height="3.5" stroke-width=".6"/></svg><span class="arr">▾</span>';
-  // 余白：文字の余白（padding）と画像の余白（image_padding）。上下左右に同じ値。書いていなければ 0.3 cm
+  // 余白：文字の余白（padding）と画像の余白（image_padding）。上下左右に同じ値。書いていなければ 0.2 cm
   const u0 = S.layout.unit;
   const padOf = (p) => {
     const b4 = parseBox(p, u0);
     return b4.t === b4.r && b4.t === b4.b && b4.t === b4.l ? Math.round(b4.t * 1000) / 1000 : '';
   };
-  // 書いていないときの値（既定値と同じ値を入れたら書かない）。画像の余白の既定は画像によって違う（写真・cover は 0、ほかは 0.3 cm）
+  // 書いていないときの値（既定値と同じ値を入れたら書かない）。画像の余白の既定は画像によって違う（写真・cover は 0、ほかは 0.2 cm）
   const defOf = (key) => (key === 'padding' ? padOf(defaultPadding('text')) : padOf(imagePadding({ ...node(), image_padding: undefined })));
   const padIn = (key, cur) => {
     const i = numEl(padOf(cur), 'Custom', (v) => {

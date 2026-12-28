@@ -224,7 +224,7 @@ export function insetPairs(b, on) {
 // 余白の欄。targets（省略すると box だけ）の 1 つずつに、同じ余白を書く。値は box のものを出す
 export function paddingRow(box, node, targets) {
   const list = targets || [box];
-  // テキストのボックスで余白を書いていないときは、決まった余白（上下左右に 0.3 cm）を出す（背景の枠には無い）
+  // テキストのボックスで余白を書いていないときは、決まった余白（上下左右に 0.2 cm）を出す（背景の枠には無い）
   const bgMode = S.layer === 'bg';
   const def = bgMode ? null : defaultPadding(box.kind);
   const u = S.layout.unit;
