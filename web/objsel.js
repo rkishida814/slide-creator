@@ -1,6 +1,7 @@
 // 矩形選択（道具のアイコンから選ぶ。S.tool が 'pickFree'）と、
 // いくつも選んだ自由な位置の要素（テキストボックス・線）とスケールバーを、まとめて動かす・揃える・消す処理。
-// テキストボックス・線は S.sel、スケールバーは S.sbSel に持つ。両方に入っていれば「混ざった選択」
+// ボックス（自由な位置の要素も、分割の中のボックスも）は S.sel、スケールバーは S.sbSel に持つ。両方に入っていれば「混ざった選択」。
+// 分割の中のボックスは、いっしょに選んでも動かさない（揃えるときは基準になる）
 import { setProp } from './edit.js';
 import { samplePts } from '../src/core/linegeom.js';
 import { S, $, curSlide, findBox, status } from './state.js';
@@ -14,23 +15,27 @@ import { ALIGN_DIR, dirEdge, alignDelta, alignRectOf, freeOverlap } from './alig
 import { sbSelList, sbHasBar, sbRect, sbLineRect, sbRange, sbHit, sbMoveSet, sbWriteFiles } from './scalebar-ui.js';
 
 const selBoxes = () => (S.sel || []).map(findBox).filter(Boolean);
-const allFree = (bs) => bs.every((b) => b.free && b.src);
 export const isPickTool = () => S.tool === 'pickFree';
-// テキストボックス・線とスケールバーを、いっしょに選んでいるか
+// ボックスとスケールバーを、いっしょに選んでいるか
 export const isMixSel = () => S.layer === 'main' && (S.sel || []).length > 0 && sbSelList().length > 0;
-// スケールバーを ⌘クリックで足せる選択か（ふつうのボックスとは、いっしょに選べない）
-export const canMixSel = () => allFree(selBoxes());
-// 選んだ順（'b:パス'＝ボックス・線、's:パス'＝スケールバー）。先頭が、揃えるときの基準
+// 選んだ順（'b:パス'＝ボックス・線、's:パス'＝スケールバー）。基準は alignBaseKey
 export function objOrder() {
   const cur = [...(S.sel || []).map((p) => `b:${p}`), ...sbSelList().map((p) => `s:${p}`)];
   const kept = (S.objOrder || []).filter((k) => cur.includes(k));
   return (S.objOrder = [...kept, ...cur.filter((k) => !kept.includes(k))]);
 }
+// 混ざった選択で、揃えるときの基準。最初に選んだもの。分割の中のボックスは動かせないので、選んでいれば、その最初のものを基準にする
+export function alignBaseKey() {
+  const ord = objOrder();
+  return ord.find((k) => k[0] === 'b' && !findBox(k.slice(2))?.free) || ord[0];
+}
 // 自由な位置の要素を含めて 2 つ以上選んでいて、ふつうのボックスが混ざっていなければ、まとめて動かすもの { boxes, bars }。
+// スケールバーを選んでいるときは、ふつうのボックスが混ざっていてもよい（ふつうのボックスだけ、動かさずに残す）。
 // グループのテキストボックスは、グループ全体が動く。動かすボックスの画像に付いたスケールバーは、画像と一緒に動くので数えない
 function movePlan() {
-  const bs = selBoxes();
-  if (S.layer !== 'main' || !bs.length || !allFree(bs) || bs.length + sbSelList().length < 2) return null;
+  const all = selBoxes();
+  const bs = all.filter((b) => b.free && b.src);
+  if (S.layer !== 'main' || !all.length || (bs.length < all.length && !sbSelList().length) || all.length + sbSelList().length < 2) return null;
   const m = new Map();
   for (const b of bs) {
     const root = isFreeText(b) ? groupParentOf(b) || b : b;
@@ -94,8 +99,10 @@ export async function nudgeObjs(dx, dy) {
   }
 }
 
-// 選んだスケールバーと、いっしょに選んだテキストボックス・線を消す（⌘Z 1 回で全部戻る）
-export async function removeObjs() {
+// 選んだスケールバーと、いっしょに選んだテキストボックス・線を消す（⌘Z 1 回で全部戻る）。
+// 分割の中のボックスもいっしょに選んでいれば、それだけを選んで消したときと同じく、中身を空にする（empty(ボックスの並び)：書き換えたファイル名を返す）
+export async function removeObjs(empty) {
+  const fixed = selBoxes().filter((b) => !b.free);
   const boxes = selBoxes().filter((b) => b.free && b.src);
   const bars = sbSelList();
   const files = new Set();
@@ -104,6 +111,7 @@ export async function removeObjs() {
     setProp(S.files[b.src.file].doc, b.src.path, 'scalebar', undefined);
     files.add(b.src.file);
   }
+  for (const f of empty(fixed)) files.add(f);
   // 後ろの番号から消して、番号がずれないようにする
   const no = (b) => b.src.path[b.src.path.length - 1];
   for (const b of boxes.sort((a, c) => no(c) - no(a))) {
@@ -113,15 +121,16 @@ export async function removeObjs() {
   S.sbSel = [];
   setSel([]);
   await sbWriteFiles(files);
-  status(`${boxes.length + bars.length} 個を消しました（⌘Z で戻せます）`);
+  status(`${boxes.length + bars.length} 個を消し${fixed.length ? `、${fixed.length} 個のボックスを空にし` : ''}ました（⌘Z で戻せます）`);
 }
 
-// ---- 揃える（混ざった選択）。最初に選んだものを基準に、ほかを動かす。スケールバーは、バーの線の位置で合わせる
+// ---- 揃える（混ざった選択）。基準（alignBaseKey）に、ほかを動かす。スケールバーは、バーの線の位置で合わせる
 export function mixAlignState() {
   const out = {};
   if (!isMixSel()) return out;
-  const [k0, ...rest] = objOrder();
   const at = (k) => k.slice(2);
+  const k0 = alignBaseKey();
+  const rest = objOrder().filter((k) => k !== k0 && (k[0] === 's' || findBox(at(k))?.free)); // 分割の中のボックスは動かさない
   const isBar = (k) => k[0] === 's';
   const rectOf = (k) => (isBar(k) ? sbLineRect(at(k)) : alignRectOf(findBox(at(k))));
   const A = rectOf(k0);
@@ -155,7 +164,7 @@ export function mixAlignState() {
       const own = d - (moved.get(path) || 0); // 画像に対して動かす量
       const rg = sbRange(path);
       const [lo, hi] = ax === 'x' ? [rg?.lx, rg?.hx] : [rg?.ly, rg?.hy];
-      const ok = !own || (rg && own >= lo - 1e-6 && own <= hi + 1e-6);
+      const ok = !own || (rg && own >= lo - eps && own <= hi + eps); // 描いた位置から測るので、ごく小さい誤差は許す（画像の端ちょうどに揃えられるように）
       const see = { x: R.x - pad, y: R.y - pad, w: R.w + 2 * pad, h: R.h + 2 * pad };
       return { b: { rect: see }, bar: path, d: own, none: !d && !own, plan: ok ? { rect: { ...see, [ax]: see[ax] + d } } : null, why: 'スケールバーが、画像からはみ出します' };
     });
@@ -334,7 +343,7 @@ export function installObjSel(doc) {
     if (!plan) return;
     const bar = sbHit(e);
     const b = bar ? null : pickAt(e);
-    if (bar ? !sbSelList().includes(bar) : !b || !S.sel.includes(b.path)) return;
+    if (bar ? !sbSelList().includes(bar) : !b || !b.free || !S.sel.includes(b.path)) return;
     if (b && !sbSelList().length && evenPlanOf(b)) return; // 等間隔モードの並び：間隔を変えるドラッグにする
     take();
     eatClick = !!bar;

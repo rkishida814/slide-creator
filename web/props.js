@@ -127,7 +127,7 @@ function renderPropsInner() {
   if (S.layer === 'bg') return renderBgProps(el);
   if (S.layer === 'block') return renderBlockProps(el);
   if (isMixSel()) {
-    el.append(h('h2', null, '選択中のもの'), h('p', 'meta', `テキストボックス・線 ${S.sel.length} 個、スケールバー ${sbSelList().length} 個`));
+    el.append(h('h2', null, '選択中のもの'), h('p', 'meta', `ボックス・線 ${S.sel.length} 個、スケールバー ${sbSelList().length} 個`));
     return;
   }
   if ((S.sel || []).length > 1) return renderMulti(el);

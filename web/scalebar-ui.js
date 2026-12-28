@@ -9,7 +9,7 @@ import { renderProps } from './props.js';
 import { pickAt } from './layers-export.js';
 import { supportPos, closeSupport, restoreSupportPos, positionSupport, openAvoidTarget } from './inline-support.js';
 import { ALIGN_DIR, dirEdge, alignDelta } from './align.js';
-import { objOrder, canMixSel } from './objsel.js';
+import { objOrder, alignBaseKey } from './objsel.js';
 
 // ---------------------------------------------------------------- スケールバー（プレビューの上で選ぶ・動かす・揃える）
 // 選んだスケールバーは、画像のボックスのパスで S.sbSel に持つ（押した順。最初のものが揃える基準）
@@ -94,7 +94,7 @@ export function drawSbSel() {
   sec.querySelectorAll('.sbsel').forEach((x) => x.remove());
   const s = S.view?.s || 1;
   const pad = 3 / (s * S.ppu);
-  const order = objOrder();
+  const baseKey = objOrder().length > 1 ? alignBaseKey() : null;
   S.sbSel.forEach((p) => {
     const r = sbRect(p);
     if (!r) return;
@@ -104,7 +104,7 @@ export function drawSbSel() {
     Object.assign(m.style, { position: 'absolute', pointerEvents: 'none', zIndex: '31' });
     sec.append(m);
     placeIn(m, { x: r.x - pad, y: r.y - pad, w: r.w + 2 * pad, h: r.h + 2 * pad });
-    m.style.outline = order.length > 1 && order[0] === `s:${p}` ? `${2.5 / s}px solid rgba(37, 99, 235, .95)` : `${1.5 / s}px solid rgba(37, 99, 235, .75)`;
+    m.style.outline = baseKey === `s:${p}` ? `${2.5 / s}px solid rgba(37, 99, 235, .95)` : `${1.5 / s}px solid rgba(37, 99, 235, .75)`;
     m.style.background = 'rgba(37, 99, 235, .06)';
   });
 }
@@ -228,8 +228,8 @@ export function installSbEdit(doc) {
     const meta = e.metaKey || e.ctrlKey;
     if (!p) {
       // スケールバーでない所を押した：スケールバーの選択を外して、ふつうの操作へ
-      // ⌘クリックでテキストボックス・線を足すときは、スケールバーの選択を残す
-      if ((S.sbSel || []).length && !(meta && pickAt(e)?.free)) {
+      // ⌘クリックでボックス・線を足すときは、スケールバーの選択を残す
+      if ((S.sbSel || []).length && !(meta && pickAt(e))) {
         S.sbSel = [];
         setTimeout(applyView);
       }
@@ -245,7 +245,7 @@ export function installSbEdit(doc) {
     else if (!sel.includes(p)) sel = [p];
     S.sbSel = sel;
     if ((S.sel || []).length) {
-      setSel(meta && canMixSel() ? [...S.sel] : []);
+      setSel(meta ? [...S.sel] : []);
       renderProps();
     }
     hover(null);

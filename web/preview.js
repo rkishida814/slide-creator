@@ -17,7 +17,7 @@ import { positionAlignBar, markImageSlack, syncAlignBar, passAlignBar } from './
 import { edgeScale, edgeFactor, scaledRect, applyScale, scalePlan, stuckMsg } from './scale-sel.js';
 import { installSbEdit, sbWriteFiles, drawSbSel } from './scalebar-ui.js';
 import { refreshAutoBlocks, blockRoots, pickAt, bgHoverAt, blocksLeaves, blockLeafPaths, switchBgHost, bgOwnerOf, bgHostOf, hasOwnBg } from './layers-export.js';
-import { installObjSel, isMixSel, objOrder } from './objsel.js';
+import { installObjSel, isMixSel, alignBaseKey } from './objsel.js';
 import { drawCopyMark } from './copy-mark.js';
 import { axisAt, hoverAxis, axisDrag, moveAxis, showAxisLines, applyAxis } from './graph-axis.js';
 import { dblFromLast, onGlyph, openImageCrop, onKey, syncDupBtn } from './app.js';
@@ -1467,7 +1467,7 @@ export function applyView() {
 
   const selEl = sec.querySelector('.sel');
   // 複数選んだときは、全部を囲む枠は描かない（1 つずつの枠を出す。囲む枠は、間の範囲まで選んだように見える）
-  const order = objOrder();
+  const baseKey = alignBaseKey();
   const mix = isMixSel();
   const manySel = !S.dragSel && (mix || (S.sel || []).filter((p) => findBox(p)).length > 1);
   placeIn(selEl, manySel ? null : selRect, (S.sel || []).length === 1 && S.selected && !S.dragSel ? findBox(S.selected)?.rotate || 0 : 0);
@@ -1484,7 +1484,7 @@ export function applyView() {
       Object.assign(m.style, { position: 'absolute', pointerEvents: 'none', zIndex: '29' });
       sec.append(m);
       placeIn(m, b.rect, b.rotate || 0);
-      m.style.outline = (mix ? order[0] === `b:${b.path}` : n === 0) ? `${2.5 / s}px solid rgba(37, 99, 235, .9)` : `${1.5 / s}px solid rgba(37, 99, 235, .6)`;
+      m.style.outline = (mix ? baseKey === `b:${b.path}` : n === 0) ? `${2.5 / s}px solid rgba(37, 99, 235, .9)` : `${1.5 / s}px solid rgba(37, 99, 235, .6)`;
     });
   }
   // 回したテキストボックス：選んだ枠も同じ角度で回して見せる。上の真ん中に、回すための T 字のつまみを出す

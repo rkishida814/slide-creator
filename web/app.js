@@ -279,7 +279,7 @@ function neighborBox(box, dx, dy) {
 // 選んだボックス（複数も）の中身を消して、空のテキストボックスにする。ボックスの大きさ・余白・背景・枠線・文字の設定は残す
 const CLEAR_KEYS = ['image', 'image_padding', 'image_border', 'image_brightness', 'image_contrast', 'image_transparency', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'scalebar', 'fit', 'split', 'children', 'ratio', 'gap', 'grid', 'items', 'icon', 'icon_size', 'text_bg', 'from_layout'];
 function clearSelection() {
-  if (S.layer === 'main' && sbSelList().length) return removeObjs(); // スケールバー（いっしょに選んだテキストボックス・線も）
+  if (S.layer === 'main' && sbSelList().length) return removeObjs(emptyBoxes); // スケールバー（いっしょに選んだボックス・線も）
   const one = S.selected ? findBox(S.selected) : null;
   if (one?.free) return removeFree(one); // 自由な位置の要素は、要素ごと消す
   // 自由な位置の要素だけをいくつも選んでいたら、まとめて消す（後ろの番号から消して、番号がずれないようにする）
@@ -293,10 +293,25 @@ function clearSelection() {
     setSel([]);
     return Promise.all([...files].map((f) => fileChanged(f))).then(() => status(`${frees.length} 個を消しました（⌘Z で戻せます）`));
   }
-  const slide = curSlide();
-  const leaves = [...new Set((S.sel || []).map(findBox).filter(Boolean).flatMap((b) => slide.boxes.filter((x) => isLeaf(x) && within(x, b))))];
-  const targets = leaves.filter((b) => b.src && !(b.kind === 'text' && String(b.node?.text ?? '') === ''));
+  const targets = emptyTargets((S.sel || []).map(findBox).filter(Boolean));
   if (!targets.length) return;
+  const files = emptyBoxes(targets);
+  const sel = S.sel;
+  return Promise.all([...files].map((f) => fileChanged(f))).then(() => {
+    setSel(sel.filter((p) => findBox(p)));
+    applyView();
+    renderProps();
+    status(targets.length > 1 ? `${targets.length} 個のボックスを空にしました` : 'ボックスを空にしました');
+  });
+}
+// 選んだボックス（分割の枠なら、中のボックス全部）のうち、中身があるもの
+function emptyTargets(boxes) {
+  const leaves = [...new Set(boxes.flatMap((b) => curSlide().boxes.filter((x) => isLeaf(x) && within(x, b))))];
+  return leaves.filter((b) => b.src && !(b.kind === 'text' && String(b.node?.text ?? '') === ''));
+}
+// 中身を消して空のボックスにする。描き直しは、返したファイルについて呼び出し側で行う
+function emptyBoxes(boxes) {
+  const targets = emptyTargets(boxes);
   const files = new Set();
   for (const b of targets) {
     const { file, path, mode } = b.src;
@@ -313,13 +328,7 @@ function clearSelection() {
     }
     files.add(file);
   }
-  const sel = S.sel;
-  return Promise.all([...files].map((f) => fileChanged(f))).then(() => {
-    setSel(sel.filter((p) => findBox(p)));
-    applyView();
-    renderProps();
-    status(targets.length > 1 ? `${targets.length} 個のボックスを空にしました` : 'ボックスを空にしました');
-  });
+  return files;
 }
 
 
