@@ -17,6 +17,7 @@ import { positionAlignBar, markImageSlack, syncAlignBar, passAlignBar } from './
 import { edgeScale, edgeFactor, scaledRect, applyScale, scalePlan, stuckMsg } from './scale-sel.js';
 import { installSbEdit, sbWriteFiles, drawSbSel } from './scalebar-ui.js';
 import { refreshAutoBlocks, blockRoots, pickAt, bgHoverAt, blocksLeaves, blockLeafPaths, switchBgHost, bgOwnerOf, bgHostOf, hasOwnBg } from './layers-export.js';
+import { installObjSel, isMixSel, objOrder } from './objsel.js';
 import { drawCopyMark } from './copy-mark.js';
 import { axisAt, hoverAxis, axisDrag, moveAxis, showAxisLines, applyAxis } from './graph-axis.js';
 import { dblFromLast, onGlyph, openImageCrop, onKey, syncDupBtn } from './app.js';
@@ -243,9 +244,11 @@ function hideShield() {
 const soleSel = (b) => (S.sel || []).length === 1 && S.selected === b.path;
 // 選択。1 つならその枠の設定、2 つ以上なら比率と背景を出す
 export function setSel(paths) {
-  if (S.inline && !(paths.length === 1 && paths[0] === S.inline.path)) finishInline();
+  // スケールバーといっしょに選んでいるときは、「1 つだけ選んだ」状態にしない
+  const one = paths.length === 1 && !(S.sbSel || []).length;
+  if (S.inline && !(one && paths[0] === S.inline.path)) finishInline();
   S.sel = paths;
-  S.selected = paths.length === 1 ? paths[0] : null;
+  S.selected = one ? paths[0] : null;
   if (S.importFor && S.importFor !== S.selected) S.importFor = null;
 }
 
@@ -331,6 +334,7 @@ function setupFrame() {
   let drag = null;
   let dragged = false;
   let downInEd = false; // 書いている文字の中で押した（文字をドラッグで選んでいる）
+  installObjSel(doc);
   installSbEdit(doc);
   doc.addEventListener('mousedown', (e) => {
     downInEd = false;
@@ -1260,7 +1264,7 @@ function showGrab(box) {
 }
 
 // ボックスの中身（文字・画像・背景・枠線、内側のボックスのものも）を、描き直さずに dx, dy（キャンバスの単位）だけずらして見せる。0, 0 で戻す
-function shiftBox(box, dx, dy) {
+export function shiftBox(box, dx, dy) {
   const sec = $('#frame').contentDocument?.querySelector('section.slide');
   if (!sec || !S.ppu) return;
   // style.translate は transform とは別に効く（要素がもともと持つ transform を消さない）。S.ppu は拡大率 1 のときの単位あたりの px
@@ -1432,7 +1436,9 @@ export function applyView() {
 
   const selEl = sec.querySelector('.sel');
   // 複数選んだときは、全部を囲む枠は描かない（1 つずつの枠を出す。囲む枠は、間の範囲まで選んだように見える）
-  const manySel = !S.dragSel && (S.sel || []).filter((p) => findBox(p)).length > 1;
+  const order = objOrder();
+  const mix = isMixSel();
+  const manySel = !S.dragSel && (mix || (S.sel || []).filter((p) => findBox(p)).length > 1);
   placeIn(selEl, manySel ? null : selRect, (S.sel || []).length === 1 && S.selected && !S.dragSel ? findBox(S.selected)?.rotate || 0 : 0);
   // 選んだ印：中身が見えるよう、線は少し透かし、塗りはごく薄くする
   selEl.style.outline = `${2 / s}px solid rgba(37, 99, 235, .5)`;
@@ -1440,14 +1446,14 @@ export function applyView() {
   // ⌘クリックで複数選んだときは、1 つずつにも枠を出す（最初に選んだもの＝揃える基準は濃く）
   sec.querySelectorAll('.msel').forEach((x) => x.remove());
   const msel = S.dragSel ? [] : (S.sel || []).map(findBox).filter(Boolean);
-  if (msel.length > 1) {
+  if (msel.length > 1 || (mix && msel.length)) {
     msel.forEach((b, n) => {
       const m = doc.createElement('div');
       m.className = 'msel';
       Object.assign(m.style, { position: 'absolute', pointerEvents: 'none', zIndex: '29' });
       sec.append(m);
       placeIn(m, b.rect, b.rotate || 0);
-      m.style.outline = n === 0 ? `${2.5 / s}px solid rgba(37, 99, 235, .9)` : `${1.5 / s}px solid rgba(37, 99, 235, .6)`;
+      m.style.outline = (mix ? order[0] === `b:${b.path}` : n === 0) ? `${2.5 / s}px solid rgba(37, 99, 235, .9)` : `${1.5 / s}px solid rgba(37, 99, 235, .6)`;
     });
   }
   // 回したテキストボックス：選んだ枠も同じ角度で回して見せる。上の真ん中に、回すための T 字のつまみを出す
@@ -1505,6 +1511,8 @@ export function applyView() {
   syncSupport();
   syncAlignBar();
   S.selStable = [...(S.sel || [])];
+  S.sbStable = [...(S.sbSel || [])];
+  S.orderStable = [...(S.objOrder || [])];
   $('#btn-delete').disabled = !((S.sel || []).length > 1 ? selectionUnit() : one && canRemove(one));
 }
 

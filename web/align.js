@@ -7,12 +7,13 @@ import { toUnit, convert, defaultPadding, imagePadding, parseBox, backgroundPadd
 import { isGraphSrc } from './graph.js';
 import { setProp, YAML } from './edit.js';
 import { h, curSlide, S, findBox, graphKey, fmt, status, $, DEFAULT_SIZE } from './state.js';
-import { isLeaf, setSel, applyView, selectionViewRect, placeIn } from './preview.js';
+import { isLeaf, setSel, applyView, selectionViewRect, placeIn, unionRect } from './preview.js';
 import { textNeed, textNeedW, roomAlong } from './autofit.js';
 import { isFreeText, isEmptySpace, isBlankLeaf, arrowEl, movedPts } from './canvas-ops.js';
 import { editMany, round2, within, round4, plain, fileChanged } from './history-split.js';
 import { sizeCtrl, resizeAlong, renderProps } from './props.js';
 import { isGraphBusy } from './loader.js';
+import { isMixSel, mixAlignState, runMixAlign } from './objsel.js';
 import { showSbAlignPreview, runSbAlign, sbFormatState, runSbFormat, sbSelList, sbAlignState, sbUnionRect } from './scalebar-ui.js';
 
 // ---------------------------------------------------------------- 揃える（複数選んだとき）
@@ -128,7 +129,7 @@ export function alignPlan(a, b, kind) {
   return movePlan(b, dir, d, rect);
 }
 // テキストボックスの動かした先が、ほかのテキストボックスと重なるか
-function freeOverlap(b, rect) {
+export function freeOverlap(b, rect) {
   const eps = 0.005;
   return curSlide().boxes.some((o) => o.path !== b.path && o.free && isFreeText(o) && rect.x < o.rect.x + o.rect.w - eps && o.rect.x < rect.x + rect.w - eps && rect.y < o.rect.y + o.rect.h - eps && o.rect.y < rect.y + rect.h - eps);
 }
@@ -824,6 +825,7 @@ async function runDist(kind) {
 }
 // 揃える。1 つずつ（パスの後ろのものから）行い、⌘Z 1 回で全部戻るように 1 回として記録する
 async function runAlign(kind) {
+  if (isMixSel()) return runMixAlign(kind);
   if (DIST_KINDS.includes(kind)) return runDist(kind);
   if (kind === 'plotH') return runPlotAlign();
   if (kind === 'plotW') return runPlotWAlign();
@@ -989,11 +991,12 @@ export function syncAlignBar() {
   const el = alignBar();
   // スケールバーを 2 つ以上選んでいるとき：上下左右と真ん中で揃える
   const sbn = S.layer === 'main' ? sbSelList().length : 0;
-  S.sbAlignMode = sbn >= 2;
+  const mix = isMixSel(); // テキストボックス・線もいっしょに選んでいる
+  S.sbAlignMode = sbn >= 2 && !mix;
   const sbFmt = el.querySelector('.ab-sbfmt');
   sbFmt.hidden = !S.sbAlignMode;
   el.querySelector('.ab-sizes').hidden = S.sbAlignMode;
-  el.querySelector('.ab-dist').hidden = S.sbAlignMode;
+  el.querySelector('.ab-dist').hidden = S.sbAlignMode || mix;
   el.querySelector('.ab-edge').hidden = S.sbAlignMode;
   el.querySelector('.ab-dot').hidden = S.sbAlignMode;
   el.querySelector('.ab-center').hidden = !S.sbAlignMode;
@@ -1010,21 +1013,21 @@ export function syncAlignBar() {
   showSbAlignPreview(null);
   const selBoxes = (S.sel || []).map(findBox).filter(Boolean);
   const n = selBoxes.length;
-  const show = n >= 2 && S.layer === 'main' && !S.dragSel;
+  const show = (n >= 2 || mix) && S.layer === 'main' && !S.dragSel;
   el.hidden = !show;
   if (!show) {
     S.edgeMode = null;
     showAlignPreview(null);
     return;
   }
-  const arrowMode = !!arrowAlignSel();
+  const arrowMode = mix || !!arrowAlignSel();
   const hasSplitSel = selBoxes.filter((b) => !b.free).length >= 2;
   el.querySelector('.ab-sizes').hidden = arrowMode;
   el.querySelector('.ab-edge').hidden = arrowMode || !hasSplitSel;
   for (const b of el.querySelectorAll('.ab-edge-btn')) b.classList.toggle('on', S.edgeMode === b.dataset.mode);
   el.querySelector('.ab-dot').hidden = true;
   el.querySelector('.ab-center').hidden = false;
-  S.alignState = alignState();
+  S.alignState = mix ? mixAlignState() : alignState();
   for (const b of el.querySelectorAll('.ab-btn[data-kind]')) {
     const st = S.alignState[b.dataset.kind];
     b.disabled = !st?.ok;
@@ -1052,7 +1055,7 @@ export function positionAlignBar() {
   if (!el || el.hidden) return;
   const frame = $('#frame');
   const win = frame.contentWindow;
-  const r = S.sbAlignMode ? sbUnionRect() : selectionViewRect();
+  const r = S.sbAlignMode ? sbUnionRect() : isMixSel() ? unionRect([selectionViewRect(), sbUnionRect()].filter(Boolean)) : selectionViewRect();
   if (!r || !S.view || !win) return;
   const fr = frame.getBoundingClientRect();
   const { s, offX, offY } = S.view;

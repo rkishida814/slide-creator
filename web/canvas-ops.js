@@ -250,7 +250,7 @@ export function lineGuide(b, p, dir) {
 // 選んだボックスが、すべて自由な位置のもの（矢印を除く）なら 'free'、すべて分割の中のものなら 'split'
 export function resizeKind() {
   const bs = (S.sel || []).map(findBox);
-  if (!bs.length || bs.some((b) => !b || !b.src)) return null;
+  if (!bs.length || (S.sbSel || []).length || bs.some((b) => !b || !b.src)) return null;
   if (bs.every((b) => b.free && b.kind !== 'arrow')) return 'free';
   if (bs.every((b) => !b.free)) return 'split';
   return null;

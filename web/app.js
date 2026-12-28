@@ -16,6 +16,7 @@ import { startInline, caretAtEnd, caretAtStart, armInline, beginTyping, isArmed,
 import { clearCopyMark } from './copy-mark.js';
 import './align.js';
 import { sbSelList, sbNudge } from './scalebar-ui.js';
+import { canMoveObjs, nudgeObjs, removeObjs, isMixSel } from './objsel.js';
 import { save, exitBgEdit, IDB, exportPPTX, exportPDF, exportPNG, setLayer, initReopen } from './layers-export.js';
 
 // 画像のあるボックスで、画像を見ながらトリミングする画面を開く
@@ -116,6 +117,12 @@ export function onKey(e) {
   const one1 = S.layer === 'main' && (S.sel || []).length === 1 && S.selected ? findBox(S.selected) : null;
   // 矢印キー：自由な位置の要素を少しずつ動かす（Shift を押しながらだと大きく。⌥ を押しながらだと、グループの子だけを動かす）
   const dirK = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  // 自由な位置の要素を含めて、いくつも選んでいるとき：まとめて動かす
+  if (!mod && dirK && canMoveObjs()) {
+    e.preventDefault();
+    const step = toUnit(e.shiftKey ? '1cm' : '0.02cm', S.layout.unit);
+    return nudgeObjs(dirK[0] * step, dirK[1] * step);
+  }
   // スケールバーを選んでいるとき：矢印キーで、画面の 1 画素ずつ動かす（Shift で 10 画素）。画像からはみ出さない範囲。押し続けた分は ⌘Z 1 回で戻る。
   // 画素より細かく動かすと、文字は画素にそろえて描かれるので 2 回に 1 回しか動かず、線と交互に動いて見える。画素ちょうどなら両方が毎回同じだけ動く
   if (S.layer === 'main' && !mod && dirK && sbSelList().length) {
@@ -165,7 +172,7 @@ export function onKey(e) {
       if (e.key === 'Process') return caretAtStart();
     }
   }
-  if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && (S.sel || []).length && S.layer !== 'bg') {
+  if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && ((S.sel || []).length || (S.layer === 'main' && sbSelList().length)) && S.layer !== 'bg') {
     e.preventDefault();
     // 押し続けた分では消さない（トリミングの画面を Backspace で閉じたあと、押したままでボックスの中身まで消えるのを防ぐ）
     if (!e.repeat) clearSelection();
@@ -176,7 +183,7 @@ export function onKey(e) {
     if (S.tool) return setTool(null);
     if ((S.sbSel || []).length) {
       S.sbSel = [];
-      return applyView();
+      return select(null);
     }
     if (S.layer === 'bg' && !(S.sel || []).length) return exitBgEdit();
     select(null);
@@ -265,6 +272,7 @@ function neighborBox(box, dx, dy) {
 // 選んだボックス（複数も）の中身を消して、空のテキストボックスにする。ボックスの大きさ・余白・背景・枠線・文字の設定は残す
 const CLEAR_KEYS = ['image', 'image_padding', 'image_border', 'image_brightness', 'image_contrast', 'image_transparency', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'scalebar', 'fit', 'split', 'children', 'ratio', 'gap', 'grid', 'items', 'icon', 'icon_size', 'text_bg', 'from_layout'];
 function clearSelection() {
+  if (S.layer === 'main' && sbSelList().length) return removeObjs(); // スケールバー（いっしょに選んだテキストボックス・線も）
   const one = S.selected ? findBox(S.selected) : null;
   if (one?.free) return removeFree(one); // 自由な位置の要素は、要素ごと消す
   // 自由な位置の要素だけをいくつも選んでいたら、まとめて消す（後ろの番号から消して、番号がずれないようにする）
@@ -359,7 +367,7 @@ $('#btn-split').onclick = openSplitGrid;
 $('#btn-merge').onclick = () => mergeSelection();
 // 「複製して追加」ボタン：自由な位置のテキストボックスを 1 つ選んでいるときは、グループ追加（子なら、グループ離脱）にする
 function dupMode(one) {
-  if (S.layer !== 'main') return null;
+  if (S.layer !== 'main' || isMixSel()) return null;
   // グループのテキストボックスを、同じ並びでいくつも選んでいるときは、等間隔モードの切り替え
   if ((S.sel || []).length > 1) {
     const bs = S.sel.map(findBox).filter(Boolean);
@@ -377,7 +385,7 @@ function evenSel() {
 export function syncDupBtn(one) {
   // テキストボックスを 2 つ以上選んでいるときだけ、「左端を合わせる」「上端を合わせる」を出す
   const sb = (S.sel || []).map(findBox).filter(Boolean);
-  const canAlign = S.layer === 'main' && sb.length > 1 && sb.every(isFreeText);
+  const canAlign = S.layer === 'main' && !isMixSel() && sb.length > 1 && sb.every(isFreeText);
   $('#btn-align-x').hidden = !canAlign;
   $('#btn-align-y').hidden = !canAlign;
   const b = $('#btn-dup');

@@ -5,6 +5,7 @@
 // 拡大の中心は、カーソルを止めた場所（図の上の点）。ドラッグ中もバーは動かさない
 import { S, $, h } from './state.js';
 import { zoomBy, stepPage, pageBeside } from './preview.js';
+import { setTool } from './canvas-ops.js';
 import { pageList } from './page-list.js';
 
 const WAIT = 300; // 止めてから出すまで（ミリ秒）
@@ -28,7 +29,7 @@ let pg = null; // ページのアイコン（乗せると、前・次のペー�
 const PG = { w: 28, open: 92, h: 28 };
 let list = null; // 開いているページの一覧
 let tl = null; // 道具のアイコン
-const TL = { w: 28, open: 159, h: 28 };
+const TL = { w: 28, open: 221, h: 28 };
 const pops = () => [el, pg, tl].filter((p) => p && !p.hidden);
 const onPop = () => pops().some((p) => p.matches(':hover'));
 let at = null; // 止めた場所：プレビューの中の位置 x・y と、図の上の点 c
@@ -106,7 +107,11 @@ function build() {
     sel.value = kind;
     sel.dispatchEvent(new Event('change'));
   };
+  // 矩形選択：点線の四角の中に、選ぶもの（文字と線・分割の枠）を描く
+  const pick = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="19" height="19" stroke-dasharray="2.6 2.83" stroke-dashoffset="1.3" stroke-linecap="butt"/><path d="${d}"/></svg>`;
   const tools = [
+    ['矩形選択：テキストボックス・線・スケールバー（ドラッグで触れたものを、触れた順に選ぶ）', pick('M8 6.8h8M12 6.8v6.4M7 17.2h10'), () => S.layer === 'main' && setTool('pickFree')],
+    ['矩形選択：固定ボックス（ドラッグで触れたものを、触れた順に選ぶ）', pick('M6.5 6.5h11v11h-11zM12 6.5v11'), () => S.layer === 'main' && setTool('pickBox')],
     ['テキストボックス（置く範囲をドラッグ）', svg('M5 7V5h14v2M12 5v14M9 19h6'), () => $('#btn-add-text').click()],
     ['直線を引く', svg('M5 19L19 5'), line('line')],
     ['矢印を引く', svg('M5 19L19 5M10 5h9v9'), line('arrow')],
@@ -143,6 +148,7 @@ function enter(p) {
   for (const q of pops()) q.classList.toggle('open', q === p);
 }
 function syncTools() {
+  for (const b of [...tl.querySelectorAll('.pp-btn')].slice(0, 2)) b.classList.toggle('off', S.layer !== 'main');
   tl.lastChild.classList.toggle('on', !!$('#chk-outline').checked);
 }
 // 一覧は、ボタンのすぐ下（下が狭ければ上）に開く。ボタンの中の要素にして、一覧の上にいる間は「乗せている」とみなす

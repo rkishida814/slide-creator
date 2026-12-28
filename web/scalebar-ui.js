@@ -6,12 +6,14 @@ import { canvasPoint, placeIn, applyView, setSel, hover } from './preview.js';
 import { fileChanged, plain } from './history-split.js';
 import { noteSb, noteSbSpot, sbSpotAt } from './last-style.js';
 import { renderProps } from './props.js';
+import { pickAt } from './layers-export.js';
 import { supportPos, closeSupport, restoreSupportPos, positionSupport, openAvoidTarget } from './inline-support.js';
 import { ALIGN_DIR, dirEdge, alignDelta } from './align.js';
+import { objOrder, canMixSel } from './objsel.js';
 
 // ---------------------------------------------------------------- スケールバー（プレビューの上で選ぶ・動かす・揃える）
 // 選んだスケールバーは、画像のボックスのパスで S.sbSel に持つ（押した順。最初のものが揃える基準）
-function sbHasBar(p) {
+export function sbHasBar(p) {
   const b = findBox(p);
   return !!(b && b.src && b.node?.scalebar && typeof b.node.scalebar === 'object');
 }
@@ -22,7 +24,7 @@ function sbSec() {
   return $('#frame').contentDocument?.querySelector('section.slide');
 }
 // バーと数値を合わせた範囲（キャンバスの単位）。描いた要素の位置から測る
-function sbRect(p) {
+export function sbRect(p) {
   const sec = sbSec();
   if (!sec || !S.view) return null;
   const els = sec.querySelectorAll(`[data-sb="${CSS.escape(p)}"]`);
@@ -40,7 +42,7 @@ function sbRect(p) {
   return { x: (x0 - sr.left) / k, y: (y0 - sr.top) / k, w: (x1 - x0) / k, h: (y1 - y0) / k };
 }
 // バーの線だけの範囲（数値の文字を含まない。キャンバスの単位）。揃えるときの基準
-function sbLineRect(p) {
+export function sbLineRect(p) {
   const e = curSlide()?.elements.find((x) => x.type === 'scalebar' && x.path === p);
   return e ? { x: Math.min(e.x1, e.x2), y: e.y - e.wu / 2, w: Math.abs(e.x2 - e.x1), h: e.wu } : null;
 }
@@ -57,7 +59,7 @@ export function sbUnionRect() {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 // マウスの下のスケールバー（画像のボックスのパス）。少し外側（4px）まで当たりとする
-function sbHit(e) {
+export function sbHit(e) {
   const sec = sbSec();
   if (!sec || !S.view) return null;
   const pad = 4 / (S.view.s * S.ppu);
@@ -73,7 +75,7 @@ function sbHit(e) {
   return best?.path || null;
 }
 // 動かせる範囲：バーと数値の範囲が、画像（表示している部分）の中に収まる範囲
-function sbRange(p) {
+export function sbRange(p) {
   const R = sbRect(p);
   const im = sbImageEl(p);
   if (!R || !im) return null;
@@ -92,7 +94,8 @@ export function drawSbSel() {
   sec.querySelectorAll('.sbsel').forEach((x) => x.remove());
   const s = S.view?.s || 1;
   const pad = 3 / (s * S.ppu);
-  S.sbSel.forEach((p, n) => {
+  const order = objOrder();
+  S.sbSel.forEach((p) => {
     const r = sbRect(p);
     if (!r) return;
     const m = sec.ownerDocument.createElement('div');
@@ -101,7 +104,7 @@ export function drawSbSel() {
     Object.assign(m.style, { position: 'absolute', pointerEvents: 'none', zIndex: '31' });
     sec.append(m);
     placeIn(m, { x: r.x - pad, y: r.y - pad, w: r.w + 2 * pad, h: r.h + 2 * pad });
-    m.style.outline = n === 0 && S.sbSel.length > 1 ? `${2.5 / s}px solid rgba(37, 99, 235, .95)` : `${1.5 / s}px solid rgba(37, 99, 235, .75)`;
+    m.style.outline = order.length > 1 && order[0] === `s:${p}` ? `${2.5 / s}px solid rgba(37, 99, 235, .95)` : `${1.5 / s}px solid rgba(37, 99, 235, .75)`;
     m.style.background = 'rgba(37, 99, 235, .06)';
   });
 }
@@ -128,6 +131,10 @@ function sbHover(p) {
 }
 // スケールバーを動かした分（キャンバスの単位）を、画像の中の位置（割合）に直して書く。⌘Z 1 回で戻るよう 1 回として記録する
 async function sbMoveWrite(moves) {
+  await sbWriteFiles(sbMoveSet(moves));
+}
+// 書き込むだけで、描き直さない。書き換えたファイルを返す
+export function sbMoveSet(moves) {
   if (S.support) S.support.hold = false; // バーを動かしたら、パネルは重なりを避けてよい
   if (moves.length) noteSbSpot(sbSpotAt(curSlide(), moves[0].path, moves[0].dx, moves[0].dy)); // 次に付けるスケールバーの位置
   const files = new Set();
@@ -146,7 +153,7 @@ async function sbMoveWrite(moves) {
     for (const k of ['x', 'y', 'frame']) setProp(doc, b.src.path, ['scalebar', k], o[k]);
     files.add(b.src.file);
   }
-  await sbWriteFiles(files);
+  return files;
 }
 // 矢印キーで動かす。書き込んで描き直している間に押した分はためておき、終わってからまとめて動かす。
 // 前の矢印キーから 1 秒以内なら、前の書き換えと合わせて 1 回として記録する（⌘Z 1 回で戻る）
@@ -221,7 +228,8 @@ export function installSbEdit(doc) {
     const meta = e.metaKey || e.ctrlKey;
     if (!p) {
       // スケールバーでない所を押した：スケールバーの選択を外して、ふつうの操作へ
-      if ((S.sbSel || []).length) {
+      // ⌘クリックでテキストボックス・線を足すときは、スケールバーの選択を残す
+      if ((S.sbSel || []).length && !(meta && pickAt(e)?.free)) {
         S.sbSel = [];
         setTimeout(applyView);
       }
@@ -237,7 +245,7 @@ export function installSbEdit(doc) {
     else if (!sel.includes(p)) sel = [p];
     S.sbSel = sel;
     if ((S.sel || []).length) {
-      setSel([]);
+      setSel(meta && canMixSel() ? [...S.sel] : []);
       renderProps();
     }
     hover(null);

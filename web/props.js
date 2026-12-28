@@ -12,6 +12,8 @@ import { cutMarksOf } from '../src/core/cutout.js';
 import { spinOf, coverCrop, drawSpun, spinVec, normDeg } from '../src/core/spin.js';
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
 import { sbStyle, metersPerPx, barPx, unitFactor, fmtLen, sbPeer, sbCrop, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
+import { isMixSel } from './objsel.js';
+import { sbSelList } from './scalebar-ui.js';
 import { $, S, findBox, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
@@ -124,6 +126,10 @@ function renderPropsInner() {
   if (!S.layout) return;
   if (S.layer === 'bg') return renderBgProps(el);
   if (S.layer === 'block') return renderBlockProps(el);
+  if (isMixSel()) {
+    el.append(h('h2', null, '選択中のもの'), h('p', 'meta', `テキストボックス・線 ${S.sel.length} 個、スケールバー ${sbSelList().length} 個`));
+    return;
+  }
   if ((S.sel || []).length > 1) return renderMulti(el);
   const box = S.selected ? findBox(S.selected) : null;
   el.append(h('h2', null, '選択中のボックス'));
@@ -644,6 +650,7 @@ function moveNode(n, d) {
 }
 
 export function copySelection() {
+  if (isMixSel()) return status('スケールバーを含めて選んでいるときは、コピーできません', true);
   const frees = (S.sel || []).map(findBox).filter(Boolean);
   if (frees.length && frees.every((b) => b.free)) return copyFree(frees);
   if (frees.some((b) => b.free)) return status('自由な位置の要素と、ふつうのボックスを一緒にはコピーできません', true);

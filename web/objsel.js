@@ -1,0 +1,374 @@
+// 矩形選択（道具のアイコンから選ぶ。S.tool が 'pickFree'・'pickBox'）と、
+// いくつも選んだ自由な位置の要素（テキストボックス・線）とスケールバーを、まとめて動かす・揃える・消す処理。
+// テキストボックス・線は S.sel、スケールバーは S.sbSel に持つ。両方に入っていれば「混ざった選択」
+import { setProp } from './edit.js';
+import { samplePts } from '../src/core/linegeom.js';
+import { S, $, curSlide, findBox, status } from './state.js';
+import { canvasPoint, placeIn, applyView, setSel, select, hover, isLeaf, overlaps, shiftBox } from './preview.js';
+import { setTool, showGhost, normRect, isFreeText, arrowEl, movedPts, clampFree, groupParentOf, groupChildrenOf, evenPlanOf } from './canvas-ops.js';
+import { round2 } from './history-split.js';
+import { pickAt } from './layers-export.js';
+import { renderProps } from './props.js';
+import { startInline, armInline } from './inline-support.js';
+import { ALIGN_DIR, dirEdge, alignDelta, alignRectOf, freeOverlap } from './align.js';
+import { sbSelList, sbHasBar, sbRect, sbLineRect, sbRange, sbHit, sbMoveSet, sbWriteFiles } from './scalebar-ui.js';
+
+const selBoxes = () => (S.sel || []).map(findBox).filter(Boolean);
+const allFree = (bs) => bs.every((b) => b.free && b.src);
+export const isPickTool = () => S.tool === 'pickFree' || S.tool === 'pickBox';
+// テキストボックス・線とスケールバーを、いっしょに選んでいるか
+export const isMixSel = () => S.layer === 'main' && (S.sel || []).length > 0 && sbSelList().length > 0;
+// スケールバーを ⌘クリックで足せる選択か（ふつうのボックスとは、いっしょに選べない）
+export const canMixSel = () => allFree(selBoxes());
+// 選んだ順（'b:パス'＝ボックス・線、's:パス'＝スケールバー）。先頭が、揃えるときの基準
+export function objOrder() {
+  const cur = [...(S.sel || []).map((p) => `b:${p}`), ...sbSelList().map((p) => `s:${p}`)];
+  const kept = (S.objOrder || []).filter((k) => cur.includes(k));
+  return (S.objOrder = [...kept, ...cur.filter((k) => !kept.includes(k))]);
+}
+// 自由な位置の要素を含めて 2 つ以上選んでいて、ふつうのボックスが混ざっていなければ、まとめて動かすもの { boxes, bars }。
+// グループのテキストボックスは、グループ全体が動く。動かすボックスの画像に付いたスケールバーは、画像と一緒に動くので数えない
+function movePlan() {
+  const bs = selBoxes();
+  if (S.layer !== 'main' || !bs.length || !allFree(bs) || bs.length + sbSelList().length < 2) return null;
+  const m = new Map();
+  for (const b of bs) {
+    const root = isFreeText(b) ? groupParentOf(b) || b : b;
+    for (const x of [root, ...(isFreeText(root) ? groupChildrenOf(root) : [])]) m.set(x.path, x);
+  }
+  const bars = sbSelList().filter((p) => !m.has(p)).map((path) => ({ path, rg: sbRange(path) })).filter((x) => x.rg);
+  return { boxes: [...m.values()], bars };
+}
+export const canMoveObjs = () => !!movePlan();
+// どれもはみ出さずに、全部を同じだけ動かせる量（テキストボックスはスライドの中、スケールバーは自分の画像の中）
+function clampMove(plan, d) {
+  let { dx, dy } = d;
+  for (const b of plan.boxes) if (isFreeText(b)) ({ dx, dy } = clampFree(b, { dx, dy }));
+  for (const { rg } of plan.bars) {
+    dx = Math.max(rg.lx, Math.min(rg.hx, dx));
+    dy = Math.max(rg.ly, Math.min(rg.hy, dy));
+  }
+  return { dx, dy };
+}
+// 動かした位置を書く。boxes：[{ b, dx, dy }]、bars：[{ path, dx, dy }]。⌘Z 1 回で全部戻る
+async function writeMoves(boxes, bars) {
+  const files = new Set();
+  for (const { b, dx, dy } of boxes) {
+    if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) continue;
+    const doc = S.files[b.src.file].doc;
+    if (b.kind === 'arrow') setProp(doc, b.src.path, 'arrow', movedPts(b, dx, dy).flat().map(round2));
+    else {
+      setProp(doc, b.src.path, 'x', round2(b.rect.x + dx));
+      setProp(doc, b.src.path, 'y', round2(b.rect.y + dy));
+    }
+    files.add(b.src.file);
+  }
+  for (const f of sbMoveSet(bars)) files.add(f);
+  await sbWriteFiles(files);
+}
+const planMoves = (plan, dx, dy) => writeMoves(plan.boxes.map((b) => ({ b, dx, dy })), plan.bars.map((x) => ({ path: x.path, dx, dy })));
+
+// 矢印キーで動かす。描き直している間に押した分はためておく。1 秒以内に続けて押した分は、⌘Z 1 回で戻る
+const nudge = { dx: 0, dy: 0, busy: false, t: 0 };
+export async function nudgeObjs(dx, dy) {
+  nudge.dx += dx;
+  nudge.dy += dy;
+  if (nudge.busy) return;
+  nudge.busy = true;
+  try {
+    while (Math.abs(nudge.dx) > 1e-9 || Math.abs(nudge.dy) > 1e-9) {
+      const plan = movePlan();
+      const d = plan && clampMove(plan, nudge);
+      nudge.dx = nudge.dy = 0;
+      if (!d) break;
+      if (Math.abs(d.dx) < 1e-9 && Math.abs(d.dy) < 1e-9) {
+        status('端です。これより先には動かせません');
+        break;
+      }
+      if (Date.now() - nudge.t < 1000) S.mergeHist = true;
+      await planMoves(plan, d.dx, d.dy);
+      nudge.t = Date.now();
+    }
+  } finally {
+    nudge.busy = false;
+  }
+}
+
+// 選んだスケールバーと、いっしょに選んだテキストボックス・線を消す（⌘Z 1 回で全部戻る）
+export async function removeObjs() {
+  const boxes = selBoxes().filter((b) => b.free && b.src);
+  const bars = sbSelList();
+  const files = new Set();
+  for (const p of bars) {
+    const b = findBox(p);
+    setProp(S.files[b.src.file].doc, b.src.path, 'scalebar', undefined);
+    files.add(b.src.file);
+  }
+  // 後ろの番号から消して、番号がずれないようにする
+  const no = (b) => b.src.path[b.src.path.length - 1];
+  for (const b of boxes.sort((a, c) => no(c) - no(a))) {
+    S.files[b.src.file].doc.deleteIn(b.src.path);
+    files.add(b.src.file);
+  }
+  S.sbSel = [];
+  setSel([]);
+  await sbWriteFiles(files);
+  status(`${boxes.length + bars.length} 個を消しました（⌘Z で戻せます）`);
+}
+
+// ---- 揃える（混ざった選択）。最初に選んだものを基準に、ほかを動かす。スケールバーは、バーの線の位置で合わせる
+export function mixAlignState() {
+  const out = {};
+  if (!isMixSel()) return out;
+  const [k0, ...rest] = objOrder();
+  const at = (k) => k.slice(2);
+  const isBar = (k) => k[0] === 's';
+  const rectOf = (k) => (isBar(k) ? sbLineRect(at(k)) : alignRectOf(findBox(at(k))));
+  const A = rectOf(k0);
+  if (!A) return out;
+  // 基準のバーが付いた画像のボックスは動かさない（基準が動いてしまうため）
+  const items = rest.filter((k) => !(isBar(k0) && k === `b:${at(k0)}`)).map((k) => ({ k, R: rectOf(k) })).filter((x) => x.R);
+  const mid = (r, ax) => r[ax] + r[ax === 'x' ? 'w' : 'h'] / 2;
+  const sum = (ax) => items.reduce((s, x) => s + Math.abs(mid(A, ax) - mid(x.R, ax)), 0);
+  const cax = sum('x') <= sum('y') ? 'x' : 'y'; // 真ん中：ずれの少ない向き
+  const eps = 0.005;
+  const pad = 3 / ((S.view?.s || 1) * S.ppu);
+  for (const kind of ['top', 'bottom', 'left', 'right', 'center']) {
+    const ax = ALIGN_DIR[kind]?.[1] || cax;
+    const moved = new Map();
+    // ボックスを先に決める（その画像に付いたバーは、画像が動く分を引いて動かす）
+    const its = [...items].sort((a, b) => isBar(a.k) - isBar(b.k)).map(({ k, R }) => {
+      let d = mid(A, ax) - mid(R, ax);
+      if (ALIGN_DIR[kind]) {
+        const e = dirEdge(A, R, kind, eps);
+        d = e ? alignDelta(A, R, e) : 0;
+      }
+      if (Math.abs(d) < eps) d = 0;
+      const path = at(k);
+      if (!isBar(k)) {
+        const b = findBox(path);
+        const rect = { ...b.rect, [ax]: b.rect[ax] + d };
+        const ok = !d || b.kind === 'arrow' || !freeOverlap(b, rect);
+        moved.set(path, d);
+        return { b, d, none: !d, plan: ok ? { rect } : null, why: 'テキストボックスが、ほかのテキストボックスと重なります' };
+      }
+      const own = d - (moved.get(path) || 0); // 画像に対して動かす量
+      const rg = sbRange(path);
+      const [lo, hi] = ax === 'x' ? [rg?.lx, rg?.hx] : [rg?.ly, rg?.hy];
+      const ok = !own || (rg && own >= lo - 1e-6 && own <= hi + 1e-6);
+      const see = { x: R.x - pad, y: R.y - pad, w: R.w + 2 * pad, h: R.h + 2 * pad };
+      return { b: { rect: see }, bar: path, d: own, none: !d && !own, plan: ok ? { rect: { ...see, [ax]: see[ax] + d } } : null, why: 'スケールバーが、画像からはみ出します' };
+    });
+    const ok = its.every((x) => x.plan) && its.some((x) => !x.none);
+    out[kind] = { ok, items: its, ax, why: ok ? '' : its.find((x) => !x.plan)?.why || 'もう揃っています（または、その向きに動かしても揃いません）' };
+  }
+  return out;
+}
+export async function runMixAlign(kind) {
+  const st = mixAlignState()[kind];
+  if (!st?.ok) return;
+  const mv = (x) => (st.ax === 'x' ? { dx: x.d, dy: 0 } : { dx: 0, dy: x.d });
+  await writeMoves(st.items.filter((x) => !x.bar).map((x) => ({ b: x.b, ...mv(x) })), st.items.filter((x) => x.bar).map((x) => ({ path: x.bar, ...mv(x) })));
+}
+
+// ---- 矩形選択
+// 長方形 R に、線分 a-b が触れるか
+function segHit(a, b, R) {
+  let t0 = 0;
+  let t1 = 1;
+  for (const [i, lo, hi] of [[0, R.x, R.x + R.w], [1, R.y, R.y + R.h]]) {
+    const d = b[i] - a[i];
+    if (Math.abs(d) < 1e-12) {
+      if (a[i] < lo || a[i] > hi) return false;
+      continue;
+    }
+    const u = (lo - a[i]) / d;
+    const v = (hi - a[i]) / d;
+    t0 = Math.max(t0, Math.min(u, v));
+    t1 = Math.min(t1, Math.max(u, v));
+  }
+  return t0 <= t1;
+}
+const lineHit = (pts, R) => pts.some((p, i) => i > 0 && segHit(pts[i - 1], p, R));
+const cornersOf = (r, deg) => {
+  const a = ((deg || 0) * Math.PI) / 180;
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
+    const x = (i * r.w) / 2;
+    const y = (j * r.h) / 2;
+    return [cx + x * Math.cos(a) - y * Math.sin(a), cy + x * Math.sin(a) + y * Math.cos(a)];
+  });
+};
+// 凸の四角の中に点があるか
+const inside = (c, x, y) => {
+  const s = c.map((p, i) => {
+    const q = c[(i + 1) % 4];
+    return (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+  });
+  return s.every((v) => v >= 0) || s.every((v) => v <= 0);
+};
+const boxHit = (r, deg) => {
+  const c = cornersOf(r, deg);
+  return (R) => inside(c, R.x, R.y) || lineHit([...c, c[0]], R);
+};
+// 当たりを調べるもの（手前にあるものから）：{ key, rect, rotate, hit(R) }
+function pickItems(tool) {
+  const slide = curSlide();
+  const bs = slide.boxes;
+  if (tool === 'pickBox') return bs.filter((b) => isLeaf(b) && !b.free).map((b) => ({ key: `b:${b.path}`, rect: b.rect, hit: (R) => overlaps(b.rect, R) }));
+  const frees = bs.filter((b) => b.free && b.src).reverse().map((b) => {
+    const a = b.kind === 'arrow' ? arrowEl(b) : null;
+    const key = `b:${b.path}`;
+    if (!a) return { key, rect: b.rect, rotate: b.rotate || 0, hit: boxHit(b.rect, b.rotate) };
+    const pts = samplePts(a.pts, a.curve);
+    const w = a.wu / 2;
+    return { key, rect: alignRectOf(b), hit: (R) => lineHit(pts, { x: R.x - w, y: R.y - w, w: R.w + 2 * w, h: R.h + 2 * w }) };
+  });
+  const bars = slide.elements.filter((e) => e.type === 'scalebar' && sbHasBar(e.path)).map((e) => ({ key: `s:${e.path}`, rect: sbRect(e.path) })).filter((x) => x.rect);
+  return [...frees, ...bars.map((x) => ({ ...x, hit: boxHit(x.rect, 0) }))];
+}
+// 四角を p まで広げたときに当たっているものを、当たった順に並べ直す。外れたものは除く。
+// 速く動かして一度にいくつも当たったときは、前の位置からの途中を細かく調べて、先に当たったものを先にする
+function trackHits(d, p) {
+  const on = d.items.filter((x) => x.hit(normRect(d.p0, p)));
+  const add = on.filter((x) => !d.hits.includes(x));
+  d.hits = d.hits.filter((x) => on.includes(x));
+  if (add.length > 1) {
+    const N = 64;
+    const when = new Map(add.map((x) => {
+      for (let i = 0; i < N; i++) if (x.hit(normRect(d.p0, { x: d.p.x + ((p.x - d.p.x) * i) / N, y: d.p.y + ((p.y - d.p.y) * i) / N }))) return [x, i];
+      return [x, N];
+    }));
+    add.sort((a, b) => when.get(a) - when.get(b));
+  }
+  d.hits.push(...add);
+  d.p = p;
+}
+// 当たっているものに枠を出す（最初に当たったもの＝基準は濃く）
+function drawHits(hits) {
+  const sec = $('#frame').contentDocument?.querySelector('section.slide');
+  if (!sec) return;
+  sec.querySelectorAll('.pickhit').forEach((x) => x.remove());
+  const s = S.view?.s || 1;
+  hits.forEach((x, n) => {
+    const m = sec.ownerDocument.createElement('div');
+    m.className = 'pickhit';
+    Object.assign(m.style, { position: 'absolute', pointerEvents: 'none', zIndex: '31' });
+    sec.append(m);
+    placeIn(m, x.rect, x.rotate || 0);
+    m.style.outline = n === 0 ? `${2.5 / s}px solid rgba(37, 99, 235, .9)` : `${1.5 / s}px solid rgba(37, 99, 235, .6)`;
+  });
+}
+function clearSel() {
+  S.sbSel = [];
+  setSel([]);
+  applyView();
+  renderProps();
+}
+function selectHits(hits) {
+  const of = (c) => hits.filter((x) => x.key[0] === c).map((x) => x.key.slice(2));
+  const boxes = of('b');
+  const bars = of('s');
+  if (boxes.length === 1 && !bars.length) {
+    // 1 つだけなら、クリックで選んだときと同じ状態にする
+    select(boxes[0]);
+    startInline({ focus: false });
+    $('#frame').focus({ preventScroll: true });
+    return armInline();
+  }
+  S.objOrder = hits.map((x) => x.key);
+  S.sbSel = bars;
+  setSel(boxes);
+  applyView();
+  renderProps();
+}
+
+// プレビューの上の操作：矩形選択と、いくつも選んだもののドラッグ。スケールバー・ふつうのボックスの操作より先に受け取る
+export function installObjSel(doc) {
+  let pick = null; // 矩形選択のドラッグ
+  let move = null; // まとめて動かすドラッグ
+  let eatClick = false;
+  const shift = (plan, dx, dy) => {
+    const sec = doc.querySelector('section.slide');
+    for (const b of plan.boxes) shiftBox(b, dx, dy);
+    const t = dx || dy ? `${dx * S.ppu}px ${dy * S.ppu}px` : '';
+    for (const p of [...plan.boxes, ...plan.bars].map((x) => x.path)) for (const el of sec.querySelectorAll(`[data-sb="${CSS.escape(p)}"]`)) el.style.translate = t;
+    for (const el of sec.querySelectorAll('.sel, .msel, .sbsel, .grpsel, .rsz')) el.style.translate = t;
+  };
+  const finish = () => {
+    if (pick) {
+      const d = pick;
+      pick = null;
+      showGhost(null);
+      drawHits([]);
+      if (!d.moved || !isPickTool()) return; // 押しただけなら、矩形選択のまま
+      setTool(null);
+      selectHits(d.hits);
+    } else if (move) {
+      const d = move;
+      move = null;
+      doc.body.style.cursor = '';
+      if (!d.moved) return;
+      if (Math.abs(d.dx) < 1e-9 && Math.abs(d.dy) < 1e-9) return shift(d.plan, 0, 0);
+      planMoves(d.plan, d.dx, d.dy);
+    }
+  };
+  doc.addEventListener('mousedown', (e) => {
+    eatClick = false;
+    if (e.button !== 0 || S.layer !== 'main') return;
+    const take = () => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae !== $('#frame')) ae.blur();
+    };
+    if (isPickTool()) {
+      take();
+      eatClick = true;
+      const p = canvasPoint(e);
+      pick = { p0: p, p, x: e.clientX, y: e.clientY, items: pickItems(S.tool), hits: [], moved: false };
+      return;
+    }
+    if (S.tool || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.target.closest?.('.rsz, .rotk-knob')) return;
+    const plan = movePlan();
+    if (!plan) return;
+    const bar = sbHit(e);
+    const b = bar ? null : pickAt(e);
+    if (bar ? !sbSelList().includes(bar) : !b || !S.sel.includes(b.path)) return;
+    if (b && !sbSelList().length && evenPlanOf(b)) return; // 等間隔モードの並び：間隔を変えるドラッグにする
+    take();
+    eatClick = !!bar;
+    move = { plan, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moved: false, dx: 0, dy: 0 };
+  }, true);
+  doc.addEventListener('mousemove', (e) => {
+    if (!pick && !move) {
+      if (!isPickTool() || S.layer !== 'main') return;
+      e.stopImmediatePropagation();
+      return hover(null);
+    }
+    e.stopImmediatePropagation();
+    if (e.buttons === 0) return finish();
+    const d = pick || move;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 3) return;
+    const p = canvasPoint(e);
+    if (pick) {
+      if (!isPickTool()) return finish(); // 途中で Esc を押した
+      if (!d.moved) clearSel();
+      d.moved = true;
+      trackHits(d, p);
+      showGhost({ rect: normRect(d.p0, p) });
+      return drawHits(d.hits);
+    }
+    d.moved = eatClick = true;
+    doc.body.style.cursor = 'move';
+    Object.assign(d, clampMove(d.plan, { dx: p.x - d.p0.x, dy: p.y - d.p0.y }));
+    shift(d.plan, d.dx, d.dy);
+  }, true);
+  doc.addEventListener('mouseup', finish, true);
+  doc.addEventListener('click', (e) => {
+    if (!eatClick) return;
+    eatClick = false;
+    e.stopImmediatePropagation();
+  }, true);
+}

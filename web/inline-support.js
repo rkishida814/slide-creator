@@ -1223,6 +1223,7 @@ export function finishInline() {
 // 選択に合わせて、サポートパネルを出す・消す・置き直す（applyView のたびに呼ぶ）
 export function syncSupport() {
   const sbs = S.layer === 'main' ? sbSelList() : [];
+  if (sbs.length && (S.sel || []).length) return closeSupport(); // テキストボックス・線といっしょに選んでいる：共通の設定は無い
   if (sbs.length) {
     const key = `sb:${sbs.join('|')}`;
     if (!S.support || S.support.path !== key || S.support.stale) buildSbSupport(sbs, key);

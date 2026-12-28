@@ -40,19 +40,19 @@ export function pushHistory() {
   S.hist = (S.hist || []).slice(0, (S.histI ?? -1) + 1);
   // 書き換える前の段階に、そのときの選択を覚えておく（⌘Z で戻したとき、選択も戻すため）。
   // 書き換えの途中で選択を変えていることがあるので、最後に描き終えたときの選択を使う
-  if (S.hist[S.histI]) setHistSel(S.hist[S.histI], S.selStable ?? S.sel);
+  if (S.hist[S.histI]) setHistSel(S.hist[S.histI], S.selStable ?? S.sel, S.sbStable ?? S.sbSel, S.orderStable ?? S.objOrder);
   S.hist.push(snapshot());
   if (S.hist.length > 300) S.hist.shift();
   S.histI = S.hist.length - 1;
 }
 
 // 履歴の段階に、選択を覚えさせる（ファイルの中身と混ざらないよう、列挙されない値にする）
-function setHistSel(snap, sel) {
-  Object.defineProperty(snap, 'sel', { value: [...(sel || [])], writable: true, configurable: true, enumerable: false });
+function setHistSel(snap, sel, bars, order) {
+  for (const [k, v] of [['sel', sel], ['sbSel', bars], ['objOrder', order]]) Object.defineProperty(snap, k, { value: [...(v || [])], writable: true, configurable: true, enumerable: false });
 }
 function restoreHistory(i) {
   // いまの段階の選択を覚えてから移る（やり直したとき、選択も戻すため）
-  if (S.hist[S.histI]) setHistSel(S.hist[S.histI], S.sel);
+  if (S.hist[S.histI]) setHistSel(S.hist[S.histI], S.sel, S.sbSel, S.objOrder);
   const snap = S.hist[i];
   if (S.support) S.support.stale = true;
   S.histI = i;
@@ -62,7 +62,11 @@ function restoreHistory(i) {
     S.lastUse = snap.lastUse;
     saveLast();
   }
-  if (snap.sel) setSel(snap.sel);
+  if (snap.sel) {
+    S.sbSel = snap.sbSel;
+    S.objOrder = snap.objOrder;
+    setSel(snap.sel);
+  }
   return rebuild().then((r) => {
     // 戻した形に無いボックスは、選択から外す
     if (snap.sel && (S.sel || []).some((p) => !findBox(p))) {
