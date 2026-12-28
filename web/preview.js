@@ -10,7 +10,7 @@ import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, realSli
 import { markGraphBusy } from './loader.js';
 import { textNeed, fitTextBelow, growDown, freeFitSize, fitImageBelow, imageHasGap, pruneThinEmpty } from './autofit.js';
 import { oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, normRect, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
-import { fileChanged, within, rowSwapPlan, rowDropTarget, edit, round2, swapRows, editMany, canRemove } from './history-split.js';
+import { closeSplitGrid, fileChanged, within, rowSwapPlan, rowDropTarget, edit, round2, swapRows, editMany, canRemove } from './history-split.js';
 import { renderProps, hasFiles, imageDropTarget, dropImage, sizeCtrl, snapCoverHeights, commonAncestor, selectionUnit } from './props.js';
 import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, isArmed, armInline, startInline, placeCaret, releaseFit, syncSupport } from './inline-support.js';
 import { positionAlignBar, markImageSlack, syncAlignBar, passAlignBar } from './align.js';
@@ -346,6 +346,7 @@ function setupFrame() {
   let dragged = false;
   let downInEd = false; // 書いている文字の中で押した（文字をドラッグで選んでいる）
   let downEdge = ''; // 押した所が、テキストボックスの十字のカーソルの所か：縁なら 'edge'、内側なら 'in'、違えば空
+  doc.addEventListener('mousedown', closeSplitGrid, true); // 分割のマス目は、プレビューのどこを押しても閉じる
   installObjSel(doc);
   installSbEdit(doc);
   doc.addEventListener('mousedown', (e) => {

@@ -1042,6 +1042,10 @@ export function setChildCount(box, listKey, n) {
 // ---------------------------------------------------------------- 分割（マス目）
 // 分割ボタンを押すと、下にマス目を出す。マウスを乗せた範囲の「行 × 列」に分ける（PowerPoint の表の挿入と同じ）
 const SPLIT_MAX = { rows: 8, cols: 10 };
+export function closeSplitGrid() {
+  const pop = $('#split-grid');
+  if (pop) pop.hidden = true;
+}
 export function openSplitGrid() {
   const btnEl = $('#btn-split');
   let pop = $('#split-grid');
@@ -1052,9 +1056,10 @@ export function openSplitGrid() {
     pop = h('div', 'split-grid');
     pop.id = 'split-grid';
     document.body.append(pop);
+    // 外側を押したら閉じる（プレビューの中で押したときは、ここに届かないので、preview.js から閉じる）
     document.addEventListener('mousedown', (e) => {
-      if (!pop.hidden && !e.target.closest?.('#split-grid, #btn-split')) pop.hidden = true;
-    });
+      if (!e.target.closest?.('#split-grid, #btn-split')) closeSplitGrid();
+    }, true);
   }
   pop.innerHTML = '';
   const label = h('div', 'split-label', '分割');
