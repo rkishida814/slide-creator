@@ -343,10 +343,12 @@ function setupFrame() {
   let drag = null;
   let dragged = false;
   let downInEd = false; // 書いている文字の中で押した（文字をドラッグで選んでいる）
+  let downEdge = ''; // 押した所が、テキストボックスの十字のカーソルの所か：縁なら 'edge'、内側なら 'in'、違えば空
   installObjSel(doc);
   installSbEdit(doc);
   doc.addEventListener('mousedown', (e) => {
     downInEd = false;
+    downEdge = '';
     // 設定欄の入力欄にカーソルが残っていると、⌘Z がその欄の「元に戻す」になり、ボックスの操作が戻らない。プレビューを押したら外す
     const ae = document.activeElement;
     if (ae && ae !== document.body && ae !== frame) {
@@ -422,7 +424,10 @@ function setupFrame() {
     }
     // テキストボックスの縁：書いている途中でも書くのをやめて、ボックスを選ぶ・動かす（下のふつうのボックスの操作へ）
     const fb = !S.tool && S.layer === 'main' ? pickAt(e) : null;
-    const edgeHit = fb && onFreeEdge(fb, e);
+    // 移動の矢印（十字）のカーソルが出ている所を押したら、いつも縁と同じ扱いにする（選ぶ・動かすだけで、文字のカーソルは出さない）。
+    // クリックで選んだ直後、マウスを動かしていないあいだも、カーソルは十字のまま
+    const edgeHit = isFreeText(fb) && (onFreeEdge(fb, e) || doc.body.classList.contains('hov-edge'));
+    downEdge = !edgeHit ? '' : onFreeEdge(fb, e) ? 'edge' : 'in';
     if (edgeHit && edFocused() && S.inline?.path === fb.path) S.inline.ed.blur();
     // 選んでいるテキストボックスの内側（縁でない所）：押した位置に文字のカーソルを出す（⌘ を押していれば複数選び）。
     // まだ選んでいなければ、下のふつうのボックスの操作へ（クリックで選ぶ・ドラッグで動かす）
@@ -906,7 +911,8 @@ function setupFrame() {
           return openImageCrop(cb);
         }
         // 文字を書けるボックス：ダブルクリックで、押した位置にカーソルを出す（エクセルのセルと同じ）
-        if (cb && S.inline && S.inline.path === cb.path && !edFocused()) {
+        // （テキストボックスの縁と、文字の無いテキストボックスの十字のカーソルの所では出さない）
+        if (cb && S.inline && S.inline.path === cb.path && !edFocused() && downEdge !== 'edge' && !(downEdge && !S.inline.ed.textContent.replace(/\u200b/g, '').trim())) {
           S.lastClick = null;
           downInEd = false;
           return placeCaret(S.inline.ed, { point: { x: e.clientX, y: e.clientY } });
@@ -931,9 +937,10 @@ function setupFrame() {
       const owner = r ? bgOwnerOf(bgHostOf(r)) : null;
       if (owner && owner.path !== S.bgEdit && hasOwnBg(owner)) return switchBgHost(owner, canvasPoint(e));
     }
-    // すでに選んでいるボックスの文字の上を、もう一度クリック：押した位置にカーソルを出す（空のボックスなら、どこを押しても）
+    // すでに選んでいるボックスの文字の上を、もう一度クリック：押した位置にカーソルを出す（空のボックスなら、どこを押しても）。
+    // テキストボックスの、十字のカーソルが出ている所では出さない（選んだだけなので、Delete で消せる）
     const inl = S.inline;
-    if (b && inl && S.layer === 'main' && !(e.metaKey || e.ctrlKey) && (S.sel || []).length === 1 && S.selected === b.path && inl.path === b.path && !edFocused()
+    if (b && inl && !downEdge && S.layer === 'main' && !(e.metaKey || e.ctrlKey) && (S.sel || []).length === 1 && S.selected === b.path && inl.path === b.path && !edFocused()
       && (onGlyph(inl.ed, e) || !inl.ed.textContent.replace(/\u200b/g, '').trim())) {
       return placeCaret(inl.ed, { point: { x: e.clientX, y: e.clientY } });
     }
