@@ -346,7 +346,12 @@ function setupFrame() {
   let dragged = false;
   let downInEd = false; // 書いている文字の中で押した（文字をドラッグで選んでいる）
   let downEdge = ''; // 押した所が、テキストボックスの十字のカーソルの所か：縁なら 'edge'、内側なら 'in'、違えば空
-  doc.addEventListener('mousedown', closeSplitGrid, true); // 分割のマス目は、プレビューのどこを押しても閉じる
+  // 分割のマス目と、書式パネルの中のメニューは、プレビューのどこを押しても閉じる
+  // （プレビューは iframe なので、中で押したことは、それぞれの「外側を押したら閉じる」処理に届かない）
+  doc.addEventListener('mousedown', () => {
+    closeSplitGrid();
+    for (const m of document.querySelectorAll('.rich-menu:not([hidden])')) m.hidden = true;
+  }, true);
   installObjSel(doc);
   installSbEdit(doc);
   doc.addEventListener('mousedown', (e) => {
