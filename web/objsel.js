@@ -142,21 +142,17 @@ export function mixAlignState() {
   const cax = sum('x') <= sum('y') ? 'x' : 'y'; // 真ん中：ずれの少ない向き
   const eps = 0.005;
   const pad = 3 / ((S.view?.s || 1) * S.ppu);
-  for (const kind of ['top', 'bottom', 'left', 'right', 'center']) {
-    const ax = ALIGN_DIR[kind]?.[1] || cax;
+  // 動かす量（[{ k, R, d }]）から、動かせるかどうかと、動かしたあとの形を決める
+  const plan = (list, ax) => {
     const moved = new Map();
     // ボックスを先に決める（その画像に付いたバーは、画像が動く分を引いて動かす）
-    const its = [...items].sort((a, b) => isBar(a.k) - isBar(b.k)).map(({ k, R }) => {
-      let d = mid(A, ax) - mid(R, ax);
-      if (ALIGN_DIR[kind]) {
-        const e = dirEdge(A, R, kind, eps);
-        d = e ? alignDelta(A, R, e) : 0;
-      }
-      if (Math.abs(d) < eps) d = 0;
+    const its = [...list].sort((a, b) => isBar(a.k) - isBar(b.k)).map(({ k, R, d: d0 }) => {
+      const d = Math.abs(d0) < eps ? 0 : d0;
       const path = at(k);
       if (!isBar(k)) {
         const b = findBox(path);
         const rect = { ...b.rect, [ax]: b.rect[ax] + d };
+        if (d && !b.free) return { b, d, plan: null, why: '分割の中のボックスを動かさないと、そろいません（スケールバーといっしょに選んでいるときは、分割の中のボックスは動かしません）' };
         const ok = !d || b.kind === 'arrow' || !freeOverlap(b, rect);
         moved.set(path, d);
         return { b, d, none: !d, plan: ok ? { rect } : null, why: 'テキストボックスが、ほかのテキストボックスと重なります' };
@@ -169,9 +165,72 @@ export function mixAlignState() {
       return { b: { rect: see }, bar: path, d: own, none: !d && !own, plan: ok ? { rect: { ...see, [ax]: see[ax] + d } } : null, why: 'スケールバーが、画像からはみ出します' };
     });
     const ok = its.every((x) => x.plan) && its.some((x) => !x.none);
-    out[kind] = { ok, items: its, ax, why: ok ? '' : its.find((x) => !x.plan)?.why || 'もう揃っています（または、その向きに動かしても揃いません）' };
+    return { ok, items: its, ax, why: ok ? '' : its.find((x) => !x.plan)?.why || 'もう揃っています（または、その向きに動かしても揃いません）' };
+  };
+  for (const kind of ['top', 'bottom', 'left', 'right', 'center']) {
+    const ax = ALIGN_DIR[kind]?.[1] || cax;
+    out[kind] = plan(items.map(({ k, R }) => {
+      let d = mid(A, ax) - mid(R, ax);
+      if (ALIGN_DIR[kind]) {
+        const e = dirEdge(A, R, kind, eps);
+        d = e ? alignDelta(A, R, e) : 0;
+      }
+      return { k, R, d };
+    }), ax);
+  }
+  // 等間隔と、ペアの間隔。どちらも、選んだもの全部（分割の中のボックスも、位置を測る相手として）を数える
+  const all = objOrder().map((k) => ({ k, R: rectOf(k) })).filter((x) => x.R);
+  for (const [H, ax] of [['H', 'x'], ['V', 'y']]) {
+    out[`dist${H}`] = all.length < 3 ? { ok: false, items: [], ax, why: '3 個以上選ぶと使えます' } : plan(distTargets(all, k0, ax), ax);
+    const pr = pairTargets(all, ax);
+    out[`pair${H}`] = pr.why ? { ok: false, items: [], ax, why: pr.why } : plan(pr.list, ax);
   }
   return out;
+}
+// 等間隔：並ぶ向きの位置の順に並べ、隣どうしの縁と縁の間を、いまの平均にそろえる（k0 は動かさない）
+function distTargets(all, k0, ax) {
+  const sz = ax === 'x' ? 'w' : 'h';
+  const ord = [...all].sort((a, b) => a.R[ax] - b.R[ax]);
+  const n = ord.length;
+  const last = ord[n - 1].R;
+  const g = (last[ax] + last[sz] - ord[0].R[ax] - ord.reduce((s, x) => s + x.R[sz], 0)) / (n - 1);
+  const pos = ord.map((x) => x.R[ax]);
+  const bi = ord.findIndex((x) => x.k === k0);
+  for (let i = bi + 1; i < n; i++) pos[i] = pos[i - 1] + ord[i - 1].R[sz] + g;
+  for (let i = bi - 1; i >= 0; i--) pos[i] = pos[i + 1] - g - ord[i].R[sz];
+  return ord.map((x, i) => ({ ...x, d: pos[i] - x.R[ax] })).filter((x) => x.k !== k0);
+}
+// ペア：選んだ順に 2 個ずつ組にし、2 組目からの距離を、最初の組の距離に合わせる。組の 2 個目を動かす。
+// 2 個目が動かせない（分割の中のボックス、または 1 個目のバーが付いた画像＝動かすとバーも動く）ときは、1 個目を動かす。
+// 距離は、並ぶ向きに離れていれば縁と縁の間、重なっていれば（画像の中のスケールバーなど）最初の組で近いほうの端どうしの間
+function pairTargets(all, ax) {
+  if (all.length < 4 || all.length % 2) return { why: '4 個以上の偶数個を選ぶと使えます（選んだ順に 2 個ずつ組にします）' };
+  const sz = ax === 'x' ? 'w' : 'h';
+  const end = (r) => r[ax] + r[sz];
+  const apart = (p, q) => p[ax] >= end(q) - 0.005 || q[ax] >= end(p) - 0.005;
+  const [P, Q] = [all[0].R, all[1].R];
+  const out = apart(P, Q);
+  const [big, small] = P[sz] >= Q[sz] ? [P, Q] : [Q, P];
+  const s0 = small[ax] - big[ax];
+  const e0 = end(big) - end(small);
+  const atStart = Math.abs(s0) <= Math.abs(e0);
+  const g = out ? Math.max(P[ax] - end(Q), Q[ax] - end(P)) : atStart ? s0 : e0;
+  const fixed = (k) => k[0] === 'b' && !findBox(k.slice(2))?.free;
+  const list = [];
+  for (let i = 2; i < all.length; i += 2) {
+    const [a, b] = [all[i], all[i + 1]];
+    if (apart(a.R, b.R) !== out) return { why: '最初の組と、並び方（離れているか、重なっているか）が違う組があります' };
+    const [m, f] = fixed(b.k) || (a.k[0] === 's' && b.k === `b:${a.k.slice(2)}`) ? [a, b] : [b, a];
+    const [M, F] = [m.R, f.R];
+    let to;
+    if (out) to = M[ax] >= F[ax] ? end(F) + g : F[ax] - g - M[sz];
+    else {
+      const v = M[sz] > F[sz] ? -g : g; // 動かすほうが大きいとき（外側）は、向きが逆
+      to = atStart ? F[ax] + v : end(F) - v - M[sz];
+    }
+    list.push({ ...m, d: to - M[ax] });
+  }
+  return { list };
 }
 export async function runMixAlign(kind) {
   const st = mixAlignState()[kind];

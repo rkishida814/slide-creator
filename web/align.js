@@ -1002,7 +1002,7 @@ export function syncAlignBar() {
   const sbFmt = el.querySelector('.ab-sbfmt');
   sbFmt.hidden = !S.sbAlignMode;
   el.querySelector('.ab-sizes').hidden = S.sbAlignMode;
-  el.querySelector('.ab-dist').hidden = S.sbAlignMode || mix;
+  el.querySelector('.ab-dist').hidden = S.sbAlignMode;
   el.querySelector('.ab-edge').hidden = S.sbAlignMode;
   el.querySelector('.ab-dot').hidden = S.sbAlignMode;
   el.querySelector('.ab-center').hidden = !S.sbAlignMode;
