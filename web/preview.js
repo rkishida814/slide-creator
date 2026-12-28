@@ -110,6 +110,7 @@ const FRAME_CSS = `
 @keyframes graph-busy { to { background-position: 12px 0, -12px 100%, 0 -12px, 100% 12px; } }
 html { background: #dfe3e8; }
 .ied { outline: none; cursor: text; }
+.ied.vert { cursor: vertical-text; }
 .ied.armed { caret-color: transparent; }
 .txt { cursor: default; }
 body.hov-edge, body.hov-edge * { cursor: move !important; }
@@ -123,6 +124,7 @@ body.axis-no, body.axis-no * { cursor: not-allowed !important; }
 .axl line.mine { stroke: #ea580c; stroke-width: calc(var(--w) * 1.5); }
 @keyframes axl { from { opacity: 1; } to { opacity: .25; } }
 body.hov-text, body.hov-text * { cursor: text !important; }
+body.hov-text.hov-vert, body.hov-text.hov-vert * { cursor: vertical-text !important; }
 body.tool-on, body.tool-on * { cursor: crosshair !important; caret-color: transparent !important; }
 body.bgedit .txt, body.bgedit .img:not(.bg) { opacity: .25; }
 body { background: transparent !important; overflow: auto; margin: 0; }
@@ -595,6 +597,7 @@ function setupFrame() {
       const edgeH = ft && (!soleSel(hb) || onFreeEdge(hb, e));
       doc.body.classList.toggle('hov-edge', !!edgeH);
       doc.body.classList.toggle('hov-text', !!ft && !edgeH);
+      doc.body.classList.toggle('hov-vert', !!ft && isVertical(hb));
       return hover(hb);
     }
     if (drag.axisFixed) {
@@ -1376,6 +1379,11 @@ function settleEnd(a, t, p) {
 export function selectionRect() {
   const bs = (S.sel || []).map(findBox).filter(Boolean);
   return bs.length ? unionRect(bs.map((b) => b.rect)) : null;
+}
+// 文字が縦向きに見えるボックスか（横向きから 45° を超えて回っている）。文字のカーソルを横向きの形にする
+export function isVertical(b) {
+  const a = Math.abs((b?.rotate || 0) % 180);
+  return a > 45 && a < 135;
 }
 // 回したボックスの見た目の範囲（回した四角を囲む、傾いていない四角）
 export function visRect(b) {

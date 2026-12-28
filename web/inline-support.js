@@ -10,7 +10,7 @@ import { isGraphSrc } from './graph.js';
 import { setProp } from './edit.js';
 import { DEFAULT_SIZE, h, S, normColor, numEl, usedColors, row, status, $, findBox, selectEl, curSlide, btn, checkEl, H_OPTS, V_OPTS, FONT_OPTS, JA_FONT_OPTS } from './state.js';
 import { loadImage } from './loader.js';
-import { select, setSel, renderPreview, isLeaf, placeIn, frameEl } from './preview.js';
+import { select, setSel, renderPreview, isLeaf, placeIn, frameEl, isVertical } from './preview.js';
 import { refitImageHeights, fitTextBelow, unfitTextBelow, SPLIT_SIDES, setSplitSide } from './autofit.js';
 import { arrowEl, setLineKind, HEAD_OPTS, HEAD_SIZE_OPTS, isFreeText, rotField } from './canvas-ops.js';
 import { plain, redo, undo, edit, editOne, fileChanged, editMany } from './history-split.js';
@@ -1018,6 +1018,7 @@ export function startInline(how = {}) {
   ed.contentEditable = 'true';
   ed.spellcheck = false;
   ed.classList.add('ied');
+  ed.classList.toggle('vert', isVertical(findBox(sp.path)));
   // 初めて文字を書くボックスは、直前に使った文字の設定で書き始める（描き直すまでのあいだの見た目）
   const next = textNext(findBox(sp.path));
   if (next) for (const [k, v] of textCSS(next.font, next.line_height)) el.style.setProperty(k, v);
