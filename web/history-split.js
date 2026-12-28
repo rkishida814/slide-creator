@@ -143,7 +143,7 @@ export function editMany(box, pairs) {
   }
   // 回転・反転・画像だけの位置も、前の画像に付けたものなので外す
   if (img && String(img[1] ?? '') !== String(n0.image ?? '')) {
-    for (const x of ['image_rotate', 'image_flip', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign']) if (n0[x] != null && !pairs.some(([k]) => k === x)) pairs = [...pairs, [x, undefined]];
+    for (const x of ['image_rotate', 'image_flip', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'image_keep_box']) if (n0[x] != null && !pairs.some(([k]) => k === x)) pairs = [...pairs, [x, undefined]];
   }
   // トリミングを外したら、その中の回転も外す（全体のままでは欠けが出る）
   if (n0.crop_rotate != null && pairs.some(([k, v]) => k === 'crop' && v === undefined) && !pairs.some(([k]) => k === 'crop_rotate')) pairs = [...pairs, ['crop_rotate', undefined]];
@@ -163,7 +163,7 @@ export function plain(node) {
   return out;
 }
 
-export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'scalebar', 'text'];
+export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'image_keep_box', 'scalebar', 'text'];
 
 function changeKind(box, kind, imagePath) {
   const { file, path, mode } = box.src;
@@ -1046,8 +1046,8 @@ export function closeSplitGrid() {
   const pop = $('#split-grid');
   if (pop) pop.hidden = true;
 }
-export function openSplitGrid() {
-  const btnEl = $('#btn-split');
+// at：マス目を開く場所のもと（この四角の下に出す。渡さなければ上の帯のボタン）
+export function openSplitGrid(at = null) {
   let pop = $('#split-grid');
   if (pop && !pop.hidden) return (pop.hidden = true);
   const box = S.selected ? findBox(S.selected) : null;
@@ -1085,10 +1085,13 @@ export function openSplitGrid() {
   }
   grid.onmouseleave = () => show(0, 0);
   pop.append(label, grid);
-  const b = btnEl.getBoundingClientRect();
-  pop.style.left = `${Math.round(b.left)}px`;
-  pop.style.top = `${Math.round(b.bottom + 4)}px`;
+  const b = at || $('#btn-split').getBoundingClientRect();
   pop.hidden = false;
+  // 画面の右・下に入らなければ、入る所までずらす（下は、もとの四角の上に出す）
+  const M = 8;
+  const y = b.bottom + 4 + pop.offsetHeight > innerHeight - M ? b.top - 4 - pop.offsetHeight : b.bottom + 4;
+  pop.style.left = `${Math.round(Math.max(M, Math.min(innerWidth - M - pop.offsetWidth, b.left)))}px`;
+  pop.style.top = `${Math.round(Math.max(M, y))}px`;
 }
 
 // r 行 × c 列に分ける。1 行か 1 列なら、その向きだけに分ける。両方なら、上下に r 段に分け、各段を左右に c 個に分ける

@@ -1411,6 +1411,19 @@ function graphGroupRow(box, node) {
   return wrap;
 }
 
+// 「画像の上下の余白を詰める」：差し替えのときに付けた「大きさを変えない」印を外してから詰める（⌘Z 1 回で戻る）
+async function trimImageBox(box) {
+  const kept = box.node?.image_keep_box != null;
+  if (kept) await editMany(box, [['image_keep_box', undefined]]);
+  const b = findBox(box.path);
+  if (!b || !imageHasGap(b)) return; // 印を外したことで、もう詰まっている
+  S.mergeHist = kept;
+  try {
+    await fitImageBelow(b);
+  } finally {
+    S.mergeHist = false;
+  }
+}
 function imageFields(box, node, inh) {
   const fs = fieldset(null);
   const opts = imageOpts(node.image);
@@ -1428,7 +1441,7 @@ function imageFields(box, node, inh) {
   if (isGraphSrc(node.image)) fs.append(graphGroupRow(box, node));
   const acts = h('div', 'actions');
   // 画像の上下に隙間があるときだけ、詰めるボタンを出す
-  if (el && imageHasGap(box)) acts.append(btn('画像の上下の余白を詰める', () => fitImageBelow(box)));
+  if (el && imageHasGap(box)) acts.append(btn('画像の上下の余白を詰める', () => trimImageBox(box)));
   fs.append(acts);
   return fs;
 }
@@ -2130,8 +2143,10 @@ async function importImageFile(file) {
 // ボックスに画像を置く（pairs は image・crop の書き換え）。ボックスの大きさ・分け方は変えない
 // （以前は、文字の高さに縮めたテキストのボックスなら下の空きのボックスと 1 つにしていたが、勝手にほかのボックスと
 // まとめないため、やめた。大きくしたいときは、境界をドラッグする）
-// 画像を置いた・替えたあと、画像の上下に余白があれば、そのまま詰める（置いた書き換えと合わせて 1 回として記録する。⌘Z 1 回で両方戻る）
+// 画像の無いボックスに置いたあと、画像の上下に余白があれば、そのまま詰める（置いた書き換えと合わせて 1 回として記録する。⌘Z 1 回で両方戻る）。
+// すでにある画像を差し替えたときは、ボックスの大きさを変えない。あとからも自動で詰めないよう、image_keep_box を書いておく（「画像の上下の余白を詰める」を押せば外れる）
 export async function setBoxImage(box, pairs) {
+  if (box.node?.image != null && pairs.some(([k, v]) => k === 'image' && v)) return editMany(box, [...pairs, ['image_keep_box', true]]);
   const r = await editMany(box, pairs);
   if (!pairs.some(([k, v]) => k === 'image' && v)) return r;
   const b = findBox(box.path);

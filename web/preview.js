@@ -1183,6 +1183,7 @@ function setupFrame() {
         }
         continue;
       }
+      if (b.node?.image_keep_box) continue; // 画像を差し替えたボックスは、大きさを変えない
       if ((b.node?.image_valign || b.style?.valign || b.node?.valign || 'middle') !== 'top' || !imageHasGap(b)) continue;
       const key = `img:${b.path}:${b.rect.h.toFixed(2)}`;
       if (S.autoFitTried.has(key)) continue;

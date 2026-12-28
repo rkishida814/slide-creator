@@ -277,7 +277,7 @@ function neighborBox(box, dx, dy) {
 }
 
 // 選んだボックス（複数も）の中身を消して、空のテキストボックスにする。ボックスの大きさ・余白・背景・枠線・文字の設定は残す
-const CLEAR_KEYS = ['image', 'image_padding', 'image_border', 'image_brightness', 'image_contrast', 'image_transparency', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'scalebar', 'fit', 'split', 'children', 'ratio', 'gap', 'grid', 'items', 'icon', 'icon_size', 'text_bg', 'from_layout'];
+const CLEAR_KEYS = ['image', 'image_padding', 'image_border', 'image_brightness', 'image_contrast', 'image_transparency', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'image_keep_box', 'scalebar', 'fit', 'split', 'children', 'ratio', 'gap', 'grid', 'items', 'icon', 'icon_size', 'text_bg', 'from_layout'];
 function clearSelection() {
   if (S.layer === 'main' && sbSelList().length) return removeObjs(emptyBoxes); // スケールバー（いっしょに選んだボックス・線も）
   const one = S.selected ? findBox(S.selected) : null;
@@ -379,7 +379,7 @@ exportKind.onchange = () => {
   showExportShort();
 };
 $('#btn-export').onclick = () => ({ pptx: exportPPTX, pdf: exportPDF, png: exportPNG })[$('#export-kind').value]?.();
-$('#btn-split').onclick = openSplitGrid;
+$('#btn-split').onclick = () => openSplitGrid();
 $('#btn-merge').onclick = () => mergeSelection();
 // 「複製して追加」ボタン：自由な位置のテキストボックスを 1 つ選んでいるときは、グループ追加（子なら、グループ離脱）にする
 function dupMode(one) {

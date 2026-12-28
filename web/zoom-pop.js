@@ -2,11 +2,13 @@
 // 同時に、カーソルの左上にページのアイコンも出す。乗せると「前のページ」「次のページ」のボタンになり、続けて押せる。
 // その左の「▾」を押すと、サムネイル付きのページの一覧を開く。
 // 右上には道具のアイコンを出す。乗せると、テキストボックス・線（直線・矢印・曲線）・ボックスの線の表示のボタンになる
+// 左下には、固定ボックス（分割の中のボックス）を選んでいるときだけ、分割のアイコンを出す。乗せると、分割（マス目）・線で分割・統合のボタンになる
 // 拡大の中心は、カーソルを止めた場所（図の上の点）。ドラッグ中もバーは動かさない
-import { S, $, h } from './state.js';
+import { S, $, h, findBox } from './state.js';
 import { zoomBy, stepPage, pageBeside } from './preview.js';
 import { setTool } from './canvas-ops.js';
 import { pageList } from './page-list.js';
+import { openSplitGrid } from './history-split.js';
 
 const WAIT = 300; // 止めてから出すまで（ミリ秒）
 const STILL = 3; // この距離（px）までの揺れは、止まっているとみなす
@@ -30,7 +32,9 @@ const PG = { w: 28, open: 92, h: 28 };
 let list = null; // 開いているページの一覧
 let tl = null; // 道具のアイコン
 const TL = { w: 28, open: 221, h: 28 };
-const pops = () => [el, pg, tl].filter((p) => p && !p.hidden);
+let sp = null; // 分割のアイコン
+const SP = { w: 28, open: 95, h: 28 };
+const pops = () => [el, pg, tl, sp].filter((p) => p && !p.hidden);
 const onPop = () => pops().some((p) => p.matches(':hover'));
 let at = null; // 止めた場所：プレビューの中の位置 x・y と、図の上の点 c
 let last = null; // 最後に「動いた」とみなした位置（図の外に出た・ボタンを押している間は null）
@@ -139,6 +143,40 @@ function build() {
   tl.addEventListener('mouseenter', () => enter(tl));
   tl.addEventListener('mouseleave', () => fold(tl));
   document.body.append(tl);
+
+  // 分割：上の帯の同じボタンと同じ動き。押せるかどうかも、上の帯のボタンに合わせる
+  sp = h('div', 'zoom-pop page-pop tool-pop split-pop');
+  sp.hidden = true;
+  sp.innerHTML = `<span class="zp-icon">${svg('M4 4h16v16H4zM12 4v16M12 12h8')}</span>`;
+  const splits = [
+    ['btn-split', '分割（マス目で「行 × 列」を選ぶ）', svg('M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 12h16'), () => openSplitGrid(sp.getBoundingClientRect())],
+    ['btn-split-line', '線で分割（分けたい位置を横か縦にドラッグ）', svg('M4 5h16v14H4zM12 1.5v21'), () => $('#btn-split-line').click()],
+    ['btn-merge', '統合（選んだボックスを 1 つにまとめる）', svg('M3 4v16M21 4v16M3 12h6M6.5 9.5L9 12l-2.5 2.5M21 12h-6M17.5 9.5L15 12l2.5 2.5'), () => $('#btn-merge').click()],
+  ];
+  for (const [id, title, icon, run] of splits) {
+    const b = h('span', 'pp-btn');
+    b.dataset.for = id;
+    b.title = title;
+    b.innerHTML = icon;
+    b.addEventListener('click', () => {
+      if ($(`#${id}`).disabled) return;
+      run();
+      hideZoomPop(); // 押したら、続きの操作の邪魔にならないように消す
+    });
+    sp.append(b);
+  }
+  sp.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  sp.addEventListener('mouseenter', () => enter(sp));
+  sp.addEventListener('mouseleave', () => fold(sp));
+  document.body.append(sp);
+}
+// 固定ボックス（分割の中のボックス）を選んでいるか
+const fixedSel = () => (S.sel || []).map(findBox).some((b) => b && !b.free);
+function syncSplits() {
+  for (const b of sp.querySelectorAll('.pp-btn')) b.classList.toggle('off', $(`#${b.dataset.for}`).disabled);
 }
 // 乗せたら開く。ほかのアイコンで開いていたものは折りたたむ
 function enter(p) {
@@ -252,7 +290,7 @@ function allowed(doc, x, y) {
   return !t?.closest?.('.rsz, .rotk-knob');
 }
 
-// カーソルの右下（入らない・パネルやつまみに重なるなら、左下・右上・左上）に虫眼鏡を、左上にページのアイコンを、右上に道具のアイコンを出す。どれか出したら true。
+// カーソルの右下（入らない・パネルやつまみに重なるなら、左下・右上・左上）に虫眼鏡を、左上にページのアイコンを、右上に道具のアイコンを、固定ボックスを選んでいるときは左下に分割のアイコンを出す。どれか出したら true。
 // 開いたバーがどこでも重なるなら、虫眼鏡だけが重ならない所に出す（バーは、使っている間だけパネルの上に重なる）
 function show(doc, x, y) {
   if (!allowed(doc, x, y)) return false;
@@ -260,7 +298,7 @@ function show(doc, x, y) {
   const fr = $('#frame').getBoundingClientRect();
   const X = fr.left + x;
   const Y = fr.top + y;
-  const panels = [...document.querySelectorAll('#align-bar, .support')].map((p) => p.getBoundingClientRect()).filter((p) => p.width);
+  const panels = [...document.querySelectorAll('#align-bar, .support, #split-grid')].map((p) => p.getBoundingClientRect()).filter((p) => p.width);
   // 選んだ範囲の右下のつまみ・回転のつまみも、隠さない
   for (const k of doc.querySelectorAll('.rsz, .rotk-knob')) {
     const r = k.getBoundingClientRect();
@@ -271,14 +309,19 @@ function show(doc, x, y) {
   if (box) panels.push(box);
   if (pageBeside(-1) || pageBeside(1)) placePill(pg, PG, -1, X, Y, fr, panels, gap);
   placePill(tl, TL, 1, X, Y, fr, panels, gap);
+  if (fixedSel()) {
+    placePill(sp, SP, -1, X, Y, fr, panels, gap, true);
+    syncSplits();
+  }
   syncPages();
   syncTools();
   return pops().length > 0;
 }
-// ページ・道具のアイコンを置く。side：-1 はカーソルの左上、1 は右上。入らない・重なるなら、同じ側の真横・下、それも無理なら反対側。
+// ページ・道具・分割のアイコンを置く。side：-1 はカーソルの左上、1 は右上（below なら左下・右下）。入らない・重なるなら、同じ側の真横・下（below なら上）、それも無理なら反対側。
 // 開いたボタンの分も空いている所を先に探し、無ければ、アイコンだけが重ならない所に置く（開いている間だけ、ほかのものの上に重なる）
-function placePill(p, size, side, X, Y, fr, panels, gap) {
+function placePill(p, size, side, X, Y, fr, panels, gap, below = false) {
   const tops = [Y - gap - size.h, Y - size.h / 2, Y + gap];
+  if (below) tops.reverse();
   // [アイコンの左端, 左へ開くか]
   const at1 = (sd, t) => {
     const x = Math.max(fr.left, Math.min(fr.right - size.w, sd < 0 ? X - gap - size.w : X + gap));
