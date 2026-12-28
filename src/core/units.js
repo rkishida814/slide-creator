@@ -30,15 +30,16 @@ export function convert(value, from, to) {
   return (value / PER_INCH[from]) * PER_INCH[to];
 }
 
-// 文字・画像・空のボックスで padding（文字の余白）を書かないときの余白：上下左右に 0.5 cm
-export const TEXT_PADDING = ['0.5cm', '0.5cm', '0.5cm', '0.5cm'];
+// 文字・画像・空のボックスで padding（文字の余白）を書かないときの余白：上下左右に 0.3 cm（余白の既定は、文字・画像・グラフとも、すべてこの値）
+export const PAD_DEFAULT = '0.3cm';
+export const TEXT_PADDING = [PAD_DEFAULT, PAD_DEFAULT, PAD_DEFAULT, PAD_DEFAULT];
 export function defaultPadding(kind) {
   return kind === 'text' || kind === 'empty' || kind === 'image' ? TEXT_PADDING : null;
 }
-// 画像の余白（ボックスの縁から画像までの余白）。padding（文字の余白）とは別に、image_padding に書く。書かなければ上下左右に 0.5 cm
+// 画像の余白（ボックスの縁から画像までの余白）。padding（文字の余白）とは別に、image_padding に書く。書かなければ上下左右に PAD_DEFAULT
 export const IMAGE_PADDING = TEXT_PADDING;
 // 写真（グラフの YAML でない画像）と、「ボックスいっぱいに広げ、はみ出た部分を切る」（fit: cover）では、既定の余白を付けない
-// （ボックスいっぱいに拡大する。書いた image_padding は使う）。グラフは、これまでどおり 0.5 cm。
+// （ボックスいっぱいに拡大する。書いた image_padding は使う）。グラフには付ける。
 // fit は、親から受け継いだ値を知っていれば渡す（渡さなければ、そのボックスの fit を見る）
 export function imagePadding(node, fit) {
   const photo = node?.image != null && !/\.ya?ml$/i.test(String(node.image));

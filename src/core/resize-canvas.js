@@ -3,9 +3,9 @@
 //   縦横比が同じなら 3 つは等しく、見た目は元と同じ形になる。縦横比が違えば、どのボックスもスライドの中で占める割合を保つ
 //   フォントサイズ（スケールバーの数値・グラフの文字の倍率も）と、文字に付く光彩・段落の間隔は、kt 倍にする（1 なら pt のまま）
 //   余白（文字・画像・背景）は、変えたあとの値を 0.05 cm 刻みに丸める（roundPad）
-//   書いていない項目は既定の値（余白 0.5 cm、線 3 pt など）で描かれるので、変えた後の値を書き込む
+//   書いていない項目は既定の値（余白 0.3 cm、線 3 pt など）で描かれるので、変えた後の値を書き込む
 // YAML の文書（Document）をその場で書き換える（コメントと書き方を残す）。ファイルに依存しない。
-import { convert, roundPad } from './units.js';
+import { convert, roundPad, PAD_DEFAULT } from './units.js';
 import { ARROW_DEFAULT } from './layout.js';
 import { SB_DEFAULT } from './scalebar.js';
 
@@ -138,10 +138,10 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
       if (js.w == null) setLen(node, 'w', r4(5 * unitK * kx));
       if (js.h == null) setLen(node, 'h', r4(2 * unitK * ky));
     }
-    // 既定の余白（0.5 cm）で描かれているもの
+    // 既定の余白（PAD_DEFAULT）で描かれているもの
     if (js.split || js.grid || js.use) return;
-    if (js.padding == null && (js.text != null || js.background_inset || js.background_padding === 'auto' || js.id != null)) setLen(node, 'padding', scaledPad('0.5cm', km));
-    if ((js.image != null ? isGraph(js.image) : js.background_padding === 'auto') && js.image_padding == null && js.fit !== 'cover') setLen(node, 'image_padding', scaledPad('0.5cm', km));
+    if (js.padding == null && (js.text != null || js.background_inset || js.background_padding === 'auto' || js.id != null)) setLen(node, 'padding', scaledPad(PAD_DEFAULT, km));
+    if ((js.image != null ? isGraph(js.image) : js.background_padding === 'auto') && js.image_padding == null && js.fit !== 'cover') setLen(node, 'image_padding', scaledPad(PAD_DEFAULT, km));
   };
   // テンプレートのファイルは、根がボックスになっている
   walk(doc.contents, main ? null : 'node', null);
