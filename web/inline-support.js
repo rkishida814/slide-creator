@@ -720,6 +720,7 @@ function textCtl(opts, onCommit) {
       // （ブラウザは、上付き・下付きの末尾にカーソルを置くと、続きも上付き・下付きにしてしまう）
       if (!composing && !e.metaKey && !e.ctrlKey && (e.key.length === 1 || e.key === 'Process') && !S.scriptLive) escapeScript(ed);
       if (/^Arrow|^(Home|End|PageUp|PageDown)$/.test(e.key)) S.scriptLive = false;
+      if (!composing && !e.isComposing && e.keyCode !== 229 && verticalArrow(e, D)) return;
       if (e.key === 'Enter' && e.shiftKey) {
         e.preventDefault();
         insertSoftBreak();
@@ -1103,6 +1104,23 @@ export function caretInScript(ed) {
   const n = r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer;
   const sc = n?.closest?.('sup, sub');
   return !!(sc && ed.contains(sc));
+}
+// 縦向きに回したテキストボックス：矢印キーを押した向きに、見た目どおりカーソルを動かす（ブラウザは、回す前の向きで動かす）。
+// 文字の並ぶ向きは、右に回したものは下、左に回したものは上。Shift で選ぶ範囲を広げ、⌥・⌘ は、横書きの同じ向きと同じ単位で動かす。
+// 動かしたら true。縦向きでない・矢印キーでないなら false（ブラウザに任せる）
+function verticalArrow(e, D) {
+  const b = S.inline && findBox(S.inline.path);
+  if (e.ctrlKey || !isVertical(b)) return false;
+  const cw = (((b.rotate % 360) + 360) % 360) < 180; // 右（時計回り）に回している
+  const to = (cw
+    ? { ArrowDown: 'right', ArrowUp: 'left', ArrowLeft: 'down', ArrowRight: 'up' }
+    : { ArrowUp: 'right', ArrowDown: 'left', ArrowRight: 'down', ArrowLeft: 'up' })[e.key];
+  if (!to) return false;
+  e.preventDefault();
+  const along = to === 'left' || to === 'right';
+  const unit = along ? (e.metaKey ? 'lineboundary' : e.altKey ? 'word' : 'character') : e.metaKey ? 'documentboundary' : e.altKey ? 'paragraph' : 'line';
+  D.getSelection().modify(e.shiftKey ? 'extend' : 'move', along ? to : to === 'down' ? 'forward' : 'backward', unit);
+  return true;
 }
 // カーソルを出して書いているか（選んだだけの状態でないか）
 export function edFocused() {
