@@ -17,6 +17,15 @@ export function toUnit(value, unit) {
   return (v / PER_INCH[u]) * PER_INCH[unit];
 }
 
+// 拡大・縮小したあとの余白を、切りのよい値に丸める（cm なら 0.05 刻み。ほかの単位では、それに近い刻み）。
+// 0.397 のような半端な値を残さないため。0 でない余白は 0 にしない
+const PAD_STEP = { cm: 0.05, mm: 0.5, in: 0.02, pt: 1, px: 1 };
+export function roundPad(v, unit) {
+  const step = PAD_STEP[unit];
+  if (!step || !(v > 0)) return v;
+  return +(Math.max(1, Math.round(+(v / step).toFixed(6))) * step).toFixed(4);
+}
+
 export function convert(value, from, to) {
   return (value / PER_INCH[from]) * PER_INCH[to];
 }

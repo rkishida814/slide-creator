@@ -1,4 +1,5 @@
 // キャンバス直接操作（自由要素・線描画・線で分割・拡大縮小・境界線ドラッグ・グループ）
+import { roundPad } from '../src/core/units.js';
 import { lineNext } from './last-style.js';
 import { ARROW_DEFAULT, LINE_LABEL, hasBoxText } from '../src/core/layout.js';
 import { lineSegs, segsPath, rotatePts, distToLine, ptsBounds } from '../src/core/linegeom.js';
@@ -379,13 +380,13 @@ export async function placeRiders(riders) {
   }
   await Promise.all([...fs].map((x) => fileChanged(x)));
 }
-// 写真のまわりの余白（画像の余白）を f 倍にする。書き換えたファイルを返す
+// 写真のまわりの余白（画像の余白）を f 倍にし、切りのよい値に丸める。書き換えたファイルを返す
 export function scaleImagePads(selBoxes, f) {
   const files = new Set();
   for (const b of selBoxes) {
     if (b.kind !== 'image' || !b.src || b.node?.image_padding == null) continue;
     const ip = b.node.image_padding;
-    const sc = (v) => (typeof v === 'number' ? round2(v * f) : v);
+    const sc = (v) => (typeof v === 'number' ? roundPad(v * f, S.layout.unit) : v);
     const nv = Array.isArray(ip) ? ip.map(sc) : sc(ip);
     setProp(S.files[b.src.file].doc, b.src.path, 'image_padding', nv);
     files.add(b.src.file);

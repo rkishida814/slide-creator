@@ -2,9 +2,10 @@
 //   横の長さは幅の比（kx）、縦の長さは高さの比（ky）で変える。余白とポイントで決めるものは、短い辺の比（km）で変える。
 //   縦横比が同じなら 3 つは等しく、見た目は元と同じ形になる。縦横比が違えば、どのボックスもスライドの中で占める割合を保つ
 //   フォントサイズ（スケールバーの数値・グラフの文字の倍率も）と、文字に付く光彩・段落の間隔は、kt 倍にする（1 なら pt のまま）
+//   余白（文字・画像・背景）は、変えたあとの値を 0.05 cm 刻みに丸める（roundPad）
 //   書いていない項目は既定の値（余白 0.5 cm、線 3 pt など）で描かれるので、変えた後の値を書き込む
 // YAML の文書（Document）をその場で書き換える（コメントと書き方を残す）。ファイルに依存しない。
-import { convert } from './units.js';
+import { convert, roundPad } from './units.js';
 import { ARROW_DEFAULT } from './layout.js';
 import { SB_DEFAULT } from './scalebar.js';
 
@@ -19,6 +20,13 @@ function scaled(v, k, unitK) {
   if (!m) return v;
   return m[2] ? `${r4(+m[1] * k)}${m[2]}` : r4(+m[1] * k * unitK);
 }
+// 余白を k 倍にして、切りのよい値に丸める。unit は、数値だけのときの単位（変えたあとのキャンバスの単位）
+function scaledPad(v, k, unitK, unit) {
+  const r = scaled(v, k, unitK);
+  if (typeof r === 'number') return roundPad(r, unit);
+  const m = typeof r === 'string' && r.match(/^([\d.]+)(cm|mm|in|pt|px)$/);
+  return m ? `${roundPad(+m[1], m[2])}${m[2]}` : r;
+}
 // 文字の中の飾りの、ポイントの値（<size 18>・<space 6>・<glow size="6">・<u img w="2">）を k 倍にする
 function scaledText(t, k) {
   return t
@@ -28,7 +36,8 @@ function scaledText(t, k) {
 }
 
 const SKIP = new Set(['crop', 'image_cutout', 'canvas', 'check']); // 割合で決めるもの・ここで変えないもの
-const BOTH = new Set(['padding', 'image_padding', 'background_padding', 'plot_height', 'plot_width', 'graph_fixed_plot', 'graph_fixed_plot_w', 'graph_fixed_margins', 'graph_fixed_out']);
+const PADS = new Set(['padding', 'image_padding', 'background_padding']);
+const BOTH = new Set(['plot_height', 'plot_width', 'graph_fixed_plot', 'graph_fixed_plot_w', 'graph_fixed_margins', 'graph_fixed_out']);
 const AXIS = new Set(['left', 'left_out', 'bottom', 'bottom_out']);
 const POINTS = new Set(['icon_size', 'para_space', 'graph_scale']);
 const isGraph = (s) => /\.ya?ml$/i.test(String(s ?? ''));
@@ -36,10 +45,10 @@ const isGraph = (s) => /\.ya?ml$/i.test(String(s ?? ''));
 /**
  * @param YAML  yaml ライブラリ
  * @param doc   YAML の文書（layout.yaml か、テンプレートのファイル）
- * @param o     { kx, ky, km：倍率, kt：フォントサイズの倍率（省略すると km）, unitK：数値だけに掛ける、単位の換算（単位を変えるとき） }
+ * @param o     { kx, ky, km：倍率, kt：フォントサイズの倍率（省略すると km）, unitK：数値だけに掛ける、単位の換算（単位を変えるとき）, unit：変えたあとの単位 }
  * @param main  layout.yaml か（文字の大きさの既定を書き込む）
  */
-export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt = km }, main = true) {
+export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt = km, unit = 'cm' }, main = true) {
   const resize = Math.abs(km - 1) > 1e-9;
   const setNode = (node, v) => {
     if (v === node.value) return;
@@ -49,10 +58,10 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
     delete node.minFractionDigits;
   };
   // node（値か、値の並び）を、番号ごとの倍率 kOf(i) で書き換える
-  const put = (node, kOf, onlyStr = false) => {
+  const put = (node, kOf, onlyStr = false, fn = scaled) => {
     if (YAML.isScalar(node)) {
-      if (!onlyStr || typeof node.value === 'string') setNode(node, scaled(node.value, kOf(0), unitK));
-    } else if (YAML.isSeq(node)) node.items.forEach((x, i) => YAML.isScalar(x) && put(x, () => kOf(i), onlyStr));
+      if (!onlyStr || typeof node.value === 'string') setNode(node, fn(node.value, kOf(0), unitK, unit));
+    } else if (YAML.isSeq(node)) node.items.forEach((x, i) => YAML.isScalar(x) && put(x, () => kOf(i), onlyStr, fn));
   };
   // ポイントの値。書いていなければ、既定の値 def の k 倍を書く
   const pt = (map, key, def, k = km) => {
@@ -99,6 +108,7 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
       } else if (k === 'text') {
         if (resize && kt !== 1 && YAML.isScalar(v) && typeof v.value === 'string') setNode(v, scaledText(v.value, kt));
       } else if (YAML.isMap(v)) walk(v, k === 'root' || k === 'background' ? 'node' : null, k);
+      else if (PADS.has(k)) put(v, () => km, false, resize ? scaledPad : scaled);
       else if (BOTH.has(k)) put(v, () => km);
       else if (POINTS.has(k)) pt(node, k, undefined, k === 'icon_size' ? km : kt);
       else if (k === 'ratio') put(v, () => (dir === 'cols' ? kx : dir === 'rows' ? ky : km), true); // 数値は比率なので変えない
@@ -130,8 +140,8 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
     }
     // 既定の余白（0.5 cm）で描かれているもの
     if (js.split || js.grid || js.use) return;
-    if (js.padding == null && (js.text != null || js.background_inset || js.background_padding === 'auto' || js.id != null)) setLen(node, 'padding', `${r4(0.5 * km)}cm`);
-    if ((js.image != null ? isGraph(js.image) : js.background_padding === 'auto') && js.image_padding == null && js.fit !== 'cover') setLen(node, 'image_padding', `${r4(0.5 * km)}cm`);
+    if (js.padding == null && (js.text != null || js.background_inset || js.background_padding === 'auto' || js.id != null)) setLen(node, 'padding', scaledPad('0.5cm', km));
+    if ((js.image != null ? isGraph(js.image) : js.background_padding === 'auto') && js.image_padding == null && js.fit !== 'cover') setLen(node, 'image_padding', scaledPad('0.5cm', km));
   };
   // テンプレートのファイルは、根がボックスになっている
   walk(doc.contents, main ? null : 'node', null);
@@ -144,5 +154,5 @@ export function canvasFactors(from, to, content = true) {
   const k = (a, b) => (content ? b / (a * unitK) : 1);
   const kx = k(from.width, to.width);
   const ky = k(from.height, to.height);
-  return { kx, ky, km: k(Math.min(from.width, from.height), Math.min(to.width, to.height)), unitK };
+  return { kx, ky, km: k(Math.min(from.width, from.height), Math.min(to.width, to.height)), unitK, unit: to.unit };
 }
