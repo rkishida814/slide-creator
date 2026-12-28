@@ -155,6 +155,13 @@ export function onKey(e) {
     // （ボタンなどにキーの入力が向いているときは打たない。プレビューか画面の地の部分に向いているときだけ）
     const armed = isArmed(e.target);
     const onBody = armed || e.target === e.target.ownerDocument?.body || e.target === e.target.ownerDocument?.documentElement || e.target === $('#frame');
+    // 置いたばかりのテキストボックス：書く欄は描き直しが終わってからできる。それまでに打った文字は覚えておき、できた欄に入れる
+    if (!S.inline && S.nextFrame && one1.free && one1.kind !== 'arrow' && !e.isComposing && onBody && e.key.length === 1) {
+      e.preventDefault();
+      S.fitPending = true;
+      S.typeQueue.push(['text', e.key]);
+      return;
+    }
     if (S.inline && S.inline.path === one1.path && !e.isComposing && onBody) {
       if (e.key === 'Enter' || e.key === 'F2') {
         e.preventDefault();

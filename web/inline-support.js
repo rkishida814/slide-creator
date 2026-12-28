@@ -1191,6 +1191,7 @@ export function releaseFit() {
   const q = S.typeQueue.splice(0);
   const ed = S.inline?.ed;
   if (!ed || !q.length) return;
+  beginTyping(ed); // 選んだだけの状態なら、書いている状態にする（しないと、続けて打った文字が文頭に入る）
   const D = ed.ownerDocument;
   const CMD = { para: 'insertParagraph', del: 'delete', fdel: 'forwardDelete', text: 'insertText' };
   for (const [i, [k, v]] of q.entries()) {

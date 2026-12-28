@@ -188,7 +188,16 @@ export function renderPreview() {
     if (S.nextFrame !== next) return; // その間に、もっと新しい描き直しが始まった
     S.nextFrame = null;
     const old = $('#frame');
-    if (old && old !== next) old.remove();
+    if (old && old !== next) {
+      // 描き直しが始まったあとに、今のプレビューへキーの入力が向いた（置いたばかりのテキストボックスを選んだなど）とき：
+      // 向いたまま消すと、入力がどこにも届かなくなるので、新しいプレビューに引き継ぐ
+      if (document.activeElement === old) {
+        old.blur();
+        window.focus();
+        S.refocusFrame = true;
+      }
+      old.remove();
+    }
     next.className = '';
     next.id = 'frame';
     setupFrame();
