@@ -1,7 +1,7 @@
 // カーソルを図の上に 0.3 秒止めると、近くに薄い虫眼鏡を出す。乗せると小さなバーになり、ドラッグで図を拡大・縮小する。
 // 同時に、カーソルの左上にページのアイコンも出す。乗せると「前のページ」「次のページ」のボタンになり、続けて押せる。
 // その左の「▾」を押すと、サムネイル付きのページの一覧を開く。
-// 右上には道具のアイコンを出す。乗せると、テキストボックス・線（直線・矢印・曲線）・ボックスの線の表示のボタンになる
+// 右上には道具のアイコンを出す。乗せると、テキストボックス・線（乗せると、下に直線・矢印・曲線）・ボックスの線の表示のボタンになる
 // 左下には、固定ボックス（分割の中のボックス）を選んでいるときだけ、分割のアイコンを出す。乗せると、分割（マス目）・線で分割・統合のボタンになる
 // 拡大の中心は、カーソルを止めた場所（図の上の点）。ドラッグ中もバーは動かさない
 import { S, $, h, findBox } from './state.js';
@@ -31,7 +31,7 @@ let pg = null; // ページのアイコン（乗せると、前・次のペー�
 const PG = { w: 28, open: 92, h: 28 };
 let list = null; // 開いているページの一覧
 let tl = null; // 道具のアイコン
-const TL = { w: 28, open: 221, h: 28 };
+const TL = { w: 28, open: 126, h: 28 };
 let sp = null; // 分割のアイコン
 const SP = { w: 28, open: 95, h: 28 };
 const pops = () => [el, pg, tl, sp].filter((p) => p && !p.hidden);
@@ -115,10 +115,13 @@ function build() {
   const pick = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="2.5" width="19" height="19" stroke-dasharray="2.6 2.83" stroke-dashoffset="1.3"/></svg>';
   const tools = [
     ['矩形選択：テキストボックス・線・スケールバー（ドラッグで触れたものを、触れた順に選ぶ）', pick, () => S.layer === 'main' && setTool('pickFree')],
-    ['テキストボックス（置く範囲をドラッグ）', svg('M5 7V5h14v2M12 5v14M9 19h6'), () => $('#btn-add-text').click()],
-    ['直線を引く', svg('M5 19L19 5'), line('line')],
-    ['矢印を引く', svg('M5 19L19 5M10 5h9v9'), line('arrow')],
-    ['曲線を引く（点をクリックし、ダブルクリックで終える）', svg('M4 17C8 3 13 21 20 7'), line('curve')],
+    ['テキストボックス（カーソルの位置から文字を打つ）', svg('M5 7V5h14v2M12 5v14M9 19h6'), () => $('#btn-add-text').click()],
+    // 線は直線のアイコン 1 つにまとめ、乗せると下に 3 種を出す（アイコンそのものを押すと、絵のとおり直線）
+    ['', svg('M5 19L19 5'), line('line'), [
+      ['直線を引く', svg('M5 19L19 5'), line('line')],
+      ['矢印を引く', svg('M5 19L19 5M10 5h9v9'), line('arrow')],
+      ['曲線を引く（点をクリックし、ダブルクリックで終える）', svg('M4 17C8 3 13 21 20 7'), line('curve')],
+    ]],
     // 点線の刻みを、角と交点に必ず線が来るようにそろえる
     ['ボックスの線を表示', '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2 1.5" stroke-dashoffset="0.35"><path d="M1.35 2h15.3M1.35 9h15.3M1.35 16h15.3M2 1.35v15.3M9 1.35v15.3M16 1.35v15.3"/></svg>', () => {
       $('#chk-outline').click();
@@ -126,14 +129,27 @@ function build() {
     }],
   ];
   tl.innerHTML = TOOL_ICON;
-  for (const [title, icon, run] of tools) {
-    const b = h('span', 'pp-btn');
+  const toolBtn = (cls, [title, icon, run]) => {
+    const b = h('span', cls);
     b.title = title;
     b.innerHTML = icon;
-    b.addEventListener('click', () => {
+    b.addEventListener('click', (e) => {
+      e.stopPropagation(); // 下に出した線の種類を押したとき、元のアイコンの分まで動かさない
       run();
       if (S.tool) hideZoomPop(); // 道具を選んだら、図の上の操作の邪魔にならないように消す
     });
+    return b;
+  };
+  for (const t of tools) {
+    const b = toolBtn('pp-btn', t);
+    if (t[3]) {
+      const sub = h('span', 'pp-sub');
+      sub.append(...t[3].map((x) => toolBtn('pp-item', x)));
+      b.classList.add('has-sub');
+      b.append(sub);
+      // 下に入りきらないときは、上に出す
+      b.addEventListener('mouseenter', () => b.classList.toggle('up', b.getBoundingClientRect().bottom + sub.offsetHeight > innerHeight - 4));
+    }
     tl.append(b);
   }
   tl.addEventListener('mousedown', (e) => {

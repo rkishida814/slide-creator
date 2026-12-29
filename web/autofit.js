@@ -296,7 +296,7 @@ export function freeFitSize(box, doc, grow = true) {
   // 書いている欄を写した見えない要素で測る（書いている欄そのものは動かさない）
   const m = src.cloneNode(true);
   m.removeAttribute('contenteditable');
-  Object.assign(m.style, { position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none', maxWidth: 'none', minHeight: '0', height: 'auto', width: 'max-content' });
+  Object.assign(m.style, { position: 'absolute', left: '0', top: '0', visibility: 'hidden', pointerEvents: 'none', maxWidth: 'none', minWidth: '0', minHeight: '0', height: 'auto', width: 'max-content' });
   el.append(m);
   // 回したテキストボックスは、回す前の幅で測る（getBoundingClientRect は回転を含むので、測るあいだだけ回転を外す）
   const tf0 = el.style.transform;

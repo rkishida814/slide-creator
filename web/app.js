@@ -1,4 +1,5 @@
 // slide-creator ブラウザ版 エントリポイント（キーボード操作・ツールバー配線・起動）
+import { flushFreeType } from './free-type.js';
 import { buildPPTX, finishPPTX } from '../src/core/pptx.js';
 import { toUnit } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
@@ -60,6 +61,7 @@ export function onGlyph(ed, e) {
 export function onKey(e) {
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyS') {
     e.preventDefault();
+    flushFreeType();
     save();
     return;
   }
@@ -113,6 +115,8 @@ export function onKey(e) {
     pasteSelection();
     return;
   }
+  // テキストボックスの道具：縦線が出るまで（マウスが図の外）に打った文字を、選んでいるボックスに入れない
+  if (S.tool === 'text' && !mod && e.key.length === 1) return e.preventDefault();
   // 選んだだけの状態（カーソルを出していない）での操作
   const one1 = S.layer === 'main' && (S.sel || []).length === 1 && S.selected ? findBox(S.selected) : null;
   // 矢印キー：自由な位置の要素を少しずつ動かす（Shift を押しながらだと大きく。⌥ を押しながらだと、グループの子だけを動かす）

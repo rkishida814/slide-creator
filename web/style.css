@@ -589,6 +589,12 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .cut-pop .pp-btn { width: auto; padding: 0 10px; gap: 5px; font-size: 13px; white-space: nowrap; }
 .cut-pop .pp-btn i { width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 1px solid rgba(0,0,0,.35); }
 .cut-pop .pp-btn:nth-child(2) { border-radius: 13px 0 0 13px; }
+.pp-btn.has-sub { position: relative; }
+.pp-sub { position: absolute; left: -1px; top: 100%; visibility: hidden; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .2); overflow: hidden; }
+.pp-btn.up .pp-sub { top: auto; bottom: 100%; }
+.pp-btn.has-sub:hover .pp-sub { visibility: visible; }
+.pp-item { display: flex; width: 31px; height: 28px; align-items: center; justify-content: center; color: #374151; cursor: pointer; }
+.pp-item:hover { background: #e5e7eb; }
 .pp-btn.on { background: #dbeafe; color: #1d4ed8; }
 .pp-btn:hover, .pp-list:hover { background: #e5e7eb; }
 .pp-btn:active, .pp-list:active { background: #d1d5db; }

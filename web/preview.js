@@ -1,6 +1,7 @@
 // プレビュー描画・マウスイベント・選択/ホバー表示・座標変換
 import { lineNext } from './last-style.js';
 import { installZoomPop } from './zoom-pop.js';
+import { installFreeType, syncFreeType, fixFreeType, freeTypeBusy } from './free-type.js';
 import { renderHTML } from '../src/core/html.js';
 import { imagePadding, parseBox } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
@@ -9,7 +10,7 @@ import { sbRelXY } from '../src/core/scalebar.js';
 import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, realSlide } from './state.js';
 import { markGraphBusy } from './loader.js';
 import { textNeed, fitTextBelow, growDown, freeFitSize, fitImageBelow, imageHasGap, pruneThinEmpty } from './autofit.js';
-import { setTool, oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, normRect, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
+import { setTool, oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
 import { closeSplitGrid, fileChanged, within, rowSwapPlan, rowDropTarget, edit, round2, swapRows, editMany, canRemove } from './history-split.js';
 import { renderProps, hasFiles, imageDropTarget, dropImage, sizeCtrl, snapCoverHeights, commonAncestor, selectionUnit } from './props.js';
 import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, isArmed, armInline, startInline, placeCaret, releaseFit, syncSupport } from './inline-support.js';
@@ -126,6 +127,11 @@ body.axis-no, body.axis-no * { cursor: not-allowed !important; }
 body.hov-text, body.hov-text * { cursor: text !important; }
 body.hov-text.hov-vert, body.hov-text.hov-vert * { cursor: vertical-text !important; }
 body.tool-on, body.tool-on * { cursor: crosshair !important; caret-color: transparent !important; }
+body.tool-on .ftype, body.tool-on .ftype * { caret-color: auto !important; }
+.ftype { z-index: 8; pointer-events: none; }
+.ftype.on { pointer-events: auto; cursor: text; }
+.ftype > div { outline: none; width: max-content; min-width: 2px; }
+.ftype .pa + .pa { margin-top: var(--ps); }
 body.bgedit .txt, body.bgedit .img:not(.bg) { opacity: .25; }
 body { background: transparent !important; overflow: auto; margin: 0; }
 .zoom-space { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -187,6 +193,7 @@ export function renderPreview() {
     const d = next.contentDocument;
     const imgs = d ? [...d.images] : [];
     await Promise.race([Promise.all(imgs.map((i) => i.decode().catch(() => {}))), new Promise((r) => setTimeout(r, 1500))]);
+    while (freeTypeBusy()) await new Promise((r) => setTimeout(r, 50)); // 日本語の変換中は、確定するまで差し替えない
     if (S.nextFrame !== next) return; // その間に、もっと新しい描き直しが始まった
     S.nextFrame = null;
     const old = $('#frame');
@@ -338,6 +345,7 @@ function setupFrame() {
   }, { passive: false });
   doc.addEventListener('keydown', onZoomKey, true);
   installZoomPop(doc);
+  installFreeType(doc);
   doc.addEventListener('mousemove', (e) => (S.mouseAt = { x: e.clientX, y: e.clientY }), true);
   doc.documentElement.addEventListener('mouseleave', () => (S.mouseAt = null));
   // クリックで 1 つ選ぶ。ドラッグで、長方形になるように複数選ぶ。
@@ -457,12 +465,13 @@ function setupFrame() {
       downInEd = true;
       return;
     }
-    // テキストボックス・矢印を置く道具を選んでいるときは、ドラッグした範囲（向き）に置く
+    // 線を置く道具は、ドラッグした向きに置く。テキストボックスは、押した位置から文字を打つ（ドラッグしても同じ）
     if (S.tool && S.layer === 'main') {
       e.preventDefault();
       // 曲線：クリックするたびに点を足す。ダブルクリックで確定
       if (S.tool === 'arrow' && S.lineKind === 'curve') return curveClick(canvasPoint(e), e.shiftKey, e.detail >= 2);
       drag = { draw: S.tool, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
+      if (S.tool === 'text') return fixFreeType(drag.p0);
       if (S.tool === 'line') {
         drag.box = lineTarget(e);
         drag.p0 = canvasPoint(e);
@@ -739,7 +748,7 @@ function setupFrame() {
     }
     if (drag.draw || drag.free) {
       const p = canvasPoint(e);
-      if (drag.draw === 'text') return showGhost({ rect: normRect(drag.p0, p) });
+      if (drag.draw === 'text') return;
       if (drag.draw === 'arrow') {
         const q = straightEnd(drag.p0, p, e.shiftKey);
         return showGhost({ pts: [[drag.p0.x, drag.p0.y], [q.x, q.y]], head: S.lineKind !== 'line' });
@@ -833,15 +842,11 @@ function setupFrame() {
       return splitAtLines(bs, at, dir);
     }
     if (d.draw) {
-      // クリックだけ（ドラッグしなかった）なら、決まった大きさ・長さで置く
+      // クリックだけ（ドラッグしなかった）なら、決まった長さで置く
       dragged = true;
+      if (d.draw === 'text') return; // 押した位置に縦線を止めてある
       const p = canvasPoint(e);
       const W = S.layout.width;
-      if (d.draw === 'text') {
-        let r = normRect(d.p0, p);
-        if (!d.moving || r.w < W * 0.02 || r.h < W * 0.01) r = { x: d.p0.x, y: d.p0.y, w: W * 0.25, h: W * 0.06 };
-        return addFree({ x: round2(r.x), y: round2(r.y), w: round2(r.w), h: round2(r.h), text: '' });
-      }
       const q = d.moving && Math.hypot(p.x - d.p0.x, p.y - d.p0.y) > W * 0.01 ? straightEnd(d.p0, p, e.shiftKey) : { x: d.p0.x + W * 0.12, y: d.p0.y };
       return addFree({ arrow: [d.p0.x, d.p0.y, q.x, q.y].map(round2), ...lineNext(S.lineKind) });
     }
@@ -994,6 +999,7 @@ function setupFrame() {
       armInline();
     }
   }
+  syncFreeType();
   if (S.fitPending) releaseFit();
   // ⌘Z・⌘⇧Z で移ったあとは、次に自分で書き換えるまで、自動の書き換え（高さ合わせ・詰めるなど）を一切しない。
   // しないと、戻した変更を自動の処理がまた当て、新しい記録になって、戻せなくなる

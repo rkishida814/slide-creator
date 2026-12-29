@@ -10,7 +10,7 @@ import { canvasPoint, leafAt, isLeaf, setSel, applyView, select } from './previe
 import { textNeed, fitColumnBelow, splitOffStart, splitOffEnd } from './autofit.js';
 import { round2, within, fileChanged, round4, splitBox, plain, edit, editMany } from './history-split.js';
 import { renderProps, sizeCtrl } from './props.js';
-import { startInline, armInline } from './inline-support.js';
+import { syncFreeType } from './free-type.js';
 import { alignRectOf } from './align.js';
 import { applyScale, canShrink } from './scale-sel.js';
 
@@ -160,6 +160,7 @@ export function setTool(t) {
   d?.body?.classList.toggle('tool-on', !!S.tool);
   if (S.tool && d?.activeElement && d.activeElement !== d.body) d.activeElement.blur();
   if (!S.tool) showGhost(null);
+  syncFreeType(); // テキストボックス：マウスの位置に、文字を打つ縦線を出す・消す
   // 線を引く・テキストボックスの道具では、説明の文は出さない（邪魔になるため）
   const msg = {
     line: '分けたいボックスの上を、横か縦にドラッグすると、ドラッグを始めた位置で 2 つに分けます（Esc でやめる）',
@@ -1184,11 +1185,11 @@ function applyEdgeOp(ed, d) {
 }
 
 export const normRect = (p, q) => ({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(q.x - p.x), h: Math.abs(q.y - p.y) });
-// スライドの free: に 1 つ足し、それを選ぶ（テキストボックスなら、そのまま書けるようにする）
-export async function addFree(item) {
-  const i = S.layout.slides.findIndex((s) => s.id === S.slideId);
+// スライドの free: の最後に 1 つ足し、その場所（パス）を返す。描き直しは呼んだ側で行う
+export function pushFree(slideId, item) {
+  const i = S.layout.slides.findIndex((s) => s.id === slideId);
   const doc = S.files['layout.yaml']?.doc;
-  if (i < 0 || !doc) return;
+  if (i < 0 || !doc) return null;
   const node = doc.createNode(item);
   node.flow = true;
   const list = doc.getIn(['slides', i, 'free'], true);
@@ -1201,16 +1202,15 @@ export async function addFree(item) {
     seq.items.push(node);
     doc.setIn(['slides', i, 'free'], seq);
   }
+  return `${slideId}/free${k}`;
+}
+// 線を 1 つ足し、それを選ぶ（テキストボックスは free-type.js）
+export async function addFree(item) {
+  const p = pushFree(S.slideId, item);
+  if (!p) return;
   setTool(null);
   await fileChanged('layout.yaml');
-  const p = `${S.slideId}/free${k}`;
   select(p);
-  // 置いたテキストボックスは、選んだ状態にする（すぐ動かせる）。文字を打てば、そのまま入る
-  if (item.arrow == null) {
-    startInline({ focus: false });
-    $('#frame').focus({ preventScroll: true });
-    armInline();
-  }
 }
 // ドラッグで動かした自由な要素を書き込む。end：線のその番号の点だけを動かす（0 は始点）。shift：横か縦にまっすぐ
 export function moveFree(box, dx, dy, end, shift) {

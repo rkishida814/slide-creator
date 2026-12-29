@@ -20,7 +20,7 @@
   } catch (e) {}
   var q = '?v=' + encodeURIComponent(v || String(Date.now()));
   document.getElementById('main-css').href = 'style.css' + q;
-  var files = ['align.js', 'app.js', 'autofit.js', 'boxfit.js', 'canvas-ops.js', 'copy-mark.js', 'crop.js', 'cutout.js', 'edit.js', 'graph-axis.js', 'graph.js', 'history-split.js', 'inline-support.js', 'last-style.js', 'layers-export.js', 'loader.js', 'objsel.js', 'page-list.js', 'preview.js', 'props.js', 'scalebar-ui.js', 'source.js', 'state.js', 'tiff.js', 'version.js', 'zoom-pop.js', '../src/core/cutout.js', '../src/core/html.js', '../src/core/import.js', '../src/core/layout.js', '../src/core/linegeom.js', '../src/core/pptx.js', '../src/core/resize-canvas.js', '../src/core/resolve.js', '../src/core/richtext.js', '../src/core/scalebar.js', '../src/core/spin.js', '../src/core/units.js', 'scale-sel.js'];
+  var files = ['align.js', 'app.js', 'autofit.js', 'boxfit.js', 'canvas-ops.js', 'copy-mark.js', 'crop.js', 'cutout.js', 'edit.js', 'free-type.js', 'graph-axis.js', 'graph.js', 'history-split.js', 'inline-support.js', 'last-style.js', 'layers-export.js', 'loader.js', 'objsel.js', 'page-list.js', 'preview.js', 'props.js', 'scalebar-ui.js', 'source.js', 'state.js', 'tiff.js', 'version.js', 'zoom-pop.js', '../src/core/cutout.js', '../src/core/html.js', '../src/core/import.js', '../src/core/layout.js', '../src/core/linegeom.js', '../src/core/pptx.js', '../src/core/resize-canvas.js', '../src/core/resolve.js', '../src/core/richtext.js', '../src/core/scalebar.js', '../src/core/spin.js', '../src/core/units.js', 'scale-sel.js'];
   var imports = {};
   files.forEach(function (f) { var u = new URL(f, location.href).href; imports[u] = u + q; });
   var map = document.createElement('script');
@@ -70,7 +70,7 @@
       <button id="btn-align-x" hidden title="最初に選んだテキストボックスの左端に、ほかの選んだテキストボックスの左端を合わせる（最初のボックスは動かない）">左端を合わせる</button>
       <button id="btn-align-y" hidden title="最初に選んだテキストボックスの上端に、ほかの選んだテキストボックスの上端を合わせる（最初のボックスは動かない）">上端を合わせる</button>
       <button id="btn-delete" class="icon" disabled title="選択中のボックスを削除"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>
-      <button id="btn-add-text" class="tool" title="押してから、プレビューでドラッグした範囲にテキストボックスを置く（分割の枠とは別の、自由な位置）">テキストボックス</button>
+      <button id="btn-add-text" class="tool" title="押してから、図の上のカーソルの位置で、そのまま文字を打つ（クリックすると位置を止める。分割の枠とは別の、自由な位置）">テキストボックス</button>
       <span class="line-tool"><button id="btn-add-arrow" class="tool" title="押してから、プレビューで線を引く（右で、直線・矢印・曲線を選ぶ）">線を引く</button><select id="line-kind" class="page-select" title="引く線の種類。選ぶと、その線を引く道具になる"><option value="line" selected>直線</option><option value="arrow">矢印</option><option value="curve">曲線</option></select></span>
       <span class="zoom"><button id="btn-zoom-fit" class="icon" disabled title="選択中のボックスを左上に寄せ、画面いっぱいまで拡大"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button><input type="range" id="zoom" title="拡大（プレビューの上で option を押しながらホイールを回すか、⌘＋・⌘− でも変えられる）" min="100" max="800" step="10" value="100"><span id="zoom-val">100%</span></span>
       <select id="layer" class="page-select" title="プレビューでクリックして選ぶもの">

@@ -678,24 +678,6 @@ function textCtl(opts, onCommit) {
     }
     commit();
   };
-  // Shift+Enter：段落の中の改行（<br class="soft">）を差し込み、カーソルをその直後に置く
-  const insertSoftBreak = () => {
-    const sel = D.getSelection();
-    if (!sel.rangeCount) return;
-    const r = sel.getRangeAt(0);
-    r.deleteContents();
-    const br = D.createElement('br');
-    br.className = 'soft';
-    const z = D.createTextNode('​'); // 行末の改行を見えるようにするゼロ幅の文字（書き出すときに外す）
-    r.insertNode(z);
-    r.insertNode(br);
-    const nr = D.createRange();
-    nr.setStart(z, 1);
-    nr.collapse(true);
-    sel.removeAllRanges();
-    sel.addRange(nr);
-    ed.dispatchEvent(new Event('input'));
-  };
   // 書く欄を差し替える（プレビューを描き直したとき）。差し替えた時点の中身を、書き込み済みの中身とする
   const attach = (el) => {
     if (D && D !== el.ownerDocument) D.removeEventListener('selectionchange', onSel);
@@ -723,7 +705,7 @@ function textCtl(opts, onCommit) {
       if (!composing && !e.isComposing && e.keyCode !== 229 && verticalArrow(e, D)) return;
       if (e.key === 'Enter' && e.shiftKey) {
         e.preventDefault();
-        insertSoftBreak();
+        insertSoftBreak(ed);
       } else if (e.key === 'Escape') {
         clearCopyMark();
         // 書くのをやめて、選んだだけの状態に戻す（ボックスは選んだまま。もう一度 Esc で選択を外す）
@@ -780,6 +762,7 @@ function textCtl(opts, onCommit) {
     // あれば、その場で書き込んで合わせる。無ければ、手を止めたときにまとめて書き込む
     ed.oninput = (e) => {
       clearTimeout(timer);
+      growFreeLive(ed);
       supportAvoidTyping();
       if (S.copyMark) drawCopyMark();
       dropTypedFont(ed);
@@ -876,10 +859,43 @@ function addUnderImg(path) {
   }
 }
 
+// Shift+Enter：段落の中の改行（<br class="soft">）を差し込み、カーソルをその直後に置く
+export function insertSoftBreak(ed) {
+  const D = ed.ownerDocument;
+  const sel = D.getSelection();
+  if (!sel.rangeCount) return;
+  const r = sel.getRangeAt(0);
+  r.deleteContents();
+  const br = D.createElement('br');
+  br.className = 'soft';
+  const z = D.createTextNode('​'); // 行末の改行を見えるようにするゼロ幅の文字（書き出すときに外す）
+  r.insertNode(z);
+  r.insertNode(br);
+  const nr = D.createRange();
+  nr.setStart(z, 1);
+  nr.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(nr);
+  ed.dispatchEvent(new Event('input'));
+}
+
+// 自由な位置のテキストボックス：打っているあいだも、ボックスの幅で折り返さずに右へ伸ばす（スライドの右端で折り返す）。
+// 書き込むと、ボックスがこの幅になる（freeFitSize）。回したボックスは、伸ばすと回す中心がずれるので、書き込むまで今の幅のまま
+function growFreeLive(ed) {
+  const b = S.inline?.ed === ed ? findBox(S.inline.path) : null;
+  if (!b || !isFreeText(b) || b.rotate) return;
+  const pad = parseBox((b.node || {}).padding ?? defaultPadding('text'), S.layout.unit);
+  const max = Math.max(0.01, S.layout.width - b.rect.x - pad.l - pad.r);
+  Object.assign(ed.style, { width: 'max-content', minWidth: '100%', maxWidth: `${max * S.ppu}px` });
+  const px = S.ppu * (S.view?.s || 1);
+  const r = ed.getBoundingClientRect();
+  placeIn(frameEl('sel'), { ...b.rect, w: Math.max(b.rect.w, r.width / px + pad.l + pad.r), h: Math.max(b.rect.h, r.height / px + pad.t + pad.b) });
+}
+
 // ブラウザは、日本語の字を消したすぐ後に打った字に、消した字のフォントを <font face> や style で付ける（英数字も日本語用のフォントで出る）。
 // 書く欄の中では字ごとのフォントを使わない（英数字は英語用、日本語は日本語用に決まる）ので、付いたものは外す。
 // 変換中にも呼ぶので、要素は消さずに指定だけを外す
-function dropTypedFont(ed) {
+export function dropTypedFont(ed) {
   for (const el of ed.querySelectorAll('font[face], [style*="font-family"]')) {
     el.removeAttribute('face');
     if (el.style.fontFamily) {
@@ -891,7 +907,7 @@ function dropTypedFont(ed) {
 
 // 変換中の字（data）に英数字があれば、カーソルのある日本語用の span を英語用のフォントにする（日本語の字は、英語用のフォントに無いので日本語用で出る）。
 // 変換中に要素を組み直すと変換が壊れるので、フォントだけを変え、確定したら（data が空）戻す
-function imeFont(ed, data) {
+export function imeFont(ed, data) {
   const cur = ed.ownerDocument.getSelection()?.anchorNode;
   const sp = (cur?.nodeType === 3 ? cur.parentElement : cur)?.closest?.('span.j');
   const latin = /[\u0021-\u024F]/.test(data || '');
@@ -902,7 +918,7 @@ function imeFont(ed, data) {
 // 書く欄の日本語の字だけを <span class="j">（日本語用のフォント）に入れ直す。
 // 日本語の字のすぐ後ろで半角の字を打つと、ブラウザはその字を span.j の中に入れるので、日本語用のフォントで表示されてしまう。
 // 打つたびに確かめ、ずれていれば組み直してカーソルを同じ位置に戻す（ずれていなければ何もしない）
-function fixJaSpans(ed) {
+export function fixJaSpans(ed) {
   const D = ed.ownerDocument;
   const ja = new RegExp(JA_CHARS.source);
   const allJa = new RegExp(`^(?:${JA_CHARS.source})$`);
@@ -2458,7 +2474,7 @@ export function toHex6(c) {
   return /^[0-9a-f]{6}$/i.test(s) ? s.toUpperCase() : null;
 }
 
-function serializeRich(root) {
+export function serializeRich(root) {
   const TAGS = { B: 'b', STRONG: 'b', I: 'i', EM: 'i', SUP: 'sup', SUB: 'sub' };
   const inline = (n) => {
     let out = '';
