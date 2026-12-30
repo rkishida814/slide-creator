@@ -4,7 +4,7 @@
 //   key   … どの欄か。書き換えのたびにパネルが作り直されても、開いたまま・同じ点を選んだままにするために使う
 // ボタンを押すと、1 色なら、その色から始まるグラデーションを付けて開く。もう一度押すと閉じるだけで、色は変えない
 import { DIRS, MIXES, defaultGrad, dirOf, formatGrad, gradAt, gradCSS, parseGrad, solidOf, svgRing } from '../src/core/gradient.js';
-import { btn, candColors, h, normColor, numEl, selectEl, trackPicker } from './state.js';
+import { btn, candColors, h, normColor, numEl, selectEl, trackPicker, usedGrads } from './state.js';
 
 // 色・グラデーション → CSS の background の値
 export const paintCSS = (v) => (parseGrad(v) ? gradCSS(v, 'bar') : normColor(v));
@@ -225,30 +225,44 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
   // el に乗せると、候補の色と「任意の色…」の一覧を出す。
   //   place(pop) … 一覧を置く、onPick(色) … 候補を押した、onAny() … 「任意の色…」を押した、
   //   again()    … 設定欄が作り直されたあとの、同じ役目の要素（一覧を出し直すため）、label … 一覧の頭に書く名前
-  function hoverCands(el, { place, onPick, onAny, again, label }) {
+  // grads なら、色の代わりに、このスライドで使っているグラデーションを並べる（無ければ、一覧を出さない）
+  function hoverCands(el, { place, onPick, onAny, again, label, grads }) {
     const pop = h('span', 'grad-cands');
-    if (label) pop.append(h('span', null, label));
-    for (const v of candColors()) {
-      const x = h('button', 'grad-cand');
-      x.type = 'button';
-      x.title = v;
-      x.style.background = v;
-      x.onclick = () => onPick(v);
-      pop.append(x);
-    }
+    // 並べるものは、出すたびに調べ直す
+    const fill = () => {
+      pop.innerHTML = '';
+      const list = grads ? candGrads() : candColors();
+      if (label) pop.append(h('span', null, label));
+      for (const v of list) {
+        const x = h('button', grads ? 'grad-tile' : 'grad-cand');
+        x.type = 'button';
+        if (grads) tileLook(x, v);
+        else {
+          x.title = v;
+          x.style.background = v;
+        }
+        x.onclick = () => {
+          if (grads) hide();
+          onPick(v);
+        };
+        pop.append(x);
+      }
+      if (any) pop.append(any);
+      return list.length > 0;
+    };
     let timer = null;
     const hide = () => {
       clearTimeout(timer);
       pop.classList.remove('open');
     };
-    const any = btn('任意の色…', () => {
+    const any = onAny && btn('任意の色…', () => {
       hide();
       onAny();
     });
-    any.className = 'grad-act';
-    pop.append(any);
+    if (any) any.className = 'grad-act';
     el.showCands = () => {
-      panel.querySelectorAll('.grad-cands.open').forEach((x) => x.classList.remove('open')); // 出すのは 1 つだけ
+      document.querySelectorAll('.grad-cands.open').forEach((x) => x.classList.remove('open')); // 出すのは 1 つだけ
+      if (!fill()) return;
       pop.classList.add('open');
       place(pop);
     };
@@ -264,7 +278,7 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
       // 色を選ぶ画面が開いているときに乗せ直したら、閉じてから候補を出す
       timer = setTimeout(() => {
         c.closePicker();
-        (el.isConnected ? el : again())?.showCands(); // 選びかけていた色を決めると、設定欄は作り直される
+        (el.isConnected ? el : again?.())?.showCands(); // 選びかけていた色を決めると、設定欄は作り直される
       }, 120);
     });
     pop.addEventListener('mouseenter', () => clearTimeout(timer));
@@ -292,15 +306,30 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     pop.style.top = `${r.bottom + hh + 4 > innerHeight ? r.top - hh : r.bottom}px`;
   }
 
-  function dirTile(d) {
-    const t = h('button', `grad-tile${d === dirOf(g, usage) ? ' on' : ''}`);
-    t.type = 'button';
-    t.title = DIR_LABEL[d];
-    const v = formatGrad({ ...g, dir: d });
+  // グラデーション v を、この欄で使ったときの見た目を、タイル t に付ける
+  function tileLook(t, v) {
     if (usage === 'ring') {
       t.innerHTML = `<svg viewBox="0 0 30 24">${svgRing(v, [[6, 5], [24, 5], [24, 19], [6, 19]], 5, 0)}</svg>`;
       t.style.background = '#fff';
     } else t.style.background = gradCSS(v, usage);
+  }
+  // このスライドで使っているグラデーション（多く使っている順）。この欄で使えない方向は、この欄の既定の方向にして、同じものは 1 つにまとめる
+  function candGrads() {
+    const count = new Map();
+    for (const v of usedGrads()) {
+      const x = parseGrad(v);
+      if (!x) continue;
+      const k = formatGrad({ ...x, dir: dirOf(x, usage) });
+      count.set(k, (count.get(k) || 0) + 1);
+    }
+    return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  }
+
+  function dirTile(d) {
+    const t = h('button', `grad-tile${d === dirOf(g, usage) ? ' on' : ''}`);
+    t.type = 'button';
+    t.title = DIR_LABEL[d];
+    tileLook(t, formatGrad({ ...g, dir: d }));
     t.onclick = () => {
       g.dir = d;
       commit();
@@ -350,5 +379,20 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
   };
   showBtn();
   draw();
-  return { btn: b, panel };
+  // ボタンに乗せると、使っているグラデーションを出す。押すと、それを付ける（設定欄は、開いていなければ開かない）
+  const wrap = h('span', 'grad-wrap');
+  const cands = hoverCands(b, {
+    grads: true,
+    label: '使用中',
+    place: (pop) => placePop(pop, b),
+    onPick: (v) => {
+      g = structuredClone(parseGrad(v));
+      delete g.r;
+      picked = 0;
+      commit();
+    },
+  });
+  cands.onmousedown = (e) => e.preventDefault(); // 文字の選択を保つ
+  wrap.append(b, cands);
+  return { btn: wrap, panel };
 }

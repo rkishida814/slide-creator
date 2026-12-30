@@ -203,14 +203,25 @@ export function colorEl(value, onCommit) {
 
 // いまのスライドで使っている色（多く使っている順。"#RRGGBB"）。文字の色・一部の文字の色・文字の下地・光彩・背景・枠線
 export function usedColors() {
-  const s = realSlide();
-  if (!s) return [];
   const count = new Map();
   const add = (c) => {
     if (isGrad(c)) return gradColors(c).forEach(add);
     const x = c && typeof c === 'string' ? toHex6(c) : null;
     if (x && x !== NO_COLOR.slice(1).toUpperCase()) count.set(x, (count.get(x) || 0) + 1);
   };
+  eachPaint(add);
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([x]) => `#${x}`);
+}
+// いまのスライドで使っているグラデーション（"gradient(…)"）を、使っている所の数だけ並べたもの
+export function usedGrads() {
+  const out = [];
+  eachPaint((c) => isGrad(c) && out.push(c));
+  return out;
+}
+// いまのスライドの、色を付けられる所すべての値を add に渡す
+function eachPaint(add) {
+  const s = realSlide();
+  if (!s) return;
   for (const e of s.elements || []) {
     if (e.type === 'text') {
       add(e.font?.color);
@@ -224,7 +235,6 @@ export function usedColors() {
       add(e.border?.color);
     }
   }
-  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([x]) => `#${x}`);
 }
 
 // 色を選ぶ所に並べる候補：このスライドで使っている色（多く使っている順）のあとに、決まった色
