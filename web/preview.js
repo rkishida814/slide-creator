@@ -433,7 +433,7 @@ function setupFrame() {
         return;
       }
     }
-    // 選んだ図形（ブロック矢印・四角）のつまみと、内側（動かす・矢じりで長さを変える）
+    // 選んだ図形（ブロック矢印・四角）のつまみと、内側（動かす）
     const sz = shapeZoneAt(e);
     if (sz) {
       e.preventDefault();
@@ -441,7 +441,7 @@ function setupFrame() {
         drag = { shape: startShape(sz, e), x: e.clientX, y: e.clientY, moving: false };
         return;
       }
-      const d0 = { box: sz.box, free: { end: null }, kids: [], p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
+      const d0 = { box: sz.box, head: sz.head, free: { end: null }, kids: [], p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
       d0.hold = setTimeout(() => drag === d0 && grabOn(d0), 200);
       drag = d0;
       return;
@@ -826,7 +826,7 @@ function setupFrame() {
       dragged = true;
       const { box, zone } = d.shape;
       if (d.moving && d.shape.now) return Promise.resolve(commitShape(d.shape)).then(() => select(box.path));
-      if (zone === 'length') S.shapeEdit = box.path; // 矢じりをクリック：矢じりの形のつまみを出す
+      if (zone === 'length') S.shapeEdit = box.path; // 先端のクリックも、矢じりのクリックと同じ
       return applyView();
     }
     if (d.axisFixed) {
@@ -902,6 +902,12 @@ function setupFrame() {
       const W = S.layout.width;
       const q = d.moving && Math.hypot(p.x - d.p0.x, p.y - d.p0.y) > W * 0.01 ? straightEnd(d.p0, p, e.shiftKey) : { x: d.p0.x + W * 0.12, y: d.p0.y };
       return addFree({ arrow: [d.p0.x, d.p0.y, q.x, q.y].map(round2), ...lineNext(S.lineKind) });
+    }
+    if (!d.moving && d.head) {
+      // 選んでいるブロック矢印の矢じりをクリック：矢じりの形のつまみを出す
+      dragged = true;
+      S.shapeEdit = d.box.path;
+      return applyView();
     }
     if (!d.moving) return;
     dragged = true;

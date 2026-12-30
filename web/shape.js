@@ -2,10 +2,10 @@
 // 選んだ図形（1 つだけ選んでいるとき）の、押した所ごとの動き：
 //   角 … 縦と横を自由に変える。Shift を押しながらだと縦横比を保つ（反対の角は動かない）
 //   四角の辺 … その辺だけを動かす
-//   ブロック矢印の軸の両側 … 軸の幅を、真ん中から対称に変える
-//   ブロック矢印の先端のつまみ・矢じり … ドラッグで全体の長さを変える（軸の端は動かない。軸の長さが 0 になると三角だけになる）。
-//     クリックすると矢じりの形のつまみが出て、矢じりの長さと幅を変えられる
-//   ブロック矢印の軸の端 … 先端を動かさずに、全体の長さを変える
+//   ブロック矢印の軸の両側のつまみ … 軸の幅を、真ん中から対称に変える
+//   ブロック矢印の先端のつまみ … ドラッグで全体の長さを変える（軸の端は動かない。軸の長さが 0 になると三角だけになる）。
+//     矢じりをクリックすると矢じりの形のつまみが出て、矢じりの長さと幅を変えられる
+//   ブロック矢印の軸の端のつまみ … 先端を動かさずに、全体の長さを変える
 //   そのほかの内側 … 図形を動かす
 // 回した図形では、回す前の向きに直した位置で考え、書き込むときに真ん中の位置を回して戻す
 import { SHAPE_LABEL } from '../src/core/layout.js';
@@ -89,6 +89,16 @@ const wingsOf = (b) => {
   const { L, T } = shapeSpan(b.rect, b.geom.dir);
   return [0, T].map((v) => shapeFromUV(b.rect, b.geom.dir, L - b.geom.head, v));
 };
+// ブロック矢印のつまみ：先端と軸の端（長さ）、軸の両側（幅）。描いた所だけがつかめる（ほかの所は、図形を動かす）。
+// 軸が短くて、ほかのつまみと重なるときは、軸の両側のつまみを出さない
+function gripsOf(b) {
+  const g = b.geom;
+  const { L, T } = shapeSpan(b.rect, g.dir);
+  const at = (u, v) => shapeFromUV(b.rect, g.dir, u, v);
+  const out = [{ zone: 'length', at: at(L, T / 2) }, { zone: 'tail', at: at(0, T / 2) }];
+  if (L - g.head > pxToUnit(30)) for (const k of [0, 1]) out.push({ zone: 'shaft', k, at: at((L - g.head) / 2, T / 2 + ((k ? 1 : -1) * g.shaft) / 2) });
+  return out;
+}
 // 点が、ブロック矢印の矢じりの中か
 export function onHead(b, p) {
   if (!isShape(b) || b.geom.kind !== 'arrow') return false;
@@ -114,7 +124,7 @@ export function shapeZoneAt(e) {
   const u = unrot(b, p);
   const r = b.rect;
   const g = b.geom;
-  const near = (q) => Math.hypot(u.x - q[0], u.y - q[1]) <= pxToUnit(8);
+  const near = (q) => Math.hypot(u.x - q[0], u.y - q[1]) <= pxToUnit(g.kind === 'arrow' ? 6 : 8);
   if (editing(b)) {
     const i = wingsOf(b).findIndex(near);
     if (i >= 0) return { box: b, zone: 'wing', k: i };
@@ -125,19 +135,15 @@ export function shapeZoneAt(e) {
     const k = edgeAt(r, u, out);
     if (k) return { box: b, zone: 'edge', k };
   } else {
-    const { L, T } = shapeSpan(r, g.dir);
-    const [a, v] = shapeToUV(r, g.dir, u.x, u.y);
-    if (near(shapeFromUV(r, g.dir, L, T / 2))) return { box: b, zone: 'length' }; // 先端のつまみ
-    if (a >= -out && a <= Math.min(out, L / 6) && Math.abs(v - T / 2) <= g.shaft / 2) return { box: b, zone: 'tail' };
-    const d = Math.abs(v - T / 2) - g.shaft / 2; // 軸の側面から外へ出た量
-    if (a >= 0 && a < L - g.head && d <= out && d >= -Math.min(out, g.shaft / 6)) return { box: b, zone: 'shaft', k: v < T / 2 ? 0 : 1 };
+    const hit = gripsOf(b).find((x) => near(x.at));
+    if (hit) return { box: b, zone: hit.zone, k: hit.k };
   }
   // 中を押したとき。上に別の自由な位置の要素が重なっていれば、そちらを優先する
   if (!inPoly(shapePts(r, g), u.x, u.y)) return null;
   const bs = curSlide().boxes;
   const top = freeAt(curSlide(), p.x, p.y);
   if (top && bs.indexOf(top) > bs.indexOf(b)) return null;
-  return { box: b, zone: onHead(b, p) ? 'length' : 'move' };
+  return { box: b, zone: 'move', head: onHead(b, p) };
 }
 // 押した所のカーソル（回した向きに合わせる）
 export function shapeCursor(z) {
@@ -240,9 +246,7 @@ export function drawShapeHandles() {
     if (r.w > pxToUnit(30)) mids.push([cx, r.y], [cx, r.y + r.h]);
     if (r.h > pxToUnit(30)) mids.push([r.x, cy], [r.x + r.w, cy]);
   } else {
-    const { L, T } = shapeSpan(r, g.dir);
-    mids.push(shapeFromUV(r, g.dir, L, T / 2), shapeFromUV(r, g.dir, 0, T / 2)); // 先端と軸の端：長さ
-    if (L - g.head > pxToUnit(30)) for (const s of [-1, 1]) mids.push(shapeFromUV(r, g.dir, (L - g.head) / 2, T / 2 + (s * g.shaft) / 2));
+    mids.push(...gripsOf(b).map((x) => x.at));
   }
   const dot = ([x, y]) => `<circle cx="${x}" cy="${y}" r="${pxToUnit(5.5)}" fill="#facc15" stroke="#92400e" stroke-width="${sw}"/>`;
   const marks = [...Object.values(cornersOf(r)).map((q) => sq(q, 9)), ...mids.map((q) => sq(q, 7)), ...(editing(b) ? wingsOf(b).map(dot) : [])];
