@@ -6,7 +6,7 @@ import { setProp } from './edit.js';
 import { samplePts } from '../src/core/linegeom.js';
 import { S, $, curSlide, findBox, freeOnly, status } from './state.js';
 import { canvasPoint, placeIn, applyView, setSel, select, hover, shiftBox, isLeaf } from './preview.js';
-import { setTool, showGhost, normRect, isFreeText, arrowEl, movedPts, clampFree, groupChildrenOf, groupOfSel, evenPlanOf } from './canvas-ops.js';
+import { setTool, showGhost, normRect, isFreeText, arrowEl, movedPts, clampFree, groupChildrenOf, groupOfSel, evenPlanOf, splitDelete } from './canvas-ops.js';
 import { round2 } from './history-split.js';
 import { pickAt } from './layers-export.js';
 import { renderProps } from './props.js';
@@ -102,7 +102,7 @@ export async function nudgeObjs(dx, dy) {
 // 分割の中のボックスもいっしょに選んでいれば、それだけを選んで消したときと同じく、中身を空にする（empty(ボックスの並び)：書き換えたファイル名を返す）
 export async function removeObjs(empty) {
   const fixed = selBoxes().filter((b) => !b.free);
-  const boxes = selBoxes().filter((b) => b.free && b.src);
+  const { empty: keep, drop: boxes } = splitDelete(selBoxes().filter((b) => b.free && b.src)); // グループのテキストボックスは、文字だけを消して残す
   const bars = sbSelList();
   const files = new Set();
   for (const p of bars) {
@@ -111,6 +111,10 @@ export async function removeObjs(empty) {
     files.add(b.src.file);
   }
   for (const f of empty(fixed)) files.add(f);
+  for (const b of keep) {
+    setProp(S.files[b.src.file].doc, b.src.path, 'text', '');
+    files.add(b.src.file);
+  }
   // 後ろの番号から消して、番号がずれないようにする
   const no = (b) => b.src.path[b.src.path.length - 1];
   for (const b of boxes.sort((a, c) => no(c) - no(a))) {
@@ -120,7 +124,7 @@ export async function removeObjs(empty) {
   S.sbSel = [];
   setSel([]);
   await sbWriteFiles(files);
-  status(`${boxes.length + bars.length} 個を消し${fixed.length ? `、${fixed.length} 個のボックスを空にし` : ''}ました（⌘Z で戻せます）`);
+  status(`${boxes.length + bars.length} 個を消し${fixed.length + keep.length ? `、${fixed.length + keep.length} 個のボックスを空にし` : ''}ました（⌘Z で戻せます）`);
 }
 
 // ---- 揃える（混ざった選択）。基準（alignBaseKey）に、ほかを動かす。スケールバーは、バーの線の位置で合わせる

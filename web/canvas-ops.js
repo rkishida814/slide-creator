@@ -1593,6 +1593,20 @@ export function nudgeFree(box, dx, dy, alone = false) {
   if (Math.abs(m.dx) < 1e-9 && Math.abs(m.dy) < 1e-9) return;
   return moveFreeGroup(box, m.dx, m.dy);
 }
+// グループに入っているテキストボックス（画像ボックス・画像の入ったものは除く）で、文字が無いか
+const groupText = (b) => isFreeText(b) && !b.node?.image_box && ['text', 'empty'].includes(b.kind) && groupMates(b).length > 0;
+const noText = (b) => {
+  const t = String(b.node?.text ?? '');
+  return !t.replace(/<[^>]*>/g, '').replace(/\u200b/g, '').trim() && !/<li/.test(t);
+};
+export const isEmptyGroupText = (b) => groupText(b) && noText(b);
+// Delete で、自由な位置の要素 boxes のうち、文字だけを消してボックスを残すもの（empty）と、要素ごと消すもの（drop）。
+// 文字のあるグループのテキストボックスは、残して空にする。それをいっしょに選んでいるあいだは、すでに空のものも残す。
+// 空のものだけを選んでいるときは、要素ごと消す
+export function splitDelete(boxes) {
+  const empty = boxes.filter((b) => groupText(b) && !noText(b));
+  return { empty, drop: boxes.filter((b) => !empty.includes(b) && !(empty.length && groupText(b))) };
+}
 export function removeFree(box) {
   const { file, path } = box.src;
   // 確認は出さない（⌘Z で戻せる）

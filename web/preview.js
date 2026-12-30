@@ -10,7 +10,7 @@ import { sbRelXY } from '../src/core/scalebar.js';
 import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, freeOnly, realSlide } from './state.js';
 import { markGraphBusy } from './loader.js';
 import { textNeed, fitTextBelow, growDown, freeFitSize, freeFitPairs, fitImageBelow, imageHasGap, pruneThinEmpty } from './autofit.js';
-import { setTool, oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, resizedRect, pxToUnit, slidePlan, slideWhyNot, evenMovesFor, childRail, clampFree, railDelta, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
+import { setTool, oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, resizedRect, pxToUnit, slidePlan, slideWhyNot, evenMovesFor, childRail, isEmptyGroupText, clampFree, railDelta, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
 import { closeSplitGrid, fileChanged, within, rowSwapPlan, rowDropTarget, edit, round2, swapRows, editMany, canRemove } from './history-split.js';
 import { renderProps, hasFiles, imageDropTarget, dropImage, sizeCtrl, snapCoverHeights, commonAncestor, selectionUnit } from './props.js';
 import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, isArmed, armInline, startInline, placeCaret, releaseFit, syncSupport } from './inline-support.js';
@@ -139,6 +139,7 @@ body { background: transparent !important; overflow: auto; margin: 0; }
 section.slide { position: absolute; left: 0; top: 0; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
 .sel, .drop, .hov, .grab { position: absolute; pointer-events: none; display: none; }
 .hov { z-index: 9; }
+.gempty { position: absolute; pointer-events: none; z-index: 7; background: rgba(37, 99, 235, .12); }
 .sel { z-index: 10; }
 .grpsel { position: absolute; pointer-events: none; display: none; z-index: 9; }
 .rotk { position: absolute; pointer-events: none; display: none; z-index: 13; }
@@ -1278,6 +1279,20 @@ export function placeIn(el, rect, rot = 0) {
   Object.assign(el.style, { left: `${rect.x * ppu}px`, top: `${rect.y * ppu}px`, width: `${rect.w * ppu}px`, height: `${rect.h * ppu}px`, transformOrigin: 'center', transform: rot ? `rotate(${rot}deg)` : '' });
 }
 
+// グループの、文字の無いテキストボックス：何も見えなくなるので、ある所を青く示す（選んでいるものは、選んだ印が出るので除く）。書き出しには出ない
+function markEmptyGroup(sec, s) {
+  for (const el of sec.querySelectorAll('.gempty')) el.remove();
+  if (S.layer !== 'main') return;
+  for (const b of curSlide().boxes) {
+    if (!isEmptyGroupText(b) || (S.sel || []).includes(b.path)) continue;
+    const el = sec.ownerDocument.createElement('div');
+    el.className = 'gempty';
+    el.dataset.path = b.path; // ドラッグ中、ほかのボックスといっしょにずれるように（shiftBox）
+    sec.append(el);
+    placeIn(el, b.rect, b.rotate || 0);
+    el.style.outline = `${1.5 / s}px dashed rgba(37, 99, 235, .7)`;
+  }
+}
 export function frameEl(cls) {
   return $('#frame').contentDocument?.querySelector(`section.slide .${cls}`);
 }
@@ -1495,6 +1510,7 @@ export function applyView() {
   S.view = { s, offX, offY, r: { x: 0, y: 0 } };
   const selRect = S.dragSel?.rect || selectionViewRect();
 
+  markEmptyGroup(sec, s);
   const selEl = sec.querySelector('.sel');
   // 複数選んだときは、全部を囲む枠は描かない（1 つずつの枠を出す。囲む枠は、間の範囲まで選んだように見える）
   const baseKey = alignBaseKey();

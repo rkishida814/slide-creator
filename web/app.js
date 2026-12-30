@@ -10,7 +10,7 @@ import { curSlide, S, findBox, status, $ } from './state.js';
 import { openSource, anyDirty, rebuild } from './loader.js';
 import { select, applyView, isLeaf, setSel, alignFree, selectionViewRect, setZoom, onZoomKey, renderPreview } from './preview.js';
 import './autofit.js';
-import { finishCurve, setTool, nudgeFree, removeFree, groupSelCheck, canMakeGroup, isFreeText, evenAxes, makeGroup, addGroupChild, leaveGroup, toggleEven } from './canvas-ops.js';
+import { finishCurve, setTool, nudgeFree, removeFree, splitDelete, groupSelCheck, canMakeGroup, isFreeText, evenAxes, makeGroup, addGroupChild, leaveGroup, toggleEven } from './canvas-ops.js';
 import { redo, undo, fileChanged, within, openSplitGrid, mergeSelection, dupPlan, duplicateRow, removeSelection } from './history-split.js';
 import { openGraphEdit, cropDialog, copySelection, pasteSelection, renderProps } from './props.js';
 import { startInline, caretAtEnd, caretAtStart, armInline, beginTyping, isArmed, edFocused, releaseFit } from './inline-support.js';
@@ -293,17 +293,24 @@ const CLEAR_KEYS = ['image', 'image_padding', 'image_border', 'image_brightness'
 function clearSelection() {
   if (S.layer === 'main' && sbSelList().length) return removeObjs(emptyBoxes); // スケールバー（いっしょに選んだボックス・線も）
   const one = S.selected ? findBox(S.selected) : null;
-  if (one?.free) return removeFree(one); // 自由な位置の要素は、要素ごと消す
+  // グループのテキストボックスに文字があるときは、文字だけを消し、ボックスは残す
+  if (one?.free && (S.sel || []).length === 1 && !splitDelete([one]).empty.length) return removeFree(one); // 自由な位置の要素は、要素ごと消す
   // 自由な位置の要素だけをいくつも選んでいたら、まとめて消す（後ろの番号から消して、番号がずれないようにする）
   const frees = (S.sel || []).map(findBox).filter(Boolean);
-  if (frees.length > 1 && frees.every((b) => b.free && b.src)) {
+  if (frees.length && frees.every((b) => b.free && b.src)) {
     const files = new Set();
-    for (const b of [...frees].sort((a, c) => c.src.path[c.src.path.length - 1] - a.src.path[a.src.path.length - 1])) {
+    const { empty, drop } = splitDelete(frees);
+    for (const b of empty) {
+      setProp(S.files[b.src.file].doc, b.src.path, 'text', '');
+      files.add(b.src.file);
+    }
+    for (const b of [...drop].sort((a, c) => c.src.path[c.src.path.length - 1] - a.src.path[a.src.path.length - 1])) {
       S.files[b.src.file].doc.deleteIn(b.src.path);
       files.add(b.src.file);
     }
-    setSel([]);
-    return Promise.all([...files].map((f) => fileChanged(f))).then(() => status(`${frees.length} 個を消しました（⌘Z で戻せます）`));
+    if (drop.length) setSel([]); // 消すと、後ろの要素の番号がずれるため
+    const msg = [empty.length ? `${empty.length} 個のテキストボックスを空にしました（ボックスごと消すには、もう一度 Delete）` : '', drop.length ? `${drop.length} 個を消しました（⌘Z で戻せます）` : ''].filter(Boolean).join('。');
+    return Promise.all([...files].map((f) => fileChanged(f))).then(() => status(msg));
   }
   const targets = emptyTargets((S.sel || []).map(findBox).filter(Boolean));
   if (!targets.length) return;
