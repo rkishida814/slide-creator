@@ -19,7 +19,7 @@ import { pref, setPref } from './editor-prefs.js';
 import { $, S, findBox, freeOnly, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
-import { fitBoxesToCrop } from './boxfit.js';
+import { fitBoxesToCrop, imageView } from './boxfit.js';
 import { setSplitBelowMany, imageHasGap, fitImagesBelow, splitOffEnd, fitImageBelow } from './autofit.js';
 import { arrowFields, isFreeText, isEmptySpace } from './canvas-ops.js';
 import { edit, round2, fileChanged, splitEntries, round4, within, plain, retryAfterTranspose, writeEntries, setChildCount, editMany, withImageAlign } from './history-split.js';
@@ -1704,6 +1704,8 @@ export async function cropDialog(box, node, el) {
     rotate: isGraphSrc(node.image) ? undefined : spinOf(node),
     // グラフは、ボックスの形に合わせて描き直されるので、ボックスをトリミングに合わせることはできない
     boxFitOpt: !isGraphSrc(node.image),
+    // 自由な位置の画像は、いつも「幅・高さを変える」で開く
+    boxFitFixed: box.free ? 'wh' : null,
     graphSwitch: isGraphSrc(node.image),
     // 背景の削除（グラフは描き直されるので、対象にしない）
     cutout: isGraphSrc(node.image) ? undefined : { marks: marks0, url: cutURL, edit: (marks, crop) => openCut({ src: String(node.image), url: url0, turn, crop, marks }) },
@@ -1760,6 +1762,8 @@ export async function cropDialog(box, node, el) {
     const b = findBox(p);
     if (el && b) before.set(p, { disp: el.rect, cell: el.cell, crop: Array.isArray(b.node?.crop) && b.node.crop.length === 4 ? b.node.crop.map(Number) : [0, 0, 1, 1] });
   }
+  const views = result.boxFit === 'wh' ? new Map(cropPaths.map((p) => [p, imageView(findBox(p))])) : null;
+  if (views?.get(box.path)) views.get(box.path).mul = result.boxScale || 1;
   await editMany(box, pairs);
   if (result.scalebar && !curSlide().elements.some((e) => e.type === 'scalebar' && e.path === box.path)) {
     status('スケールバーがトリミングの範囲の外にあるので、スライドには表示しません（表示するには、トリミング画面でバーを範囲の中へ動かしてください）');
@@ -1771,11 +1775,14 @@ export async function cropDialog(box, node, el) {
   }
   // ボックスの縦横比をトリミングに合わせる（ほかの画像にもトリミングを適用したなら、それらも）
   const isOther = (b) => b.kind === 'image' && b.src?.mode === 'direct' && b.node && typeof b.node === 'object' && b.node.image != null;
-  const { total, failed } = await fitBoxesToCrop(box.path, result.boxFit, result.cropAll ? (b) => b.path === box.path || isOther(b) : null);
+  const { total, failed, reduced } = await fitBoxesToCrop(box.path, result.boxFit, result.cropAll ? (b) => b.path === box.path || isOther(b) : null, views);
   // 合わせられなかった画像は、トリミングだけを当てたときと同じ扱いにする
   await keepCroppedInPlace(failed.filter((p) => cropPaths.includes(p)), before);
-  if (!failed.length) return;
-  const side = result.boxFit === 'w' ? '高さ' : '幅';
+  if (!failed.length) {
+    if (reduced) status('そのままの大きさではスライドに入らないので、スライドに入る大きさに縮めました');
+    return;
+  }
+  const side = { w: '高さ', h: '幅', wh: '幅・高さ' }[result.boxFit];
   status(`トリミングは適用しましたが、${total > 1 ? `${total} 個のうち ${failed.length} 個の` : ''}ボックスは${side}をトリミングに合わせられませんでした（広げるのに使える空きのボックスが足りないか、行×列のマス目の中にあります）。`, true);
 }
 

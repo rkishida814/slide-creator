@@ -8,7 +8,7 @@ import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_
 const $ = (s) => document.querySelector(s);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, sbLast, sbSpot, sbPages = [], scaleRefs = [], otherImages = 0, cropFrom = [], rotate, boxFitOpt = false, graphSwitch = false, cutout }) {
+export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, coverAspect, cellPt, coverPt, align = 'center', valign = 'middle', fit, fitOpts, scalebar, ptPerNatural, sbPresets, sbLast, sbSpot, sbPages = [], scaleRefs = [], otherImages = 0, cropFrom = [], rotate, boxFitOpt = false, boxFitFixed = null, graphSwitch = false, cutout }) {
   const dlg = $('#crop-dialog');
   const areaEl = $('#crop-area');
   const img = $('#crop-img');
@@ -18,11 +18,13 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
   $('#crop-src').textContent = src;
   // 「ボックスと同じ縦横比」は、利用者が押したときだけ変わる。開いたときは入れない（保存してある範囲を変えないため）
   lock.checked = false;
-  // ボックスの縦横比をトリミングに合わせる：none（変えない）/ w（幅を固定して高さを変える）/ h（高さを固定して幅を変える）。
+  // ボックスの縦横比をトリミングに合わせる：none（変えない）/ w（幅を固定して高さを変える）/ h（高さを固定して幅を変える）/
+  // wh（幅・高さを変える：画像の大きさを保ち、残した範囲をそのままボックスにする）。
+  // boxFitFixed を渡したときは、いつもその値で開き、前回の選択は使わず、覚えもしない
   // 「ボックスと同じ縦横比」とは合わせる向きが逆なので、片方を使っているあいだは、もう片方を押せなくする
   const boxSel = $('#crop-boxfit');
-  const boxSaved = boxFitOpt ? pref('crop_box_fit') : null;
-  boxSel.value = boxSaved === 'w' || boxSaved === 'h' ? boxSaved : 'none';
+  const boxSaved = boxFitOpt ? boxFitFixed || pref('crop_box_fit') : null;
+  boxSel.value = ['w', 'h', 'wh'].includes(boxSaved) ? boxSaved : 'none';
   $('#crop-boxfit-row').hidden = !boxFitOpt;
   const syncRatio = () => {
     lock.disabled = boxSel.value !== 'none';
@@ -90,20 +92,25 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
   const scaleMsg = $('#sb-scale-msg');
   scaleMsg.textContent = '';
   // いまの範囲と収め方で、スライドの上の 1 pt が元画像の何画素か（の逆数：元画像の 1 画素が何 pt か）
-  const ptPerNatNow = () => {
+  const ptPerNatNow = (box = boxSel.value, how = fitSel.value) => {
     if (!cellPt) return ptPerNatural;
+    if (box === 'wh') return whK;
     const sw = (r - l) * natural.w;
     const sh = (b - t) * natural.h;
     // ボックスを範囲に合わせるときは、固定する側の長さで決まる
-    if (boxSel.value === 'w') return cellPt.w / sw;
-    if (boxSel.value === 'h') return cellPt.h / sh;
-    if (fitSel.value === 'cover') {
+    if (box === 'w') return cellPt.w / sw;
+    if (box === 'h') return cellPt.h / sh;
+    if (how === 'cover') {
       const c = coverPt || cellPt;
       return Math.max(c.w / sw, c.h / sh);
     }
-    if (fitSel.value === 'stretch') return cellPt.w / sw;
+    if (how === 'stretch') return cellPt.w / sw;
     return Math.min(cellPt.w / sw, cellPt.h / sh);
   };
+  // 「幅・高さを変える」のときの、元画像の 1 画素の大きさ（pt）。範囲を変えても、開いたときの大きさのまま。
+  // 「他画像のスケールに合わせて拡大縮小」では、範囲の代わりにこちらを変える
+  const whK0 = ptPerNatNow('none', fit);
+  let whK = whK0;
 
   // 枠の縦横比（px の比）を、割合の空間での比に直す：(幅の割合 × W) / (高さの割合 × H) = cellAspect
   // 「ボックスいっぱいに広げる」では、既定の余白を付けない枠の縦横比を使う
@@ -856,6 +863,14 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     const mpp = metersPerPx(calib);
     const now = ptPerNatNow();
     if (!mpp || !now || !(ref.ptPerMeter > 0)) return;
+    if (boxSel.value === 'wh') {
+      // 範囲は変えず、ボックスごと拡大縮小する
+      scaleMsg.textContent = '';
+      whK = ref.ptPerMeter * mpp;
+      draw();
+      drawSB();
+      return;
+    }
     const f = now / (ref.ptPerMeter * mpp);
     const w = (r - l) * f;
     const h = (b - t) * f;
@@ -1179,7 +1194,10 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
   // この画面の中の「元に戻す」（⌘Z）・「やり直す」（⇧⌘Z）。トリミングの範囲・スケールバーの位置・長さ・見た目を、操作ごとに記録する
   const hist = [];
   const fwd = [];
-  const snap = () => JSON.stringify({ c: [l, t, r, b], a: [ang, ox, oy], sb, calib, calibLocked, copiedCalib, tgt: cropTarget, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, box: boxSel.value, fit: fitSel.value, on: !sbTools.hidden, cut, cv: calibView, cf: calibFrom, bh: barHome, as: autoSpot });
+  const snap = () => JSON.stringify({ c: [l, t, r, b], a: [ang, ox, oy], sb, calib, calibLocked, copiedCalib, tgt: cropTarget, lk: sbOK ? look() : null, len: lenStr(), lock: lock.checked, box: boxSel.value, whK, fit: fitSel.value, on: !sbTools.hidden, cut, cv: calibView, cf: calibFrom, bh: barHome, as: autoSpot });
+  // 範囲・角度・収め方・大きさを変えたか。はじめから「幅・高さを変える」で開いたとき、スケールバーだけを直してもボックスが変わらないようにする
+  const rangeNow = () => JSON.stringify([[l, t, r, b].map(r3), ang, fitSel.value, whK]);
+  let rangeAtOpen = '';
   let cur = null;
   let nudging = false;
   const commit = () => {
@@ -1226,6 +1244,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     setTarget(o.tgt || 'crop', false);
     lock.checked = o.lock;
     boxSel.value = o.box;
+    whK = o.whK;
     fitSel.value = o.fit;
     syncRatio();
     draw();
@@ -1292,6 +1311,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
       draw();
       drawSB();
     }
+    rangeAtOpen = rangeNow();
     dlg.returnValue = '';
     dlg.showModal();
     setTarget('crop', true);
@@ -1371,11 +1391,11 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
       window.removeEventListener('pointerup', onSbUp);
       const v = dlg.returnValue;
       if (v === 'ok') {
-        if (boxFitOpt) setPref('crop_box_fit', boxSel.value);
+        if (boxFitOpt && !boxFitFixed) setPref('crop_box_fit', boxSel.value);
         const r5 = (v) => Math.round(v * 1e5) / 1e5;
         const rd = ang ? r5 : r3; // 回しているときは、丸めで端に欠けが出ないように細かく書く
         const full = l <= 0.0005 && t <= 0.0005 && r >= 0.9995 && b >= 0.9995;
-        resolve({ crop: full ? 'clear' : [rd(l), rd(t), rd(r), rd(b)], rotate: rotate === undefined ? undefined : ang, fit: fitSel.value, scalebar: sbResult(), sbSpot: sbOK && sb ? spotNow() : null, sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, boxFit: boxSel.value, cutout: cutout ? cut : undefined });
+        resolve({ crop: full ? 'clear' : [rd(l), rd(t), rd(r), rd(b)], rotate: rotate === undefined ? undefined : ang, fit: fitSel.value, scalebar: sbResult(), sbSpot: sbOK && sb ? spotNow() : null, sbLook: sbLook(), sbAll: sbOK && allChk.checked, cropAll: cropAllChk.checked, boxFit: boxFitFixed === boxSel.value && rangeNow() === rangeAtOpen ? 'none' : boxSel.value, boxScale: whK / whK0, cutout: cutout ? cut : undefined });
       } else if (v === 'graph') resolve({ switchTo: 'graph' });
       else resolve(null);
     };
