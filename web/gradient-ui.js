@@ -28,7 +28,10 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
   b.append(chip, '▾');
   const panel = h('div', 'grad-panel');
   // 欄（数値・色・プルダウン）のほかを押しても、文字の選択を外さない
-  panel.onmousedown = (e) => !e.target.closest('input, select') && e.preventDefault();
+  // （この関数から false を返すと、ブラウザは押した操作を取り消し、色の画面もプルダウンも開かなくなる。何も返さないこと）
+  panel.onmousedown = (e) => {
+    if (!e.target.closest('input, select')) e.preventDefault();
+  };
   let g = parseGrad(value) && structuredClone(parseGrad(value));
   if (g) delete g.r;
 
@@ -111,7 +114,11 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
       k.onclick = () => {
         picked = i;
         draw();
-        if (!moved) panel.querySelector('input[type=color]')?.click();
+        if (moved) return;
+        // キー入力がプレビューに向いたままだと、ブラウザは色を選ぶ画面を開かない。先に欄へ向ける
+        const ci = panel.querySelector('input[type=color]');
+        ci.focus();
+        ci.click();
       };
       bar.append(k);
     });
@@ -124,6 +131,12 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     c.setAttribute('list', refreshColorList());
     c.value = colorOf(picked);
     c.title = '選んだ点の色';
+    // 色の画面で色を動かしているあいだも、帯と点に出す（図に書くのは、色を決めたとき）
+    c.oninput = () => {
+      s.c = c.value.toUpperCase();
+      paint();
+      bar.querySelectorAll('.grad-stop').forEach((x, i) => (x.style.background = colorOf(i)));
+    };
     c.onchange = () => {
       s.c = c.value.toUpperCase();
       commit();

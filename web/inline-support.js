@@ -368,13 +368,7 @@ function textCtl(opts, onCommit) {
       },
     });
     row.append(h('span', null, 'ほかの色'), pick, gf.btn);
-    menu.append(row, gf.panel, iconBtn('rich-item', '文字の色を元に戻す', '付けた色・グラデーションをすべてやめる', () => {
-      close();
-      if (!sel) return opts.onBoxColor?.(undefined);
-      restoreSel();
-      applyColor(NO_COLOR);
-      tellSel();
-    }));
+    menu.append(row, gf.panel);
   });
   // ▾ は出さず、A を押して色のメニューを開く（A を ▾ の位置に置き、メニューを A の下に開く）
   colorArrow = colorDrop.querySelector('.rich-arrow');
@@ -2594,7 +2588,7 @@ function afterMark(br) {
   return !!p?.classList?.contains('sb');
 }
 
-// 「文字の色を元に戻す」で一時的に付ける色（書き出すときに色の印ごと外す）
+// 色が付いていないことを表す色（書き出すときに色の印ごと外す）
 export const NO_COLOR = '#010203';
 // "rgb(r, g, b)" や "#rgb" を "RRGGBB" にする
 export function toHex6(c) {
