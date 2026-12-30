@@ -19,8 +19,9 @@ const TILES = ['left-up', 'up', 'right-up', 'left', 'center', 'right', 'left-dow
 
 let open = null; // 開いている欄の key
 let picked = 0; // 選んでいる点（何番目か）
-// 最後に押した位置。押すと設定欄が作り直され、マウスを動かしていなくても「乗せた」と知らされるので、乗せ直したのと見分ける
-let pressAt = null;
+// 押したあと、まだマウスが外れていないか。押すと設定欄が作り直され、乗ったままなのに「乗せた」と知らされるので、
+// 本当に外れて乗せ直したのと見分ける（手は押すあいだにも少し動くので、位置では見分けられない）
+let staying = false;
 
 export function gradField({ key, usage, value, onCommit, onResize }) {
   const b = h('button', 'grad-btn');
@@ -96,8 +97,6 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
       k.onpointerdown = (e) => {
         if (e.button) return;
         wasOpen = i === picked && !!panel.querySelector('input[type=color]')?.pickerOpen();
-        picked = i;
-        bar.querySelectorAll('.grad-stop').forEach((x) => x.classList.toggle('on', x === k));
         const p0 = s.p;
         moved = false;
         k.setPointerCapture(e.pointerId);
@@ -113,12 +112,17 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
           if (s.p !== p0) commit();
         };
       };
+      // この点を選ぶ。帯と点は作り直さず、下の設定だけを替える
+      // （押した点ごと作り直すと、乗ったままなのに「乗せた」と知らされ、開いた色の画面を閉じてしまう）
+      const choose = () => {
+        picked = i;
+        bar.querySelectorAll('.grad-stop').forEach((x) => x.classList.toggle('on', x === k));
+        drawRest();
+      };
       // 動かさずに押したら、その点の色を選ぶ画面を開く
       k.onclick = () => {
-        picked = i;
-        draw();
-        if (moved || wasOpen) return;
-        openPicker();
+        choose();
+        if (!moved && !wasOpen) openPicker();
       };
       bar.append(k, hoverCands(k, {
         label: nameOf(i),
@@ -134,77 +138,87 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
           commit();
         },
         onAny: () => {
-          picked = i;
-          draw();
+          choose();
           openPicker();
         },
         again: () => panel.querySelectorAll('.grad-stop')[i],
       }));
     });
-    // 選んでいる点
-    const s = g.stops[picked];
-    const isEnd = picked === 0 || picked === last;
-    const row1 = h('div', 'grad-row');
-    const c = document.createElement('input');
-    c.type = 'color';
-    c.setAttribute('list', refreshColorList());
-    c.value = colorOf(picked);
-    // 色の画面で色を動かしているあいだも、帯と点に出す（図に書くのは、色を決めたとき）
-    c.oninput = () => {
-      s.c = c.value.toUpperCase();
-      paint();
-      bar.querySelectorAll('.grad-stop').forEach((x, i) => (x.style.background = colorOf(i)));
-    };
-    c.onchange = () => {
-      s.c = c.value.toUpperCase();
-      commit();
-    };
-    trackPicker(c);
-    row1.append(h('span', null, nameOf(picked)), c, hoverCands(c, {
-      place: (pop) => placePop(pop, c),
-      onPick: (v) => {
-        s.c = v;
-        commit();
-      },
-      onAny: openPicker,
-      again: () => panel.querySelector('input[type=color]'),
-    }));
-    if (!isEnd) {
-      const p = numEl(Math.round(s.p * 100), '', (v) => {
-        const lo = g.stops[picked - 1].p + 0.01;
-        const hi = g.stops[picked + 1].p - 0.01;
-        if (v === '' || !Number.isFinite(+v)) return draw();
-        s.p = Math.max(lo, Math.min(hi, +v / 100));
-        commit();
-      }, 1);
-      p.title = '点の位置';
-      const act = (label, title, fn, on) => {
-        const x = btn(label, fn);
-        x.className = 'grad-act';
-        x.title = title;
-        x.disabled = !!on;
-        return x;
+    // 選んでいる点と、補間・方向
+    const rest = h('div', 'grad-rest');
+    const drawRest = () => {
+      rest.innerHTML = '';
+      const s = g.stops[picked];
+      const isEnd = picked === 0 || picked === last;
+      const row1 = h('div', 'grad-row');
+      const c = document.createElement('input');
+      c.type = 'color';
+      c.setAttribute('list', refreshColorList());
+      c.value = colorOf(picked);
+      // 色の画面で色を動かしているあいだも、帯と点に出す（図に書くのは、色を決めたとき）
+      c.oninput = () => {
+        s.c = c.value.toUpperCase();
+        paint();
+        bar.querySelectorAll('.grad-stop').forEach((x, i) => (x.style.background = colorOf(i)));
       };
-      row1.append(p, h('span', null, '%'),
-        act('自動の色', '両どなりの点の、ちょうど中間の色に戻す', () => {
-          s.c = null;
+      c.onchange = () => {
+        s.c = c.value.toUpperCase();
+        commit();
+      };
+      trackPicker(c);
+      // 「始点」などの名前を押しても、四角を押したのと同じ
+      const nm = h('span', 'grad-name', nameOf(picked));
+      let nmOpen = false;
+      nm.onpointerdown = () => (nmOpen = c.pickerOpen());
+      nm.onclick = () => (nmOpen ? c.closePicker() : openPicker());
+      row1.append(nm, c, hoverCands(c, {
+        place: (pop) => placePop(pop, c),
+        onPick: (v) => {
+          s.c = v;
           commit();
-        }, !s.c),
-        act('点を削除', 'この点だけを消す（グラデーションは残る）', () => {
-          g.stops.splice(picked, 1);
-          picked = Math.max(0, picked - 1);
+        },
+        onAny: openPicker,
+        again: () => panel.querySelector('input[type=color]'),
+      }));
+      if (!isEnd) {
+        const p = numEl(Math.round(s.p * 100), '', (v) => {
+          const lo = g.stops[picked - 1].p + 0.01;
+          const hi = g.stops[picked + 1].p - 0.01;
+          if (v === '' || !Number.isFinite(+v)) return draw();
+          s.p = Math.max(lo, Math.min(hi, +v / 100));
           commit();
-        }));
-    }
-    // 補間と方向
-    const row2 = h('div', 'grad-row');
-    const mix = selectEl(MIXES, g.mix, (v) => {
-      g.mix = v;
-      commit();
-    });
-    mix.title = '点と点の間の色の決め方';
-    row2.append(h('span', null, '補間'), mix, h('span', null, usage === 'ring' ? '回り' : '方向'), dirPick());
-    panel.append(bar, row1, row2);
+        }, 1);
+        p.title = '点の位置';
+        const act = (label, title, fn, on) => {
+          const x = btn(label, fn);
+          x.className = 'grad-act';
+          x.title = title;
+          x.disabled = !!on;
+          return x;
+        };
+        row1.append(p, h('span', null, '%'),
+          act('自動の色', '両どなりの点の、ちょうど中間の色に戻す', () => {
+            s.c = null;
+            commit();
+          }, !s.c),
+          act('点を削除', 'この点だけを消す（グラデーションは残る）', () => {
+            g.stops.splice(picked, 1);
+            picked = Math.max(0, picked - 1);
+            commit();
+          }));
+      }
+      // 補間と方向
+      const row2 = h('div', 'grad-row');
+      const mix = selectEl(MIXES, g.mix, (v) => {
+        g.mix = v;
+        commit();
+      });
+      mix.title = '点と点の間の色の決め方';
+      row2.append(h('span', null, '補間'), mix, h('span', null, usage === 'ring' ? '回り' : '方向'), dirPick());
+      rest.append(row1, row2);
+    };
+    drawRest();
+    panel.append(bar, rest);
     if (typing) panel.querySelector('input[type=number]')?.focus();
   }
 
@@ -238,13 +252,13 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
       pop.classList.add('open');
       place(pop);
     };
-    el.addEventListener('pointerdown', (e) => {
-      pressAt = { x: e.clientX, y: e.clientY };
+    el.addEventListener('pointerdown', () => {
+      staying = true;
       hide();
     });
     el.addEventListener('mouseenter', (e) => {
       clearTimeout(timer);
-      if (e.buttons || (pressAt && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) < 1)) return;
+      if (e.buttons || staying) return;
       const c = panel.querySelector('input[type=color]');
       if (!c?.pickerOpen()) return el.showCands();
       // 色を選ぶ画面が開いているときに乗せ直したら、閉じてから候補を出す
@@ -256,7 +270,8 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     pop.addEventListener('mouseenter', () => clearTimeout(timer));
     // 一覧へ移る途中で、いったん外れることがある。すぐには閉じない
     for (const x of [el, pop]) x.addEventListener('mouseleave', () => {
-      pressAt = null;
+      if (!x.isConnected) return; // 作り直しで消えた要素からの知らせ
+      staying = false;
       clearTimeout(timer);
       timer = setTimeout(hide, 300);
     });

@@ -646,6 +646,8 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .support .grad-row input[type=number] { width: 4.4em; height: 24px; box-sizing: border-box; }
 .support .grad-row select { height: 26px; border: 1px solid var(--line); border-radius: 5px; background: #fff; max-width: 215px; }
 .grad-row button.grad-act { height: 24px; padding: 0 7px; font-size: 12px; border-radius: 4px; }
+.grad-rest { display: contents; }
+.grad-name { cursor: pointer; }
 .grad-cands { position: fixed; z-index: 80; display: none; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 420px; padding: 8px; cursor: default; border: 1px solid var(--line); border-radius: 6px; background: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.2); }
 .grad-cands.open { display: flex; }
 .grad-cand { width: 22px; height: 22px; padding: 0; border: 1px solid rgba(0,0,0,.25); border-radius: 4px; cursor: pointer; flex: none; }
