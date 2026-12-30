@@ -6,7 +6,7 @@ import { setProp } from './edit.js';
 import { samplePts } from '../src/core/linegeom.js';
 import { S, $, curSlide, findBox, freeOnly, status } from './state.js';
 import { canvasPoint, placeIn, applyView, setSel, select, hover, shiftBox, isLeaf } from './preview.js';
-import { setTool, showGhost, normRect, isFreeText, arrowEl, movedPts, clampFree, groupParentOf, groupChildrenOf, evenPlanOf } from './canvas-ops.js';
+import { setTool, showGhost, normRect, isFreeText, arrowEl, movedPts, clampFree, groupChildrenOf, groupOfSel, evenPlanOf } from './canvas-ops.js';
 import { round2 } from './history-split.js';
 import { pickAt } from './layers-export.js';
 import { renderProps } from './props.js';
@@ -31,15 +31,14 @@ export function alignBaseKey() {
 }
 // 自由な位置の要素を含めて 2 つ以上選んでいて、ふつうのボックスが混ざっていなければ、まとめて動かすもの { boxes, bars }。
 // スケールバーを選んでいるときは、ふつうのボックスが混ざっていてもよい（ふつうのボックスだけ、動かさずに残す）。
-// グループのテキストボックスは、グループ全体が動く。動かすボックスの画像に付いたスケールバーは、画像と一緒に動くので数えない
+// グループの親を選んでいれば、グループ全体が動く。子だけを選んでいれば、選んだ子だけが動く。動かすボックスの画像に付いたスケールバーは、画像と一緒に動くので数えない
 function movePlan() {
   const all = selBoxes();
   const bs = all.filter((b) => b.free && b.src);
   if (S.layer !== 'main' || !all.length || (bs.length < all.length && !sbSelList().length) || all.length + sbSelList().length < 2) return null;
   const m = new Map();
   for (const b of bs) {
-    const root = isFreeText(b) ? groupParentOf(b) || b : b;
-    for (const x of [root, ...(isFreeText(root) ? groupChildrenOf(root) : [])]) m.set(x.path, x);
+    for (const x of [b, ...(isFreeText(b) ? groupChildrenOf(b) : [])]) m.set(x.path, x);
   }
   const bars = sbSelList().filter((p) => !m.has(p)).map((path) => ({ path, rg: sbRange(path) })).filter((x) => x.rg);
   return { boxes: [...m.values()], bars };
@@ -404,7 +403,9 @@ export function installObjSel(doc) {
     const bar = sbHit(e);
     const b = bar ? null : pickAt(e);
     if (bar ? !sbSelList().includes(bar) : !b || !b.free || !S.sel.includes(b.path)) return;
-    if (b && !sbSelList().length && evenPlanOf(b)) return; // 等間隔モードの並び：間隔を変えるドラッグにする
+    // 等間隔のグループの子だけを選んでいるとき：間隔を変えるドラッグにする（親やほかのものも選んでいれば、まとめて動かす）
+    const g = b && groupOfSel();
+    if (g && !S.sel.includes(g.path) && evenPlanOf(b)) return;
     take();
     eatClick = !!bar;
     move = { plan, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moved: false, dx: 0, dy: 0 };

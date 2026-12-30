@@ -127,7 +127,7 @@ export function onKey(e) {
   if (S.tool === 'text' && !mod && e.key.length === 1) return e.preventDefault();
   // 選んだだけの状態（カーソルを出していない）での操作
   const one1 = S.layer === 'main' && (S.sel || []).length === 1 && S.selected ? findBox(S.selected) : null;
-  // 矢印キー：自由な位置の要素を少しずつ動かす（Shift を押しながらだと大きく。⌥ を押しながらだと、グループの子だけを動かす）
+  // 矢印キー：自由な位置の要素を少しずつ動かす（Shift を押しながらだと大きく。グループの子は、等間隔なら間隔をそろえたまま動かす。⌥ を押しながらだと、その子だけを動かす）
   const dirK = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   // 自由な位置の要素を含めて、いくつも選んでいるとき：まとめて動かす
   if (!mod && dirK && canMoveObjs()) {
@@ -422,11 +422,11 @@ export function syncDupBtn(one) {
   }
   const m = dupMode(one);
   const ev = m === 'even' ? evenSel() : null;
-  const evOn = !!(ev && evenAxes(ev.root).includes(ev.axis));
+  const evOn = !!(ev && evenAxes(ev.root).length);
   b.classList.toggle('on', evOn);
   b.textContent = { make: 'グループにする', group: 'グループ追加', leave: 'グループ離脱', even: evOn ? '等間隔モード：オン' : '等間隔モード' }[m] || b.dataset.label;
   b.title = {
-    even: evOn ? '押すと等間隔モードを外す' : '押すと、選んだ並びのボックスを、いまの間隔の平均にそろえる（親は動かさない）。そのあとは、子をドラッグすると、間隔をそろえたまま広げたり縮めたりする',
+    even: evOn ? '押すと、グループを個別に動かすようにする（子をドラッグすると、その子だけが動く）' : '押すと、グループの並びを、いまの間隔の平均にそろえる（親は動かさない）。そのあとは、子をドラッグすると、間隔をそろえたまま広げたり縮めたりする',
     group: '下・右・上・左の順に、空いている場所に、このテキストボックスの文字を写した子のテキストボックスを追加する（子は、このボックスの左上から上下左右の線の上だけを動く）',
     leave: 'このテキストボックスをグループから外し、ふつうのテキストボックスにする',
     make: '選んだテキストボックスを 1 つのグループにする（いちばん上のボックスが親になり、親を動かすと全部が動く）',
@@ -441,7 +441,7 @@ $('#btn-dup').onclick = () => {
   if (m === 'leave') return leaveGroup(one);
   if (m === 'even') {
     const ev = evenSel();
-    return ev && toggleEven(ev.root, ev.axis);
+    return ev && toggleEven(ev.root);
   }
   return duplicateRow();
 };

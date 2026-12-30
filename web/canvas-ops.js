@@ -1363,10 +1363,10 @@ export function groupMultiSelect(b) {
   applyView();
   renderProps();
 }
-// 等間隔モードの向き（親の group_even に書く。'rows' と 'cols' の両方を持てる）
+// 等間隔モードの向き。親の group_even に書く：書かなければ上下左右とも等間隔（既定）、false なら個別に動かす、'rows'・'cols' ならその向きだけ
 export function evenAxes(root) {
   const v = root?.node?.group_even;
-  return Array.isArray(v) ? v : v ? [v] : [];
+  return v == null || v === true ? ['rows', 'cols'] : v === false ? [] : [].concat(v);
 }
 // 親と、その向きのレールに乗った子を、並びの順に
 function evenMembers(root, axis) {
@@ -1402,45 +1402,94 @@ export function evenGapFor(members, root, axis, b, target) {
   }
   return Math.max(0, g);
 }
-// 並びを書き込む（1 回の書き込みにまとめる）
-export function writeEven(members, axis, at) {
+// 並び members を at の位置へ動かすときに動くもの [{ b, dx, dy }]。レールの外の子も、並びの子と左端（上端）がそろっていれば、
+// いっしょに動かす（行×列に置いたとき、列（行）がずれないように）
+function evenMoves(root, axis, members, at) {
   const pos = axis === 'rows' ? 'y' : 'x';
+  const by = (d) => (axis === 'rows' ? { dx: 0, dy: d } : { dx: d, dy: 0 });
+  const out = members.map((b, i) => ({ b, ...by(at[i] - b.rect[pos]) }));
+  for (const b of groupChildrenOf(root)) {
+    if (members.some((m) => m.path === b.path)) continue;
+    const i = members.findIndex((m) => m.path !== root.path && Math.abs(m.rect[pos] - b.rect[pos]) < RAIL_EPS);
+    if (i >= 0) out.push({ b, ...by(at[i] - members[i].rect[pos]) });
+  }
+  return out.filter((m) => Math.abs(m.dx) > 1e-6 || Math.abs(m.dy) > 1e-6);
+}
+// 動かしたものを書き込む（1 回の書き込みにまとめる）
+export function writeEven(moves) {
   const files = new Set();
-  members.forEach((b, i) => {
-    if (Math.abs(b.rect[pos] - at[i]) < 1e-6) return;
-    setProp(S.files[b.src.file].doc, b.src.path, pos, round2(at[i]));
+  for (const { b, dx, dy } of moves) {
+    const doc = S.files[b.src.file].doc;
+    if (dx) setProp(doc, b.src.path, 'x', round2(b.rect.x + dx));
+    if (dy) setProp(doc, b.src.path, 'y', round2(b.rect.y + dy));
     files.add(b.src.file);
-  });
+  }
   return Promise.all([...files].map((f) => fileChanged(f)));
 }
-// 等間隔モードを入れる（いまの間隔の平均にそろえる）・外す
-export async function toggleEven(root, axis) {
-  const axes = evenAxes(root);
-  if (axes.includes(axis)) {
-    const rest = axes.filter((a) => a !== axis);
-    await edit(root, 'group_even', rest.length ? rest : undefined);
-    return status('等間隔モードを外しました');
+// グループの動かし方を、等間隔 ⇔ 個別に切り替える（グループ全体。上下も左右も）。等間隔にしたときは、いまの間隔の平均にそろえる
+export async function toggleEven(root) {
+  const on = !evenAxes(root).length;
+  if (on) {
+    for (const axis of ['rows', 'cols']) {
+      const members = evenMembers(root, axis);
+      if (members.length < 3) continue; // 間隔が 1 つだけなら、そろえるものが無い
+      const pos = axis === 'rows' ? 'y' : 'x';
+      const size = axis === 'rows' ? 'h' : 'w';
+      const gaps = members.slice(1).map((b, i) => b.rect[pos] - (members[i].rect[pos] + members[i].rect[size]));
+      const g = Math.max(0, gaps.reduce((a, c) => a + c, 0) / gaps.length);
+      for (const { b, dx, dy } of evenMoves(root, axis, members, evenPositions(members, root, axis, g))) {
+        setProp(S.files[b.src.file].doc, b.src.path, dx ? 'x' : 'y', round2(dx ? b.rect.x + dx : b.rect.y + dy));
+      }
+    }
   }
-  const members = evenMembers(root, axis);
-  const pos = axis === 'rows' ? 'y' : 'x';
-  const size = axis === 'rows' ? 'h' : 'w';
-  const gaps = members.slice(1).map((b, i) => b.rect[pos] - (members[i].rect[pos] + members[i].rect[size]));
-  const g = gaps.length ? Math.max(0, gaps.reduce((a, c) => a + c, 0) / gaps.length) : 0;
-  const at = evenPositions(members, root, axis, g);
-  members.forEach((b, i) => {
-    if (b.path !== root.path && Math.abs(b.rect[pos] - at[i]) >= 1e-6) setProp(S.files[b.src.file].doc, b.src.path, pos, round2(at[i]));
-  });
-  setProp(S.files[root.src.file].doc, root.src.path, 'group_even', [...axes, axis]);
-  await fileChanged(root.src.file);
-  status(`等間隔モードにしました（間隔 ${fmt(g)} ${S.layout.unit}）。子をドラッグすると、親は動かさずに、間隔をそろえたまま広げたり縮めたりします`);
+  await edit(root, 'group_even', on ? undefined : false);
+  status(on ? '等間隔で動かす：子を動かすと、親は動かさずに、間隔をそろえたまま広げたり縮めたりします' : '個別に動かす：子を動かすと、その子だけが動きます');
 }
-// 子 b が等間隔モードの並びに入っていれば、その並び { root, axis, members }
+// 選んでいるものが 1 つのグループに入っていれば、その親。違えば null
+export function groupOfSel() {
+  const bs = (S.sel || []).map(findBox);
+  if (S.layer !== 'main' || !bs.length || (S.sbSel || []).length) return null;
+  const roots = new Set(bs.map((b) => groupRootOf(b)?.path || null));
+  return roots.size === 1 && !roots.has(null) ? groupRootOf(bs[0]) : null;
+}
+// 子 b を、間隔をそろえたまま動かすときの計画 { root, mates, lines }。lines：動かせる向きごとの並び（rep は、その並びで b の代わりに動く子。並びの中なら b 自身）。
+// 親・個別に動かすグループ・どの並びともそろっていない子は null
 export function evenPlanOf(b) {
   const root = groupRootOf(b);
   if (!root || root.path === b.path) return null;
-  const axis = railAxis(root, b);
-  if (!axis || !evenAxes(root).includes(axis)) return null;
-  return { root, axis, members: evenMembers(root, axis) };
+  const lines = [];
+  for (const axis of evenAxes(root)) {
+    const pos = axis === 'rows' ? 'y' : 'x';
+    const members = evenMembers(root, axis);
+    const kids = members.filter((m) => m.path !== root.path);
+    const rep = kids.find((m) => m.path === b.path) || (railAxis(root, b) ? null : kids.find((m) => Math.abs(m.rect[pos] - b.rect[pos]) < RAIL_EPS));
+    if (rep) lines.push({ axis, members, rep });
+  }
+  return lines.length ? { root, lines, mates: [root, ...groupChildrenOf(root)] } : null;
+}
+// b を dx, dy 動かそうとしたときに動くもの [{ b, dx, dy }]。上下にも左右にも動かせる子は、大きく動かしたほうの向きに動く。
+// 間隔は 0 より詰めず、並びがスライドの外に出るまでは広げない
+export function evenMovesFor(plan, dx, dy) {
+  const { root, lines } = plan;
+  const want = Math.abs(dx) >= Math.abs(dy) ? 'cols' : 'rows';
+  const { axis, members, rep } = lines.find((l) => l.axis === want) || lines[0];
+  const pos = axis === 'rows' ? 'y' : 'x';
+  const size = axis === 'rows' ? 'h' : 'w';
+  const max = axis === 'rows' ? S.layout.height : S.layout.width;
+  const ri = members.findIndex((m) => m.path === root.path);
+  const len = (a, b) => members.slice(a, b).reduce((s, m) => s + m.rect[size], 0);
+  const last = members.length - 1;
+  const cap = Math.min(
+    ri < last ? (max - root.rect[pos] - len(ri, last + 1)) / (last - ri) : Infinity,
+    ri > 0 ? (root.rect[pos] - len(0, ri)) / ri : Infinity,
+  );
+  const g = Math.min(evenGapFor(members, root, axis, rep, rep.rect[pos] + (axis === 'rows' ? dy : dx)), Math.max(0, cap));
+  return evenMoves(root, axis, members, evenPositions(members, root, axis, g));
+}
+// 子を 1 つだけ動かすときのレール。親の左上を通る十字の上にあれば、その十字。外にあれば、その子の左上を通る十字
+export function childRail(b, root) {
+  const r = railAxis(root, b) ? root.rect : b.rect;
+  return { x: r.x, y: r.y };
 }
 // 親の下・右・上・左の順に、レールの上の空いた場所を探して、親の文字と書式を写した子を置く
 export async function addGroupChild(box) {
@@ -1530,27 +1579,17 @@ export function moveFreeGroup(box, dx, dy) {
   }
   return fileChanged(file);
 }
-// 矢印キーで動かす。グループの子は、十字のレールの上だけ。親は子を連れて動く
+// 矢印キーで動かす。親は子を連れて動く
 export function nudgeFree(box, dx, dy, alone = false) {
   if (box.kind === 'arrow') return moveFree(box, dx, dy);
-  // グループの子：ふつうはグループ全体を動かす。⌥ を押しながらのときだけ、その子をレールの上で動かす
-  const root = groupParentOf(box);
-  if (root && !alone && !evenPlanOf(box)) {
-    const m = clampFree(box, { dx, dy });
-    if (Math.abs(m.dx) < 1e-9 && Math.abs(m.dy) < 1e-9) return;
-    return moveFreeGroup(root, m.dx, m.dy);
-  }
-  // 等間隔モードの並びの子：並びの向きの矢印で、間隔をそろえたまま広げる・縮める
-  const ev = evenPlanOf(box);
+  // グループの子：等間隔なら、間隔をそろえたまま動かす。個別（⌥ を押しながらのときも）なら、その子だけを動かす
+  const ev = alone ? null : evenPlanOf(box);
   if (ev) {
-    const d = ev.axis === 'rows' ? dy : dx;
-    if (!d) return;
-    const pos = ev.axis === 'rows' ? 'y' : 'x';
-    const g = evenGapFor(ev.members, ev.root, ev.axis, box, box.rect[pos] + d);
-    return writeEven(ev.members, ev.axis, evenPositions(ev.members, ev.root, ev.axis, g));
+    const moves = evenMovesFor(ev, dx, dy);
+    return moves.some((x) => x.b.path === box.path && x.dx * dx + x.dy * dy > 0) ? writeEven(moves) : undefined;
   }
   const par = groupParentOf(box);
-  const m = clampFree(box, railDelta({ box, rail: par ? { x: par.rect.x, y: par.rect.y } : null }, dx, dy));
+  const m = clampFree(box, railDelta({ box, rail: par ? childRail(box, par) : null }, dx, dy));
   if (Math.abs(m.dx) < 1e-9 && Math.abs(m.dy) < 1e-9) return;
   return moveFreeGroup(box, m.dx, m.dy);
 }

@@ -3,11 +3,12 @@
 // その左の「▾」を押すと、サムネイル付きのページの一覧を開く。
 // 右上には道具のアイコンを出す。乗せると、矩形選択（乗せると、下に固定ボックスも選ぶもの）・テキストボックス・画像ボックス・線（乗せると、下に直線・矢印・曲線）・
 // ボックスの線の表示・フリーレイアウトモードのボタンになる
+// 虫眼鏡のバーの端には、グループを選んでいるときだけ、子の動かし方（等間隔 ⇔ 個別）を切り替えるボタンも出す
 // 左下には、固定ボックス（分割の中のボックス）を選んでいるときだけ、分割のアイコンを出す。乗せると、分割（マス目）・線で分割・統合のボタンになる
 // 拡大の中心は、カーソルを止めた場所（図の上の点）。ドラッグ中もバーは動かさない
 import { S, $, h, findBox } from './state.js';
 import { zoomBy, stepPage, pageBeside } from './preview.js';
-import { setTool } from './canvas-ops.js';
+import { evenAxes, groupOfSel, setTool, toggleEven } from './canvas-ops.js';
 import { pageList } from './page-list.js';
 import { openSplitGrid } from './history-split.js';
 import { toggleFreeLayout } from './free-layout.js';
@@ -36,6 +37,10 @@ let tl = null; // 道具のアイコン
 const TL = { w: 28, open: 28, h: 28 }; // open は、ボタンを並べたあとに数で決める
 let sp = null; // 分割のアイコン
 const SP = { w: 28, open: 95, h: 28 };
+// 等間隔：同じ間隔に並んだ 3 つの棒と、両側への矢印。個別：1 つの四角と、両側への矢印
+const EVEN_ICON = svg('M5 4v10M12 4v10M19 4v10M4 19h16M6.5 16.5L4 19l2.5 2.5M17.5 16.5L20 19l-2.5 2.5');
+const EACH_ICON = svg('M8 4h8v10H8zM4 19h16M6.5 16.5L4 19l2.5 2.5M17.5 16.5L20 19l-2.5 2.5');
+const EVEN_W = 34;
 const pops = () => [el, pg, tl, sp].filter((p) => p && !p.hidden);
 const onPop = () => pops().some((p) => p.matches(':hover'));
 let at = null; // 止めた場所：プレビューの中の位置 x・y と、図の上の点 c
@@ -86,6 +91,14 @@ function build() {
   track.addEventListener('pointerup', end);
   track.addEventListener('pointercancel', end);
   track.addEventListener('lostpointercapture', end);
+  const even = h('span', 'zp-even');
+  even.addEventListener('click', async () => {
+    const root = groupOfSel();
+    if (!root) return;
+    await toggleEven(root);
+    syncEven();
+  });
+  el.append(even);
   document.body.append(el);
   pg = h('div', 'zoom-pop page-pop');
   pg.hidden = true;
@@ -201,6 +214,18 @@ function build() {
   sp.addEventListener('mouseenter', () => enter(sp));
   sp.addEventListener('mouseleave', () => fold(sp));
   document.body.append(sp);
+}
+// グループの動かし方のボタン。グループを選んでいないときは出さない。出したら true
+function syncEven() {
+  const b = el.querySelector('.zp-even');
+  const root = groupOfSel();
+  b.hidden = !root;
+  if (!root) return false;
+  const on = evenAxes(root).length > 0;
+  b.classList.toggle('on', on);
+  b.innerHTML = on ? EVEN_ICON : EACH_ICON;
+  b.title = on ? 'グループの子の動かし方：等間隔（子を動かすと、間隔をそろえたまま広がる・縮まる）。押すと、個別に切り替える' : 'グループの子の動かし方：個別（動かした子だけが動く）。押すと、間隔をそろえて等間隔に切り替える';
+  return true;
 }
 // 固定ボックス（分割の中のボックス）を選んでいるか
 const fixedSel = () => (S.sel || []).map(findBox).some((b) => b && !b.free);
@@ -382,7 +407,7 @@ function placePill(p, size, side, X, Y, fr, panels, gap, below = false) {
 }
 // 虫眼鏡を置く
 function placeZoom(doc, x, y, X, Y, fr, panels, gap) {
-  const put = placePill(el, SIZE, 1, X, Y, fr, panels, gap, true);
+  const put = placePill(el, syncEven() ? { ...SIZE, open: SIZE.open + EVEN_W } : SIZE, 1, X, Y, fr, panels, gap, true);
   if (!put) return;
   const v = S.view;
   const win = doc.defaultView;
@@ -393,7 +418,7 @@ function placeZoom(doc, x, y, X, Y, fr, panels, gap) {
 // プレビューを作り直すたびに呼ぶ
 export function installZoomPop(doc) {
   // ページのボタンやボックスの線の表示を押して描き直したときは、続けて押せるように、乗せている間は残す
-  if ([pg, tl].some((p) => p && !p.hidden && p.matches(':hover'))) syncPages();
+  if ([el, pg, tl].some((p) => p && !p.hidden && p.matches(':hover'))) syncPages();
   else hideZoomPop();
   cur = doc;
   arm(); // カーソルを止めている間に描き直しても、出るように

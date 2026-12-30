@@ -10,7 +10,7 @@ import { sbRelXY } from '../src/core/scalebar.js';
 import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, freeOnly, realSlide } from './state.js';
 import { markGraphBusy } from './loader.js';
 import { textNeed, fitTextBelow, growDown, freeFitSize, freeFitPairs, fitImageBelow, imageHasGap, pruneThinEmpty } from './autofit.js';
-import { setTool, oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, resizedRect, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
+import { setTool, oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, resizedRect, pxToUnit, slidePlan, slideWhyNot, evenMovesFor, childRail, clampFree, railDelta, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
 import { closeSplitGrid, fileChanged, within, rowSwapPlan, rowDropTarget, edit, round2, swapRows, editMany, canRemove } from './history-split.js';
 import { renderProps, hasFiles, imageDropTarget, dropImage, sizeCtrl, snapCoverHeights, commonAncestor, selectionUnit } from './props.js';
 import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, isArmed, armInline, startInline, placeCaret, releaseFit, syncSupport } from './inline-support.js';
@@ -546,19 +546,13 @@ function setupFrame() {
     // 動かす・入れ替えるボックスは、押したまま少し待つか動かし始めたら、つかんだことを色で示す
     if ((drag.free && drag.free.end == null) || (drag.swap && !drag.row)) {
       drag.p0 ||= canvasPoint(e);
-      // グループ：どのボックスをつかんでも、グループ全体が動く（PowerPoint と同じ）。
-      // ⌥ を押しながら子をつかんだときだけ、その子を、親の左上を通る十字のレールの上で動かす
+      // グループ：親をつかむと全体が動く。子をつかむと、等間隔なら、親は動かさずに間隔をそろえたまま並びを広げる・縮める。
+      // 個別（⌥ を押しながらのときも）なら、その子だけを、十字のレールの上で動かす
       if (drag.free && isFreeText(b)) {
         const par = groupParentOf(b);
-        // 等間隔モードの並びに入っている子は、グループ全体ではなく、間隔をそろえたまま並びを広げる・縮める
-        if (par && !e.altKey && !evenPlanOf(b)) {
-          drag.groupRoot = par;
-          drag.kids = [par, ...groupChildrenOf(par).filter((x) => x.path !== b.path)];
-        } else {
-          if (par) drag.rail = { x: par.rect.x, y: par.rect.y };
-          drag.kids = groupChildrenOf(b);
-          drag.even = evenPlanOf(b);
-        }
+        if (par) drag.rail = childRail(b, par);
+        drag.kids = groupChildrenOf(b);
+        drag.even = e.altKey ? null : evenPlanOf(b);
       }
       const d0 = drag;
       d0.hold = setTimeout(() => drag === d0 && grabOn(d0), 200);
@@ -745,16 +739,14 @@ function setupFrame() {
     if (drag.grabbed) {
       const p = canvasPoint(e);
       if (drag.even) {
-        // 等間隔モード：親は動かさず、間隔をそろえたまま並び全体を広げる・縮める
+        // 等間隔：親は動かさず、間隔をそろえたまま並び全体を広げる・縮める
         const ev = drag.even;
-        const pos = ev.axis === 'rows' ? 'y' : 'x';
-        const d = ev.axis === 'rows' ? p.y - drag.p0.y : p.x - drag.p0.x;
-        const g = evenGapFor(ev.members, ev.root, ev.axis, drag.box, drag.box.rect[pos] + d);
-        const at = evenPositions(ev.members, ev.root, ev.axis, g);
-        ev.at = at;
-        ev.members.forEach((b, i) => shiftBox(b, pos === 'x' ? at[i] - b.rect.x : 0, pos === 'y' ? at[i] - b.rect.y : 0));
-        const k = ev.members.findIndex((b) => b.path === drag.box.path);
-        showGrab({ rect: { ...drag.box.rect, [pos]: at[k] }, rotate: drag.box.rotate });
+        ev.moves = evenMovesFor(ev, p.x - drag.p0.x, p.y - drag.p0.y);
+        const by = new Map(ev.moves.map((m) => [m.b.path, m]));
+        for (const b of ev.mates) shiftBox(b, by.get(b.path)?.dx || 0, by.get(b.path)?.dy || 0);
+        const me = by.get(drag.box.path);
+        const r0 = drag.box.rect;
+        showGrab({ rect: { ...r0, x: r0.x + (me?.dx || 0), y: r0.y + (me?.dy || 0) }, rotate: drag.box.rotate });
         showGhost(railGuides(drag.rail));
         return;
       }
@@ -839,7 +831,7 @@ function setupFrame() {
       const t = pickAt(e);
       return t && t.path !== d.box.path && canSwap(d.box, t);
     })()));
-    if (d.grabbed && !keepShift) for (const b of [d.box, ...(d.kids || []), ...(d.even?.members || [])]) shiftBox(b, 0, 0);
+    if (d.grabbed && !keepShift) for (const b of [d.box, ...(d.kids || []), ...(d.even?.mates || [])]) shiftBox(b, 0, 0);
     if (d.edge) {
       dragged = true;
       if (!d.moving) return;
@@ -873,9 +865,9 @@ function setupFrame() {
     if (d.free) {
       const p = canvasPoint(e);
       if (d.box.kind === 'arrow') return Promise.resolve(moveFree(d.box, p.x - d.p0.x, p.y - d.p0.y, d.free.end, e.shiftKey)).then(() => select(d.box.path));
-      if (d.even?.at) return Promise.resolve(writeEven(d.even.members, d.even.axis, d.even.at)).then(() => select(d.box.path));
+      if (d.even?.moves) return Promise.resolve(writeEven(d.even.moves)).then(() => select(d.box.path));
       const { dx, dy } = clampFree(d.box, railDelta(d, p.x - d.p0.x, p.y - d.p0.y));
-      return Promise.resolve(moveFreeGroup(d.groupRoot || d.box, dx, dy)).then(() => select(d.box.path));
+      return Promise.resolve(moveFreeGroup(d.box, dx, dy)).then(() => select(d.box.path));
     }
     if (d.swap && d.row) {
       const t = leafAt(e);
