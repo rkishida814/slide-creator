@@ -383,7 +383,6 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
   const wrap = h('span', 'grad-wrap');
   const cands = hoverCands(b, {
     grads: true,
-    label: '使用中',
     place: (pop) => placePop(pop, b),
     onPick: (v) => {
       g = structuredClone(parseGrad(v));
