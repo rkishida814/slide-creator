@@ -4,7 +4,7 @@
 //   key   … どの欄か。書き換えのたびにパネルが作り直されても、開いたまま・同じ点を選んだままにするために使う
 // ボタンを押すと、1 色なら、その色から始まるグラデーションを付けて開く。もう一度押すと閉じるだけで、色は変えない
 import { DIRS, MIXES, defaultGrad, dirOf, formatGrad, gradAt, gradCSS, parseGrad, solidOf, svgRing } from '../src/core/gradient.js';
-import { btn, candColors, h, normColor, numEl, refreshColorList, selectEl } from './state.js';
+import { btn, candColors, h, normColor, numEl, refreshColorList, selectEl, trackPicker } from './state.js';
 
 // 色・グラデーション → CSS の background の値
 export const paintCSS = (v) => (parseGrad(v) ? gradCSS(v, 'bar') : normColor(v));
@@ -19,6 +19,8 @@ const TILES = ['left-up', 'up', 'right-up', 'left', 'center', 'right', 'left-dow
 
 let open = null; // 開いている欄の key
 let picked = 0; // 選んでいる点（何番目か）
+// 最後に押した位置。押すと設定欄が作り直され、マウスを動かしていなくても「乗せた」と知らされるので、乗せ直したのと見分ける
+let pressAt = null;
 
 export function gradField({ key, usage, value, onCommit, onResize }) {
   const b = h('button', 'grad-btn');
@@ -61,9 +63,9 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     if (panel.hidden) return;
     picked = Math.max(0, Math.min(picked, g.stops.length - 1));
     const last = g.stops.length - 1;
+    const nameOf = (i) => (i === 0 ? '始点' : i === last ? '終点' : '途中の点');
     // 色の帯と点
     const bar = h('div', 'grad-bar');
-    bar.title = '押した所に点を足す';
     const at = (e) => {
       const r = bar.getBoundingClientRect();
       return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 100) / 100;
@@ -86,13 +88,14 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     g.stops.forEach((s, i) => {
       const end = i === 0 || i === last;
       let moved = false; // 押したまま動かしたか
+      let wasOpen = false; // 押す前に、この点の色を選ぶ画面が開いていたか（もう一度押したら、閉じるだけにする）
       const k = h('button', `grad-stop${end ? ' end' : ''}${s.c ? '' : ' auto'}${i === picked ? ' on' : ''}`);
       k.type = 'button';
       k.style.left = `${s.p * 100}%`;
       k.style.background = colorOf(i);
-      k.title = `${i === 0 ? '始点（押すと色を選ぶ）' : i === last ? '終点（押すと色を選ぶ）' : '途中の点（押すと色を選ぶ。ドラッグで動かす）'}`;
       k.onpointerdown = (e) => {
         if (e.button) return;
+        wasOpen = i === picked && !!panel.querySelector('input[type=color]')?.pickerOpen();
         picked = i;
         bar.querySelectorAll('.grad-stop').forEach((x) => x.classList.toggle('on', x === k));
         const p0 = s.p;
@@ -114,13 +117,29 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
       k.onclick = () => {
         picked = i;
         draw();
-        if (moved) return;
-        // キー入力がプレビューに向いたままだと、ブラウザは色を選ぶ画面を開かない。先に欄へ向ける
-        const ci = panel.querySelector('input[type=color]');
-        ci.focus();
-        ci.click();
+        if (moved || wasOpen) return;
+        openPicker();
       };
-      bar.append(k);
+      bar.append(k, hoverCands(k, {
+        label: nameOf(i),
+        // 帯のすぐ上に出す（下の設定を隠さない）
+        place: (pop) => {
+          placePop(pop, k);
+          const top = bar.getBoundingClientRect().top - pop.offsetHeight;
+          if (top >= 4) pop.style.top = `${top}px`;
+        },
+        onPick: (v) => {
+          picked = i;
+          s.c = v;
+          commit();
+        },
+        onAny: () => {
+          picked = i;
+          draw();
+          openPicker();
+        },
+        again: () => panel.querySelectorAll('.grad-stop')[i],
+      }));
     });
     // 選んでいる点
     const s = g.stops[picked];
@@ -140,9 +159,15 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
       s.c = c.value.toUpperCase();
       commit();
     };
-    row1.append(h('span', null, picked === 0 ? '始点' : picked === last ? '終点' : '途中の点'), colorPick(c, (v) => {
-      s.c = v;
-      commit();
+    trackPicker(c);
+    row1.append(h('span', null, nameOf(picked)), c, hoverCands(c, {
+      place: (pop) => placePop(pop, c),
+      onPick: (v) => {
+        s.c = v;
+        commit();
+      },
+      onAny: openPicker,
+      again: () => panel.querySelector('input[type=color]'),
     }));
     if (!isEnd) {
       const p = numEl(Math.round(s.p * 100), '', (v) => {
@@ -183,10 +208,12 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     if (typing) panel.querySelector('input[type=number]')?.focus();
   }
 
-  // 選んだ点の色の四角：乗せると、候補の色と「任意の色」を出す。四角を押すと、そのまま色を選ぶ画面が開く
-  function colorPick(c, onPick) {
-    const wrap = h('span', 'grad-color');
+  // el に乗せると、候補の色と「任意の色…」の一覧を出す。
+  //   place(pop) … 一覧を置く、onPick(色) … 候補を押した、onAny() … 「任意の色…」を押した、
+  //   again()    … 設定欄が作り直されたあとの、同じ役目の要素（一覧を出し直すため）、label … 一覧の頭に書く名前
+  function hoverCands(el, { place, onPick, onAny, again, label }) {
     const pop = h('span', 'grad-cands');
+    if (label) pop.append(h('span', null, label));
     for (const v of candColors()) {
       const x = h('button', 'grad-cand');
       x.type = 'button';
@@ -196,27 +223,50 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
       pop.append(x);
     }
     let timer = null;
-    const hide = () => wrap.classList.remove('open');
+    const hide = () => {
+      clearTimeout(timer);
+      pop.classList.remove('open');
+    };
     const any = btn('任意の色…', () => {
       hide();
-      c.focus();
-      c.click();
+      onAny();
     });
     any.className = 'grad-act';
     pop.append(any);
-    c.addEventListener('mousedown', hide);
-    wrap.onmouseenter = (e) => {
+    el.showCands = () => {
+      panel.querySelectorAll('.grad-cands.open').forEach((x) => x.classList.remove('open')); // 出すのは 1 つだけ
+      pop.classList.add('open');
+      place(pop);
+    };
+    el.addEventListener('pointerdown', (e) => {
+      pressAt = { x: e.clientX, y: e.clientY };
+      hide();
+    });
+    el.addEventListener('mouseenter', (e) => {
       clearTimeout(timer);
-      if (e.buttons) return;
-      wrap.classList.add('open');
-      placePop(pop, c);
-    };
-    // 四角から一覧へ斜めに動かすと、途中でいったん外れる。すぐには閉じない
-    wrap.onmouseleave = () => {
+      if (e.buttons || (pressAt && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) < 1)) return;
+      const c = panel.querySelector('input[type=color]');
+      if (!c?.pickerOpen()) return el.showCands();
+      // 色を選ぶ画面が開いているときに乗せ直したら、閉じてから候補を出す
+      timer = setTimeout(() => {
+        c.closePicker();
+        (el.isConnected ? el : again())?.showCands(); // 選びかけていた色を決めると、設定欄は作り直される
+      }, 120);
+    });
+    pop.addEventListener('mouseenter', () => clearTimeout(timer));
+    // 一覧へ移る途中で、いったん外れることがある。すぐには閉じない
+    for (const x of [el, pop]) x.addEventListener('mouseleave', () => {
+      pressAt = null;
+      clearTimeout(timer);
       timer = setTimeout(hide, 300);
-    };
-    wrap.append(c, pop);
-    return wrap;
+    });
+    return pop;
+  }
+  // 選んでいる点の色を選ぶ画面を開く。キー入力がプレビューに向いたままだと、ブラウザは開かないので、先に欄へ向ける
+  function openPicker() {
+    const ci = panel.querySelector('input[type=color]');
+    ci.focus();
+    ci.click();
   }
   // 乗せたものの下（入らなければ上）に、画面からはみ出さないように出す
   function placePop(pop, at) {

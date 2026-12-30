@@ -8,7 +8,7 @@ import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag
 import { defaultPadding, imagePadding, backgroundPadding, isBgTree, parseBox, convert } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp } from './edit.js';
-import { DEFAULT_SIZE, h, S, normColor, numEl, usedColors, candColors, anyColorBtn, row, status, $, findBox, selectEl, curSlide, btn, checkEl, H_OPTS, V_OPTS, FONT_OPTS, JA_FONT_OPTS } from './state.js';
+import { DEFAULT_SIZE, h, S, normColor, numEl, usedColors, candColors, anyColorBtn, trackPicker, row, status, $, findBox, selectEl, curSlide, btn, checkEl, H_OPTS, V_OPTS, FONT_OPTS, JA_FONT_OPTS } from './state.js';
 import { loadImage } from './loader.js';
 import { select, setSel, renderPreview, isLeaf, placeIn, frameEl, isVertical } from './preview.js';
 import { refitImageHeights, fitTextBelow, unfitTextBelow, SPLIT_SIDES, setSplitSide } from './autofit.js';
@@ -390,18 +390,23 @@ function textCtl(opts, onCommit) {
   colorIn.className = 'color-press';
   colorIn.onmousedown = () => {
     clearTimeout(colorTimer);
+    if (colorIn.pickerOpen()) return; // もう一度押した：閉じるだけ
     saveSel();
     colorIn.value = normColor(solidOf(shownColor()));
     menus.forEach((m) => (m.hidden = true)); // 候補は、色を選ぶ画面と重ねない
   };
   colorIn.onchange = () => setColor(colorIn.value);
+  trackPicker(colorIn);
   colorA.before(colorIn);
   colorMenu.addEventListener('mousedown', () => (colorPinned = true), true);
-  colorDrop.addEventListener('mouseenter', (e) => {
-    clearTimeout(colorTimer);
-    if (e.buttons || !colorMenu.hidden) return;
+  colorDrop.addEventListener('mouseenter', () => clearTimeout(colorTimer));
+  // A に乗せたら候補を出す。色を選ぶ画面が開いていれば、閉じてから出す
+  colorIn.addEventListener('mouseenter', (e) => {
+    const picker = [colorIn, ...colorMenu.querySelectorAll('input[type=color]')].find((c) => c.pickerOpen?.());
+    if (e.buttons || (!colorMenu.hidden && !picker)) return;
     // 通り過ぎただけでは開かない。ほかのメニューを開いて使っているあいだも、開かない
     colorTimer = setTimeout(() => {
+      if (picker?.pickerOpen()) picker.closePicker();
       if (colorMenu.hidden && ![...(bar.closest('.support') || bar).querySelectorAll('.rich-menu')].some((m) => !m.hidden)) openColor();
     }, 120);
   });

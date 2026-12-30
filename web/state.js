@@ -229,6 +229,52 @@ export function usedColors() {
 
 // 色を選ぶ所に並べる候補：このスライドで使っている色（多く使っている順）のあとに、決まった色
 export const candColors = () => [...new Set([...usedColors(), '#000000', '#FFFFFF', '#FF0000', '#0070C0', '#FFC000', '#00B050'].map((c) => (c.startsWith('#') ? c : `#${c}`).toUpperCase()))];
+// 色の欄 c の「色を選ぶ画面」の開け閉め。開いているときにもう一度 c を押したら、閉じるだけにする（開き直さない）。
+//   c.pickerOpen()  … 開いているか
+//   c.closePicker() … 閉じる。選びかけていた色は、画面の外を押して閉じたときと同じく、決めた色にする
+// 押した瞬間にブラウザが先に画面を閉じるので、押す直前まで開いていたかを、開いているあいだ見張って覚えておく
+export function trackPicker(c) {
+  const isOpen = () => {
+    try {
+      return c.matches(':open');
+    } catch {
+      return false; // :open を知らないブラウザでは、押すたびに開く
+    }
+  };
+  let seen = false;
+  let was = false;
+  let dirty = false;
+  let timer = null;
+  const watch = () => {
+    clearInterval(timer);
+    seen = isOpen();
+    if (seen) timer = setInterval(() => !(seen = isOpen()) && clearInterval(timer), 50);
+  };
+  c.pickerOpen = () => seen || isOpen();
+  c.closePicker = () => {
+    clearInterval(timer);
+    seen = false;
+    if (isOpen()) {
+      const v = c.value;
+      c.type = 'text'; // 種類を変えると、ブラウザは開いている画面を閉じる
+      c.type = 'color';
+      c.value = v;
+    }
+    if (dirty) c.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  c.addEventListener('input', () => (dirty = true));
+  c.addEventListener('change', () => (dirty = false), true);
+  c.addEventListener('pointerdown', () => (was = c.pickerOpen()));
+  c.addEventListener('click', (e) => {
+    if (was) {
+      was = false;
+      e.preventDefault();
+      return c.closePicker();
+    }
+    setTimeout(watch, 0);
+  });
+  return c;
+}
 // 「任意の色」のボタン。見た目はボタンで、どこを押しても、重ねてある色の欄を押したことになる（1 回押すだけで色を選ぶ画面が開く）
 export function anyColorBtn(value, onPick) {
   const w = h('span', 'any-color');
@@ -240,6 +286,7 @@ export function anyColorBtn(value, onPick) {
   chip.style.background = value;
   c.oninput = () => (chip.style.background = c.value);
   c.onchange = () => onPick(c.value);
+  trackPicker(c);
   w.append(chip, '任意の色…', c);
   return w;
 }
