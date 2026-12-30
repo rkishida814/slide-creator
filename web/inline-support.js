@@ -1,7 +1,7 @@
 // インライン文字入力・リッチテキスト制御・書式サポートパネル
 import { moveByTab } from './app.js';
 import { markCopiedText, clearCopyMark, drawCopyMark } from './copy-mark.js';
-import { ARROW_DEFAULT, LINE_LABEL, alignNow, dashOf } from '../src/core/layout.js';
+import { ARROW_DEFAULT, LINE_LABEL, SHAPE_LABEL, alignNow, dashOf } from '../src/core/layout.js';
 import { dashArray } from '../src/core/linegeom.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf, textCSS } from '../src/core/html.js';
 import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
@@ -1264,18 +1264,34 @@ export function syncSupport() {
     positionSupport();
     return keepSupportClear();
   }
+  if (one && one.src && one.kind === 'shape') {
+    if (!S.support || S.support.path !== one.path || S.support.stale) buildShapeSupport(one);
+    else if (S.support.look !== shapeLook(one)) {
+      // 塗り・枠線が変わったら、欄の表示も今の設定に合わせる。使っている欄があれば、作り直した同じ欄にカーソルを戻す
+      const fields = () => [...S.support.el.querySelectorAll('input')];
+      const at = fields().indexOf(document.activeElement);
+      buildShapeSupport(one);
+      if (at >= 0) fields()[at]?.focus();
+    }
+    syncRotField(one);
+    positionSupport();
+    return keepSupportClear();
+  }
   if (!one || !one.src || !isLeaf(one)) return closeSupport();
   if (!S.support || S.support.path !== one.path || S.support.stale) buildSupport(one);
-  // 回す角度の欄：つまみで回したあとなども、今の角度に合わせる（書いている途中の欄はそのまま）
-  const ri = S.support?.el.querySelector('.rich-rot input');
-  if (ri && document.activeElement !== ri) {
-    ri.value = String(one.rotate || 0);
-    ri.dataset.v0 = ri.value;
-  }
+  syncRotField(one);
   syncGraphFixed(one);
   S.support?.el.querySelector('.rich-pads')?.syncBg?.();
   positionSupport();
   keepSupportClear();
+}
+// 回す角度の欄：つまみで回したあとなども、今の角度に合わせる（書いている途中の欄はそのまま）
+function syncRotField(box) {
+  const ri = S.support?.el.querySelector('.rich-rot input');
+  if (ri && document.activeElement !== ri) {
+    ri.value = String(box.rotate || 0);
+    ri.dataset.v0 = ri.value;
+  }
 }
 // 「図として固定」のチェックと PNG の名前を、今の状態に合わせる（グラフの編集画面や設定欄で変えたときも、パネルは作り直さないため）
 function syncGraphFixed(box) {
@@ -1528,7 +1544,6 @@ const previewEl = (q) => $('#frame').contentDocument?.querySelector(q);
 
 // 線（矢印・直線・曲線）のサポートパネル：種類・太さ・色・点線・矢じり・矢じりの大きさ
 function buildLineSupport(box) {
-  const wasOpen = !!S.supportOpen;
   const prevPos = supportPos(box.path);
   closeSupport();
   const path = box.path;
@@ -1539,9 +1554,6 @@ function buildLineSupport(box) {
   };
   const a = arrowEl(box);
   const node = box.node || {};
-  const el = h('div', 'support support-linep');
-  const head = h('div', 'support-head');
-  head.append(h('span', 'grip', '⋮⋮'), h('span', 'support-title', `${LINE_LABEL[box.line] || '線'}の書式`));
   const body = h('div', 'support-body');
   const line = (...kids) => {
     const d = h('div', 'support-line');
@@ -1554,25 +1566,7 @@ function buildLineSupport(box) {
   });
   const width = numEl(node.width ?? ARROW_DEFAULT.width, '', (v) => +v > 0 && set('width', +v), 0.5);
   width.className = 'support-num';
-  // 色：候補の色（決まった色と、このスライドで使っている色）を並べ、最後に「ほかの色」
-  const now = normColor(node.color ?? ARROW_DEFAULT.color) || '#000000';
-  const sw = h('div', 'rich-swatches line-swatches');
-  for (const c of [...new Set(['#000000', '#FFFFFF', '#FF0000', '#0070C0', '#FFC000', '#00B050', ...usedColors()].map((x) => x.toUpperCase()))]) {
-    const b = h('button', 'rich-swatch');
-    b.type = 'button';
-    b.title = c;
-    b.style.background = c;
-    b.classList.toggle('on', c === now.toUpperCase());
-    b.onmousedown = (e) => e.preventDefault();
-    b.onclick = () => set('color', c === ARROW_DEFAULT.color.toUpperCase() ? undefined : c);
-    sw.append(b);
-  }
-  const pick = document.createElement('input');
-  pick.type = 'color';
-  pick.className = 'rich-color';
-  pick.title = 'ほかの色';
-  pick.value = now;
-  pick.onchange = () => set('color', pick.value);
+  const { sw, pick } = colorRow(node.color ?? ARROW_DEFAULT.color, (c) => set('color', c === ARROW_DEFAULT.color.toUpperCase() ? undefined : c));
   const headSel = selectEl(HEAD_OPTS, a.head, (v) => set('head', v === ARROW_DEFAULT.head ? undefined : v));
   const sizeSel = selectEl(HEAD_SIZE_OPTS, a.headSize, (v) => set('head_size', v === ARROW_DEFAULT.head_size ? undefined : v));
   sizeSel.disabled = a.head === 'none';
@@ -1587,6 +1581,35 @@ function buildLineSupport(box) {
     })),
     line(h('span', 'pad-title', '矢じり'), headSel, h('span', 'pad-title pad-gap', '大きさ'), sizeSel),
   );
+  linePanel(path, prevPos, `${LINE_LABEL[box.line] || '線'}の書式`, body);
+}
+// 色の見本の並び：候補の色（決まった色と、このスライドで使っている色）を並べ、最後に「ほかの色」。color が無ければ、どれも選ばれていない
+function colorRow(color, onPick) {
+  const now = normColor(color);
+  const sw = h('div', 'rich-swatches line-swatches');
+  for (const c of [...new Set(['#000000', '#FFFFFF', '#FF0000', '#0070C0', '#FFC000', '#00B050', ...usedColors()].map((x) => x.toUpperCase()))]) {
+    const b = h('button', 'rich-swatch');
+    b.type = 'button';
+    b.title = c;
+    b.style.background = c;
+    b.classList.toggle('on', c === now?.toUpperCase());
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => onPick(c);
+    sw.append(b);
+  }
+  const pick = document.createElement('input');
+  pick.type = 'color';
+  pick.className = 'rich-color';
+  pick.title = 'ほかの色';
+  pick.value = now || '#000000';
+  pick.onchange = () => onPick(pick.value);
+  return { sw, pick };
+}
+// 線・図形のサポートパネルの枠（鉛筆に畳む・開く・動かす）
+function linePanel(path, prevPos, title, body) {
+  const el = h('div', 'support support-linep');
+  const head = h('div', 'support-head');
+  head.append(h('span', 'grip', '⋮⋮'), h('span', 'support-title', title));
   const pen = h('button', 'support-pen');
   pen.type = 'button';
   pen.title = '書式（マウスを乗せると開く）';
@@ -1648,6 +1671,68 @@ function buildLineSupport(box) {
       head.onpointermove = head.onpointerup = null;
     };
   };
+}
+
+// 図形（ブロック矢印・四角）のサポートパネル：塗り・枠線（色・太さ・点線）・回転。
+// 塗りも枠線も無い図形は見えなくなるので、最後の 1 つは外せない
+const shapeLook = (b) => JSON.stringify([b.node?.fill, b.node?.border]);
+function buildShapeSupport(box) {
+  const prevPos = supportPos(box.path);
+  closeSupport();
+  const path = box.path;
+  const cur = () => findBox(path);
+  const fillOf = () => {
+    const f = cur()?.node?.fill;
+    return f && f !== 'none' ? f : null;
+  };
+  const bdOf = () => {
+    const b = cur()?.node?.border;
+    return b && typeof b === 'object' && Number(b.width ?? 1) > 0 ? { width: 1, color: '#000000', ...plain(b) } : null;
+  };
+  const set = (k, v) => {
+    const b = cur();
+    if (!b) return;
+    if (v === undefined && !(k === 'fill' ? bdOf() : fillOf())) {
+      status(k === 'fill' ? '枠線が無いので、塗りは外せません（図形が見えなくなります）' : '塗りが無いので、枠線は外せません（図形が見えなくなります）', true);
+      return buildShapeSupport(b); // 欄の値を、今の設定に戻す
+    }
+    return edit(b, k, v);
+  };
+  const setBd = (patch) => {
+    const next = { ...(bdOf() || borderNext()), ...patch };
+    if (!next.dash) delete next.dash;
+    return set('border', next.width > 0 ? next : undefined);
+  };
+  const body = h('div', 'support-body');
+  const line = (...kids) => {
+    const d = h('div', 'support-line');
+    d.append(...kids);
+    body.append(d);
+  };
+  const none = (on, k) => {
+    const b = btn('なし', () => set(k, undefined));
+    b.className = 'shape-none';
+    b.classList.toggle('on', on);
+    b.onmousedown = (e) => e.preventDefault();
+    return b;
+  };
+  const fc = colorRow(fillOf(), (c) => set('fill', c));
+  line(h('span', 'pad-title', '塗り'), none(!fillOf(), 'fill'), fc.sw, fc.pick);
+  const bc = colorRow(bdOf()?.color, (c) => setBd({ color: c }));
+  line(h('span', 'pad-title', '枠線'), none(!bdOf(), 'border'), bc.sw, bc.pick);
+  const width = numEl(bdOf()?.width ?? 0, '0', (v) => +v >= 0 && setBd({ width: +v }), 0.5);
+  width.min = '0';
+  width.className = 'support-num';
+  width.title = '枠線の太さ。0 にすると枠線を外す';
+  line(h('span', 'pad-title', '太さ'), width, h('span', 'pad-unit', 'pt'), rotField(box));
+  line(dashField({
+    value: bdOf()?.dash,
+    width: () => bdOf()?.width || borderNext().width,
+    target: () => previewEl(`svg.shp[data-path="${CSS.escape(path)}"] polygon`),
+    onCommit: (v) => setBd({ dash: v }),
+  }));
+  linePanel(path, prevPos, `${SHAPE_LABEL[box.geom.kind]}の書式`, body);
+  S.support.look = shapeLook(box);
 }
 
 function buildSupport(box) {

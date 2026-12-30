@@ -466,6 +466,8 @@ aside.collapsed { scrollbar-gutter: auto; }
 .support-linep .line-swatches { flex-wrap: nowrap; }
 .support-linep .rich-swatch { width: 22px; height: 22px; min-width: 0; padding: 0; border: 1px solid rgba(0,0,0,.25); border-radius: 4px; cursor: pointer; }
 .support-linep .rich-swatch:hover, .support-linep .rich-swatch.on { outline: 2px solid var(--accent, #2b6cb0); outline-offset: 1px; }
+.support-linep .shape-none { height: 24px; padding: 0 6px; font-size: 12px; border-radius: 4px; flex: none; }
+.support-linep .shape-none.on { outline: 2px solid var(--accent, #2b6cb0); outline-offset: 1px; }
 .support-linep .rich-color { width: 30px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; flex: none; }
 /* グラフの編集（graph-app の画面をそのまま開く） */
 dialog.graph-edit { border: 0; border-radius: 10px; padding: 0; width: 96vw; height: 94vh; max-width: none; max-height: none; box-shadow: 0 10px 40px rgba(0,0,0,.3); display: flex; flex-direction: column; overflow: hidden; }

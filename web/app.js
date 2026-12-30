@@ -168,7 +168,7 @@ export function onKey(e) {
     const armed = isArmed(e.target);
     const onBody = armed || e.target === e.target.ownerDocument?.body || e.target === e.target.ownerDocument?.documentElement || e.target === $('#frame');
     // 置いたばかりのテキストボックス：書く欄は描き直しが終わってからできる。それまでに打った文字は覚えておき、できた欄に入れる
-    if (!S.inline && S.nextFrame && one1.free && one1.kind !== 'arrow' && !e.isComposing && onBody && e.key.length === 1) {
+    if (!S.inline && S.nextFrame && one1.free && !['arrow', 'shape'].includes(one1.kind) && !e.isComposing && onBody && e.key.length === 1) {
       e.preventDefault();
       S.fitPending = true;
       S.typeQueue.push(['text', e.key]);

@@ -8,6 +8,7 @@
 import { convert, roundPad, PAD_DEFAULT } from './units.js';
 import { ARROW_DEFAULT } from './layout.js';
 import { SB_DEFAULT } from './scalebar.js';
+import { shapeUpright } from './linegeom.js';
 
 const r3 = (v) => +v.toFixed(3);
 // ポイントの値。縮めてから元の大きさに戻したときの丸めの差（16.001 など）は、0.1 pt 刻みの値に直す
@@ -117,6 +118,11 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
       else if (key === 'graph_axis' && AXIS.has(k)) put(v, () => km);
       else if (place === 'free' && (k === 'x' || k === 'w')) put(v, () => kx);
       else if (place === 'free' && (k === 'y' || k === 'h')) put(v, () => ky);
+      else if (place === 'free' && node.get('shape') != null && (k === 'head' || k === 'shaft')) {
+        // ブロック矢印：矢じりの長さは矢印の向き、軸の幅はそれに直角な向きの倍率で変える
+        const up = shapeUpright(node.get('dir'));
+        put(v, () => (up === (k === 'head') ? ky : kx));
+      }
       else if (place === 'free' && k === 'arrow') put(v, (i) => (i % 2 ? ky : kx));
       else if (YAML.isSeq(v) && (k === 'children' || k === 'items' || k === 'free' || k === 'slides')) {
         v.items.forEach((x, i) => {
@@ -135,6 +141,7 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
       return;
     }
     if (place === 'free') {
+      if (js.shape != null) return;
       if (js.w == null) setLen(node, 'w', r4(5 * unitK * kx));
       if (js.h == null) setLen(node, 'h', r4(2 * unitK * ky));
     }

@@ -5,7 +5,7 @@
 import { PER_INCH, turnCrop } from './units.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, pptxFontName, glowOf } from './html.js';
 import { parseRich, hasRich, paragraphs, bulletType, paraSpaceOf } from './richtext.js';
-import { lineSegs, ptsBounds, DASH_LEN } from './linegeom.js';
+import { lineSegs, ptsBounds, DASH_LEN, shapeSpan } from './linegeom.js';
 
 const hex = (c, fb) => {
   if (!c) return fb;
@@ -63,6 +63,21 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
           ...(e.border ? { objectName: `${e.path} ${e.of === 'image' ? '画像の枠線' : '枠線'}` } : {}),
         });
         if (e.border) (pres.__lineStyles ||= {})[`${e.path} ${e.of === 'image' ? '画像の枠線' : '枠線'}`] = { width: e.border.width, dash: e.border.dash, miter: true };
+      } else if (e.type === 'shape') {
+        // 図形は PowerPoint の「正方形/長方形」とブロック矢印。矢じりの長さと軸の幅は、書き出した後で調整の値として書く（finishPPTX）
+        const g = e.geom;
+        slide.addShape(g.kind === 'arrow' ? pres.ShapeType[`${g.dir}Arrow`] : pres.ShapeType.rect, {
+          ...box,
+          ...rotOpt,
+          fill: e.fill ? { color: hex(e.fill) } : { type: 'none' },
+          line: e.border ? { color: hex(e.border.color, '000000'), width: e.border.width } : { type: 'none' },
+          objectName: e.path,
+        });
+        if (e.border) (pres.__lineStyles ||= {})[e.path] = { width: e.border.width, dash: e.border.dash, miter: true };
+        if (g.kind === 'arrow') {
+          const { T } = shapeSpan(e.rect, g.dir);
+          (pres.__shapeAdj ||= {})[e.path] = [(g.shaft / T) * 1e5, (g.head / Math.min(e.rect.w, e.rect.h)) * 1e5].map(Math.round);
+        }
       } else if (e.type === 'arrow') {
         // 線は PowerPoint の線（矢じりは「三角」）。2 点の直線は「直線」の図形で、右上・左下に向かう線は上下か左右を反転して表す。
         // 3 点以上の折れ線・曲線は、フリーフォーム（点を通る 3 次ベジェ）にする
@@ -258,6 +273,12 @@ export async function finishPPTX(pres, JSZip, type, onProgress) {
       const dash = st.dash ? `<a:custDash><a:ds d="${DASH_LEN * 100000}" sp="${Math.round((st.dash / st.width) * 100000)}"/></a:custDash>` : '<a:prstDash val="solid"/>';
       xml = xml.replace(new RegExp(`<p:sp>(?:(?!<\\/p:sp>)[\\s\\S])*?name="${q}"(?:(?!<\\/p:sp>)[\\s\\S])*?<\\/p:sp>`), (m) =>
         m.replace(/<a:prstDash val="[^"]*"\/>/, `${dash}${st.miter ? '<a:miter lim="800000"/>' : ''}`));
+    }
+    // ブロック矢印の形（adj1：軸の幅の割合、adj2：短い辺に対する矢じりの長さの割合）
+    for (const [nm, adj] of Object.entries(pres.__shapeAdj || {})) {
+      const q = nm.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      xml = xml.replace(new RegExp(`<p:sp>(?:(?!<\\/p:sp>)[\\s\\S])*?name="${q}"(?:(?!<\\/p:sp>)[\\s\\S])*?<\\/p:sp>`), (m) =>
+        m.replace(/<a:avLst>\s*<\/a:avLst>|<a:avLst\/>/, `<a:avLst>${adj.map((v, i) => `<a:gd name="adj${i + 1}" fmla="val ${v}"/>`).join('')}</a:avLst>`));
     }
     // 矢じりの大きさ：名前で図形を探し、矢じり（headEnd・tailEnd）に幅と長さを書く
     for (const [nm, sz] of Object.entries(pres.__headSizes || {})) {

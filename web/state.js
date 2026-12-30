@@ -217,7 +217,7 @@ export function usedColors() {
       for (const m of String(e.text).matchAll(/<color\s+#?([0-9a-fA-F]{6})\s*>/gi)) add(m[1]);
     } else if (e.type === 'arrow') {
       add(e.color);
-    } else if (e.type === 'rect') {
+    } else if (e.type === 'rect' || e.type === 'shape') {
       add(e.fill);
       add(e.border?.color);
     }

@@ -1,6 +1,6 @@
 // 左の設定欄・コピー＆ペースト・グラフ連携・画像補正・レイアウト取込・トリミング連携
 import { resolveDoc } from '../src/core/resolve.js';
-import { LINE_LABEL, alignDefault, alignNow } from '../src/core/layout.js';
+import { LINE_LABEL, SHAPE_LABEL, alignDefault, alignNow } from '../src/core/layout.js';
 import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, backgroundPadding, parseBox, graphOut, isBgTree, applyLum, imageTurnOf, turnCrop } from '../src/core/units.js';
 import { isGraphSrc, editGraph } from './graph.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
@@ -151,6 +151,10 @@ function renderPropsInner() {
 
   if (box.kind === 'arrow') {
     el.append(arrowFields(box));
+    return;
+  }
+  if (box.kind === 'shape') {
+    el.append(h('p', 'meta', SHAPE_LABEL[box.geom.kind]), freeSizeLine(box), h('p', 'note', '塗りと枠線は、図形のそばに出る書式パネルで変えられます。'));
     return;
   }
   // ボックスの大きさ（幅・高さ）だけを 1 行で出す。文字・画像・余白などは、プレビューのボックスと書式パネルで変える

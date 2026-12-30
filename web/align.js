@@ -9,6 +9,7 @@ import { setProp, YAML } from './edit.js';
 import { h, curSlide, S, findBox, freeOnly, graphKey, fmt, status, $, DEFAULT_SIZE } from './state.js';
 import { isLeaf, setSel, applyView, selectionViewRect, placeIn, unionRect, visRect } from './preview.js';
 import { textNeed, textNeedW, roomAlong } from './autofit.js';
+import { isShape } from './shape.js';
 import { isFreeText, isEmptySpace, isBlankLeaf, arrowEl, movedPts } from './canvas-ops.js';
 import { editMany, round2, within, round4, plain, fileChanged } from './history-split.js';
 import { sizeCtrl, resizeAlong, renderProps } from './props.js';
@@ -130,6 +131,7 @@ export function alignPlan(a, b, kind) {
 }
 // テキストボックスの動かした先が、ほかのテキストボックスと重なるか（回したものは、見た目の範囲で比べる）
 export function freeOverlap(b, rect) {
+  if (isShape(b)) return false; // 図形は、ほかのものに重ねて置ける
   const eps = 0.005;
   const r = visRect({ rect, rotate: b.rotate });
   return curSlide().boxes.some((o) => {
@@ -498,7 +500,7 @@ function padAlignPairs(refs, b) {
   return refs.text !== b ? [...pairs, ...textFormatPairs(refs.text, b)] : pairs;
 }
 function padAlignState(bs) {
-  if (bs.length < 2 || bs.some((b) => !b.src || b.kind === 'arrow')) return { ok: false, why: 'ボックスだけを選んでください' };
+  if (bs.length < 2 || bs.some((b) => !b.src || b.kind === 'arrow' || isShape(b))) return { ok: false, why: 'ボックスだけを選んでください' };
   const refs = padAlignRefs(bs);
   return bs.some((b) => padAlignPairs(refs, b).length) ? { ok: true } : { ok: false, why: '余白・枠線・背景・文字の書式はもう揃っています' };
 }

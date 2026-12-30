@@ -1,7 +1,7 @@
 // キャンバス直接操作（自由要素・線描画・線で分割・拡大縮小・境界線ドラッグ・グループ）
 import { roundPad } from '../src/core/units.js';
 import { lineNext } from './last-style.js';
-import { ARROW_DEFAULT, LINE_LABEL, hasBoxText } from '../src/core/layout.js';
+import { ARROW_DEFAULT, LINE_LABEL, SHAPE_LABEL, hasBoxText } from '../src/core/layout.js';
 import { lineSegs, segsPath, rotatePts, distToLine, ptsBounds } from '../src/core/linegeom.js';
 import { isGraphSrc } from './graph.js';
 import { setProp, getJS, YAML } from './edit.js';
@@ -13,12 +13,13 @@ import { renderProps, sizeCtrl } from './props.js';
 import { syncFreeType } from './free-type.js';
 import { alignRectOf } from './align.js';
 import { applyScale, canShrink } from './scale-sel.js';
+import { isShape, shapeHit } from './shape.js';
 
 // ---- 自由な位置の要素（スライドの free:。テキストボックスと矢印）
 export const arrowEl = (b, slide = realSlide()) => slide?.elements.find((e) => e.type === 'arrow' && e.path === b.path) || null;
 export const pxToUnit = (px) => px / ((S.view?.s || 1) * (S.ppu || 1));
 // 回したボックスの判定用：点を、ボックスの真ん中のまわりに逆向きに回し、回す前の向きの座標にする
-function unrot(b, p) {
+export function unrot(b, p) {
   const r = b?.rotate;
   if (!r) return p;
   const a = (-r * Math.PI) / 180;
@@ -36,6 +37,8 @@ export function freeAt(slide, x, y) {
     if (b.kind === 'arrow') {
       const a = arrowEl(b, slide);
       if (a && distToLine([x, y], a.pts, a.curve) <= Math.max(a.wu, tol)) return b;
+    } else if (isShape(b)) {
+      if (shapeHit(b, x, y)) return b;
     } else {
       const q = b.rect;
       const u = unrot(b, { x, y });
@@ -189,6 +192,10 @@ export function showGhost(g) {
     el.innerHTML = g.guides.map((l) => `<line x1="${l.x1}" y1="${l.y1}" x2="${l.x2}" y2="${l.y2}" stroke="#dc2626" stroke-width="${sw}"${l.dash ? ` stroke-dasharray="${sw * 3} ${sw * 2}" opacity=".7"` : ''}/>`).join('');
     return;
   }
+  if (g.poly) {
+    el.innerHTML = `<polygon points="${g.poly.map((p) => p.join(',')).join(' ')}" fill="rgba(234,88,12,.1)" stroke="#ea580c" stroke-width="${sw}" stroke-dasharray="${sw * 3} ${sw * 2}"/>`;
+    return;
+  }
   if (g.pts) {
     const r = sw * 2.5;
     const segs = lineSegs(g.pts, g.curve);
@@ -260,6 +267,7 @@ export function lineGuide(b, p, dir) {
 export function resizeKind() {
   const bs = (S.sel || []).map(findBox);
   if (!bs.length || (S.sbSel || []).length || bs.some((b) => !b || !b.src)) return null;
+  if (bs.length === 1 && isShape(bs[0])) return null; // 図形 1 つには、図形のつまみ（shape.js）を出す
   if (bs.every((b) => b.free && b.kind !== 'arrow')) return 'free';
   if (bs.every((b) => !b.free)) return 'split';
   return null;
@@ -367,7 +375,7 @@ export function collectRiders(selBoxes) {
   // 選んだボックスの上に重ねたテキストボックス（グラフの中の説明の文字など）：ボックスの中の同じ割合の位置についていかせる（大きさ・文字は変えない）
   const riders = [];
   for (const fb of curSlide().boxes) {
-    if (!fb.free || fb.kind === 'arrow' || !fb.src || selBoxes.some((b) => b.path === fb.path)) continue;
+    if (!fb.free || fb.kind === 'arrow' || isShape(fb) || !fb.src || selBoxes.some((b) => b.path === fb.path)) continue;
     const cx = fb.rect.x + fb.rect.w / 2;
     const cy = fb.rect.y + fb.rect.h / 2;
     const hi = selBoxes.findIndex((b) => {
@@ -430,6 +438,7 @@ export async function applyResize(rs, f) {
       setProp(doc, b.src.path, 'y', round2(to.y + (b.rect.y - r.y) * f));
       setProp(doc, b.src.path, 'w', round2(b.rect.w * f));
       setProp(doc, b.src.path, 'h', round2(b.rect.h * f));
+      if (b.geom?.kind === 'arrow') for (const k of ['head', 'shaft']) setProp(doc, b.src.path, k, round2(b.geom[k] * f));
       files.add(b.src.file);
     }
     await Promise.all([...files].map((x) => fileChanged(x)));
@@ -1241,7 +1250,7 @@ export function moveFree(box, dx, dy, end, shift) {
 }
 // ---- グループ：自由な位置のテキストボックス（親）から、十字のレールの上に子のテキストボックスを足す。
 // 子は group: 親の id を持ち、親の左上を通る横の線か縦の線の上にだけ動かせる。親を動かすと、子も一緒に動く
-export const isFreeText = (b) => !!(b && b.free && b.src && b.kind !== 'arrow');
+export const isFreeText = (b) => !!(b && b.free && b.src && b.kind !== 'arrow' && !isShape(b));
 // テキストボックスの縁（内側の幅 6px の帯）の上か。縁はボックスを選ぶ・動かす所、内側は文字を書く所（PowerPoint と同じ）
 const FREE_EDGE_PX = 6;
 export function onFreeEdge(b, e) {
@@ -1612,7 +1621,7 @@ export function removeFree(box) {
   // 確認は出さない（⌘Z で戻せる）
   S.files[file].doc.deleteIn(path);
   setSel([]);
-  return fileChanged(file).then(() => status(box.kind === 'arrow' ? `${LINE_LABEL[box.line] || '線'}を消しました` : 'テキストボックスを消しました'));
+  return fileChanged(file).then(() => status(box.kind === 'arrow' ? `${LINE_LABEL[box.line] || '線'}を消しました` : isShape(box) ? `${SHAPE_LABEL[box.geom.kind]}を消しました` : 'テキストボックスを消しました'));
 }
 // 線の種類を変える。矢印 ⇔ 直線は矢じりの有無、曲線は点を通る曲線（2 点の線は、真ん中に点を足して、その点で曲げられるようにする）
 export function setLineKind(box, kind) {

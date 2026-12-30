@@ -20,6 +20,7 @@ import { installSbEdit, sbWriteFiles, drawSbSel } from './scalebar-ui.js';
 import { refreshAutoBlocks, blockRoots, pickAt, bgHoverAt, blocksLeaves, blockLeafPaths, switchBgHost, bgOwnerOf, bgHostOf, hasOwnBg } from './layers-export.js';
 import { installObjSel, isMixSel, alignBaseKey } from './objsel.js';
 import { drawCopyMark } from './copy-mark.js';
+import { isShape, shapeTool, drawnShape, ghostShape, addShape, onHead, shapeZoneAt, shapeCursor, startShape, moveShape, commitShape, drawShapeHandles } from './shape.js';
 import { axisAt, hoverAxis, axisDrag, moveAxis, showAxisLines, applyAxis } from './graph-axis.js';
 import { isImageBox, imageBoxSpot, pickIntoBox, placeImageBox } from './free-layout.js';
 import { dblFromLast, onGlyph, openImageCrop, onKey, syncDupBtn } from './app.js';
@@ -127,6 +128,7 @@ body.axis-no, body.axis-no * { cursor: not-allowed !important; }
 @keyframes axl { from { opacity: 1; } to { opacity: .25; } }
 body.hov-text, body.hov-text * { cursor: text !important; }
 body.hov-text.hov-vert, body.hov-text.hov-vert * { cursor: vertical-text !important; }
+body.shp-c, body.shp-c * { cursor: var(--shp-c) !important; }
 body.tool-on, body.tool-on * { cursor: crosshair !important; caret-color: transparent !important; }
 body.tool-on .ftype, body.tool-on .ftype * { caret-color: auto !important; }
 .ftype { z-index: 8; pointer-events: none; }
@@ -431,6 +433,19 @@ function setupFrame() {
         return;
       }
     }
+    // 選んだ図形（ブロック矢印・四角）のつまみと、内側（動かす・矢じりで長さを変える）
+    const sz = shapeZoneAt(e);
+    if (sz) {
+      e.preventDefault();
+      if (sz.zone !== 'move') {
+        drag = { shape: startShape(sz, e), x: e.clientX, y: e.clientY, moving: false };
+        return;
+      }
+      const d0 = { box: sz.box, free: { end: null }, kids: [], p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
+      d0.hold = setTimeout(() => drag === d0 && grabOn(d0), 200);
+      drag = d0;
+      return;
+    }
     if (!S.tool) {
       const rot0 = rotHandleAt(e);
       if (rot0) {
@@ -568,6 +583,10 @@ function setupFrame() {
     if (d.rail) showGhost(railGuides(d.rail));
     doc.body.style.cursor = d.swap ? 'grabbing' : 'move';
   };
+  const setShapeCursor = (c) => {
+    doc.body.classList.toggle('shp-c', !!c);
+    doc.body.style.setProperty('--shp-c', c || 'auto');
+  };
   // 入れ子の分割をまとめるとプレビューが作り直される。そのときドラッグの途中なら、同じドラッグを続ける
   if (S.carryDrag) {
     drag = S.carryDrag;
@@ -600,8 +619,16 @@ function setupFrame() {
         if (S.layer === 'main') showImageSpot(canvasPoint(e));
         return hover(null);
       }
+      const knob = e.target.classList?.contains('rotk-knob');
+      const sz = knob ? null : shapeZoneAt(e);
+      setShapeCursor(shapeCursor(sz));
+      if (sz) {
+        hoverAxis(null);
+        doc.body.classList.remove('hov-edge', 'hov-text', 'hov-vert');
+        return hover(null);
+      }
       if (!S.tool) {
-        if (e.target.classList?.contains('rotk-knob') || rotHandleAt(e)) {
+        if (knob || rotHandleAt(e)) {
           doc.body.style.cursor = 'grab';
           return hover(null);
         }
@@ -620,6 +647,7 @@ function setupFrame() {
         const vi = (S.sel || []).length === 1 && S.selected === hb.path ? vertexAt(hb, canvasPoint(e)) : null;
         doc.body.style.cursor = vi != null ? lineEndCursor(hb, vi) : 'move';
       }
+      if (!S.tool && S.layer === 'main' && isShape(hb)) setShapeCursor('move');
       // テキストボックス：縁とまだ選んでいないものは移動の矢印、選んでいるものの内側は文字のカーソル
       const ft = !S.tool && S.layer === 'main' && isFreeText(hb);
       const edgeH = ft && (!soleSel(hb) || onFreeEdge(hb, e) || imageGrab(hb, e));
@@ -627,6 +655,11 @@ function setupFrame() {
       doc.body.classList.toggle('hov-text', !!ft && !edgeH);
       doc.body.classList.toggle('hov-vert', !!ft && isVertical(hb));
       return hover(hb);
+    }
+    if (drag.shape) {
+      if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 3) return;
+      drag.moving = true;
+      return moveShape(drag.shape, e);
     }
     if (drag.axisFixed) {
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) drag.moving = true;
@@ -759,6 +792,7 @@ function setupFrame() {
     if (drag.draw || drag.free) {
       const p = canvasPoint(e);
       if (drag.draw === 'text' || drag.draw === 'image') return; // 押した位置に置く
+      if (drag.draw === 'arrow' && shapeTool()) return S.tool === 'arrow' ? ghostShape(drawnShape(shapeTool(), drag.p0, p, e.shiftKey)) : undefined;
       if (drag.draw === 'arrow') {
         const q = straightEnd(drag.p0, p, e.shiftKey);
         return showGhost({ pts: [[drag.p0.x, drag.p0.y], [q.x, q.y]], head: S.lineKind !== 'line' });
@@ -788,6 +822,13 @@ function setupFrame() {
     clearTimeout(d.hold);
     clearTimeout(d.slideArm);
     showGrab(null);
+    if (d.shape) {
+      dragged = true;
+      const { box, zone } = d.shape;
+      if (d.moving && d.shape.now) return Promise.resolve(commitShape(d.shape)).then(() => select(box.path));
+      if (zone === 'length') S.shapeEdit = box.path; // 矢じりをクリック：矢じりの形のつまみを出す
+      return applyView();
+    }
     if (d.axisFixed) {
       dragged = d.moving;
       return;
@@ -857,6 +898,7 @@ function setupFrame() {
       if (d.draw === 'text') return; // 押した位置に縦線を止めてある
       if (d.draw === 'image') return S.tool === 'image' ? placeImageBox(d.p0) : undefined; // 途中で Esc を押したら置かない
       const p = canvasPoint(e);
+      if (shapeTool()) return S.tool === 'arrow' ? addShape(shapeTool(), d.p0, d.moving ? p : null, e.shiftKey) : undefined; // 途中で Esc を押したら置かない
       const W = S.layout.width;
       const q = d.moving && Math.hypot(p.x - d.p0.x, p.y - d.p0.y) > W * 0.01 ? straightEnd(d.p0, p, e.shiftKey) : { x: d.p0.x + W * 0.12, y: d.p0.y };
       return addFree({ arrow: [d.p0.x, d.p0.y, q.x, q.y].map(round2), ...lineNext(S.lineKind) });
@@ -978,6 +1020,7 @@ function setupFrame() {
     }
     // ⌘クリック：ボックスを足して（選んでいれば外して）いくつも選ぶ。選んだ順を覚える（最初に選んだものが、揃えるときの基準）
     if ((e.metaKey || e.ctrlKey) && S.layer === 'main' && b) return groupMultiSelect(b);
+    S.shapeEdit = b && onHead(b, canvasPoint(e)) ? b.path : null; // ブロック矢印の矢じりをクリックしたら、矢じりの形のつまみも出す
     select(b ? b.path : null);
     // ボックスを選んだだけでは、文字の上を押したときも、カーソルを出さない（選んだあとに文字を押すか、文字を打ったときに出す）。
     // 打った文字がプレビューに届くよう、プレビューにキーの入力を向ける
@@ -1540,7 +1583,7 @@ export function applyView() {
   selEl.style.transform = rot0 ? `rotate(${rot0}deg)` : '';
   const rk = sec.querySelector('.rotk');
   if (rk) {
-    const showK = one0 && isFreeText(one0) && S.layer === 'main' && !S.dragSel;
+    const showK = one0 && one0.src && (isFreeText(one0) || isShape(one0)) && S.layer === 'main' && !S.dragSel;
     placeIn(rk, showK ? one0.rect : null);
     if (showK) {
       if (!rk.firstChild) rk.innerHTML = '<div class="rotk-bar"></div><div class="rotk-knob" title="ドラッグで回す（Shift を押しながらだと 15° ずつ）"></div>';
@@ -1586,6 +1629,7 @@ export function applyView() {
   syncDupBtn(one);
   $('#btn-merge').disabled = !((S.sel || []).length > 1 && selectionUnit());
   drawLineHandles();
+  drawShapeHandles();
   drawSbSel();
   drawCopyMark();
   syncSupport();

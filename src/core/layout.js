@@ -5,7 +5,7 @@ import { spinOf, covers, subCrop } from './spin.js';
 import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, graphOut, isBgTree, imageAdjOf, imageTurnOf, backgroundPadding } from './units.js';
 import { cutMarksOf } from './cutout.js';
 import { barPx, sbStyle, fmtLen, sbNatXY } from './scalebar.js';
-import { ptsBounds } from './linegeom.js';
+import { ptsBounds, shapeGeom, shapePts } from './linegeom.js';
 
 // 親から子へ引き継ぐ設定
 const INHERIT = ['align', 'valign', 'fit', 'font', 'line_height', 'para_space'];
@@ -65,6 +65,10 @@ export function layoutDoc(doc, env) {
 export const ARROW_DEFAULT = { width: 3, color: '#000000', head: 'end', head_size: 'med' };
 export const lineKindOf = (f) => (f?.curve ? 'curve' : (f?.head ?? ARROW_DEFAULT.head) === 'none' ? 'line' : 'arrow');
 export const LINE_LABEL = { arrow: '矢印', line: '直線', curve: '曲線' };
+// 図形 {shape: rect | arrow（ブロック矢印）, x, y, w, h, rotate, fill: 塗りの色（書かなければ塗らない）, border: { width, color, dash },
+//      dir: right | left | up | down（ブロック矢印の向き）, head: 矢じりの長さ, shaft: 軸の幅}。文字・画像は入らない
+export const SHAPE_LABEL = { arrow: 'ブロック矢印', rect: '四角' };
+export const SHAPE_FILL = '#4472C4'; // 初めて描く図形の塗り
 function layoutFree(f, k, inh, ctx) {
   const path = f.id ? `${ctx.slideId}/${f.id}` : `${ctx.slideId}/free${k}`;
   const u = ctx.unit;
@@ -96,6 +100,21 @@ function layoutFree(f, k, inh, ctx) {
     return;
   }
   const rect = { x: toUnit(f.x ?? 0, u), y: toUnit(f.y ?? 0, u), w: toUnit(f.w ?? 5, u), h: toUnit(f.h ?? 2, u) };
+  if (f.shape != null) {
+    if (!Object.hasOwn(SHAPE_LABEL, f.shape)) return void ctx.issues.push({ level: 'error', path, msg: `shape は rect か arrow（"${f.shape}"）` });
+    if (!(rect.w > 0 && rect.h > 0)) return void ctx.issues.push({ level: 'error', path, msg: '図形の w・h は 0 より大きくする' });
+    const len = (v) => (v == null ? NaN : toUnit(v, u));
+    const geom = shapeGeom(f.shape, f.dir, rect, len(f.head), len(f.shaft));
+    const deg = Number(f.rotate) || 0;
+    const box = { path, id: f.id || null, kind: 'shape', geom, rect, depth: 1, parent: null, src: f.__src || null, template: null, free: true, ...(deg ? { rotate: deg } : {}) };
+    Object.defineProperties(box, { node: { value: f }, inherited: { value: inh }, style: { value: inh } });
+    ctx.boxes.push(box);
+    const bd = borderEl(f.border, rect, path, 'box', ctx);
+    const el = { type: 'shape', path, rect, geom, pts: shapePts(rect, geom), fill: f.fill && f.fill !== 'none' ? f.fill : null, border: bd?.border ?? null, wu: bd?.wu ?? 0, dashU: bd?.dashU ?? 0 };
+    if (deg) Object.assign(el, { rot: deg, rotC: { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 } });
+    ctx.elements.push(el);
+    return;
+  }
   const n0 = ctx.boxes.length;
   const e0 = ctx.elements.length;
   walk(f, rect, inh, path, ctx, 1, null);

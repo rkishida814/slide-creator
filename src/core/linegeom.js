@@ -153,3 +153,40 @@ export function distToLine(p, pts, curve) {
   }
   return best;
 }
+
+// ---- 図形（四角・ブロック矢印）。geom：{ kind: 'rect' | 'arrow', dir: 'right' | 'left' | 'up' | 'down', head: 矢じりの長さ, shaft: 軸の幅 }
+// ブロック矢印の形は、軸の端（矢じりの反対側）から先へ向かう長さ u と、それに直角な位置 v で考える
+export const SHAPE_DIRS = ['right', 'left', 'up', 'down'];
+export const shapeUpright = (dir) => dir === 'up' || dir === 'down';
+// 枠 r の中の長さ（u の向き）と幅（v の向き）
+export const shapeSpan = (r, dir) => (shapeUpright(dir) ? { L: r.h, T: r.w } : { L: r.w, T: r.h });
+export function shapeFromUV(r, dir, u, v) {
+  if (dir === 'left') return [r.x + r.w - u, r.y + v];
+  if (dir === 'down') return [r.x + v, r.y + u];
+  if (dir === 'up') return [r.x + v, r.y + r.h - u];
+  return [r.x + u, r.y + v];
+}
+export function shapeToUV(r, dir, x, y) {
+  if (dir === 'left') return [r.x + r.w - x, y - r.y];
+  if (dir === 'down') return [y - r.y, x - r.x];
+  if (dir === 'up') return [r.y + r.h - y, x - r.x];
+  return [x - r.x, y - r.y];
+}
+// 矢じりは長さを、軸は幅を超えない。書いていなければ、矢じりは短い辺の半分、軸は幅の半分（PowerPoint の既定と同じ）
+export function shapeGeom(kind, dir, r, head, shaft) {
+  if (kind !== 'arrow') return { kind: 'rect' };
+  const d = SHAPE_DIRS.includes(dir) ? dir : 'right';
+  const { L, T } = shapeSpan(r, d);
+  const fit = (v, dflt, max) => Math.max(0, Math.min(Number.isFinite(v) ? v : dflt, max));
+  return { kind, dir: d, head: fit(head, Math.min(L, T) / 2, L), shaft: fit(shaft, T / 2, T) };
+}
+// 図形の頂点（回す前）
+export function shapePts(r, g) {
+  if (g.kind !== 'arrow') return [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
+  const { L, T } = shapeSpan(r, g.dir);
+  const a = L - g.head;
+  const s0 = (T - g.shaft) / 2;
+  const s1 = (T + g.shaft) / 2;
+  const uv = a < 1e-6 ? [[0, 0], [L, T / 2], [0, T]] : [[0, s0], [a, s0], [a, 0], [L, T / 2], [a, T], [a, s1], [0, s1]];
+  return uv.map(([u, v]) => shapeFromUV(r, g.dir, u, v));
+}

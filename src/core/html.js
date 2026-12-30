@@ -220,6 +220,11 @@ function renderElement(e, L, opts) {
     return `<div ${data} style="${pos(e.rect, L)};background:${e.fill ? color(e.fill) : 'transparent'}"></div>`;
   }
   if (e.type === 'arrow') return arrowSVG(e, L);
+  if (e.type === 'shape') {
+    const R = e.rect;
+    const bd = e.border;
+    return `<svg ${data} class="shp" xmlns="http://www.w3.org/2000/svg" viewBox="${r4(R.x)} ${r4(R.y)} ${r4(R.w)} ${r4(R.h)}" preserveAspectRatio="none" style="position:absolute;${pos(R, L)};overflow:visible;pointer-events:none"><polygon points="${e.pts.map((p) => p.map(r4).join(',')).join(' ')}" fill="${e.fill ? color(e.fill) : 'none'}"${bd ? ` stroke="${color(bd.color)}" stroke-width="${+e.wu.toFixed(5)}" stroke-linejoin="miter" stroke-miterlimit="8"${e.dashU ? ` stroke-dasharray="${dashArray(e.wu, e.dashU)}"` : ''}` : ''}/></svg>`;
+  }
   if (e.type === 'scalebar') return scalebarHTML(e, L);
   if (e.type === 'missing') return `<div ${data} class="missing" style="${pos(e.rect, L)}"></div>`;
   if (e.type === 'image') {

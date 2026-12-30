@@ -4,8 +4,9 @@
 //   文字 … 文字も文字の設定も無いボックス（「T」で置いた直後のものも）に、初めて文字を書く・書式を変えるときに書く。
 //   枠線 … 枠線の無いものに、新しく付けるときに使う。
 //   スケールバー … スケールバーの無い画像に、新しく付けるときに使う（見た目と、画像のどの隅からどれだけ離れているか）。
+//   図形（ブロック矢印・四角）の塗りと枠線 … 新しく描く図形に書く。
 // すでに設定のあるものは書き換えない。layout.yaml の editor.last_use に書く（editor-prefs.js）。
-import { ARROW_DEFAULT, dashOf, hasBoxText } from '../src/core/layout.js';
+import { ARROW_DEFAULT, SHAPE_FILL, dashOf, hasBoxText } from '../src/core/layout.js';
 import { sbSpotOf, sbStyle } from '../src/core/scalebar.js';
 import { PER_INCH } from '../src/core/units.js';
 import { S } from './state.js';
@@ -50,6 +51,10 @@ export function noteUse(box, pairs) {
     else if (head !== 'none') line.head = head;
     return remember({ line });
   }
+  if (box.kind === 'shape') {
+    if (keys.includes('fill') || keys.includes('border')) remember({ shape: { fill: node.fill, border: node.border } });
+    return;
+  }
   for (const k of BORDER_KEYS) {
     const b = keys.includes(k) && node[k];
     if (b && Number(b.width ?? 1) > 0) remember({ border: { width: Number(b.width ?? 1), color: b.color ?? '#000000', ...(dashOf(b.dash) ? { dash: dashOf(b.dash) } : {}) } });
@@ -77,6 +82,12 @@ export function lineNext(kind) {
   if (head !== ARROW_DEFAULT.head) out.head = head;
   if (head !== 'none' && l.head_size && l.head_size !== ARROW_DEFAULT.head_size) out.head_size = l.head_size;
   return out;
+}
+
+// 新しく描く図形に書く塗りと枠線
+export function shapeNext() {
+  const { fill, border } = S.lastUse?.shape || { fill: SHAPE_FILL };
+  return { ...(fill ? { fill } : {}), ...(border ? { border: plain(border) } : {}) };
 }
 
 // 文字も文字の設定も無いボックスか

@@ -12,6 +12,7 @@ import { pickAt } from './layers-export.js';
 import { renderProps } from './props.js';
 import { startInline, armInline } from './inline-support.js';
 import { ALIGN_DIR, dirEdge, alignDelta, alignRectOf, freeOverlap } from './align.js';
+import { isShape, shapeOutline } from './shape.js';
 import { sbSelList, sbHasBar, sbRect, sbLineRect, sbRange, sbHit, sbMoveSet, sbWriteFiles } from './scalebar-ui.js';
 
 const selBoxes = () => (S.sel || []).map(findBox).filter(Boolean);
@@ -47,7 +48,7 @@ export const canMoveObjs = () => !!movePlan();
 // どれもはみ出さずに、全部を同じだけ動かせる量（テキストボックスはスライドの中、スケールバーは自分の画像の中）
 function clampMove(plan, d) {
   let { dx, dy } = d;
-  for (const b of plan.boxes) if (isFreeText(b)) ({ dx, dy } = clampFree(b, { dx, dy }));
+  for (const b of plan.boxes) if (isFreeText(b) || isShape(b)) ({ dx, dy } = clampFree(b, { dx, dy }));
   for (const { rg } of plan.bars) {
     dx = Math.max(rg.lx, Math.min(rg.hx, dx));
     dy = Math.max(rg.ly, Math.min(rg.hy, dy));
@@ -290,6 +291,10 @@ function pickItems() {
   const frees = bs.filter((b) => b.free && b.src).reverse().map((b) => {
     const a = b.kind === 'arrow' ? arrowEl(b) : null;
     const key = `b:${b.path}`;
+    if (isShape(b)) {
+      const o = shapeOutline(b);
+      return { key, rect: b.rect, rotate: b.rotate || 0, hit: (R) => o.has(R.x, R.y) || lineHit([...o.pts, o.pts[0]], R) };
+    }
     if (!a) return { key, rect: b.rect, rotate: b.rotate || 0, hit: boxHit(b.rect, b.rotate) };
     const pts = samplePts(a.pts, a.curve);
     const w = a.wu / 2;
