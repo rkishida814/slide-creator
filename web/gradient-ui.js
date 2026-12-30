@@ -4,7 +4,7 @@
 //   key   … どの欄か。書き換えのたびにパネルが作り直されても、開いたまま・同じ点を選んだままにするために使う
 // ボタンを押すと、1 色なら、その色から始まるグラデーションを付けて開く。もう一度押すと閉じるだけで、色は変えない
 import { DIRS, MIXES, defaultGrad, dirOf, formatGrad, gradAt, gradCSS, parseGrad, solidOf, svgRing } from '../src/core/gradient.js';
-import { btn, candColors, h, normColor, numEl, refreshColorList, selectEl, trackPicker } from './state.js';
+import { btn, candColors, h, normColor, numEl, selectEl, trackPicker } from './state.js';
 
 // 色・グラデーション → CSS の background の値
 export const paintCSS = (v) => (parseGrad(v) ? gradCSS(v, 'bar') : normColor(v));
@@ -153,7 +153,7 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
       const row1 = h('div', 'grad-row');
       const c = document.createElement('input');
       c.type = 'color';
-      c.setAttribute('list', refreshColorList());
+      // 候補（list）は付けない。付けると、ブラウザは任意の色を選ぶ画面の代わりに、小さな候補の一覧を出す
       c.value = colorOf(picked);
       // 色の画面で色を動かしているあいだも、帯と点に出す（図に書くのは、色を決めたとき）
       c.oninput = () => {
