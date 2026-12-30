@@ -4,7 +4,7 @@
 //   key   … どの欄か。書き換えのたびにパネルが作り直されても、開いたまま・同じ点を選んだままにするために使う
 // ボタンを押すと、1 色なら、その色から始まるグラデーションを付けて開く。もう一度押すと閉じるだけで、色は変えない
 import { DIRS, MIXES, defaultGrad, dirOf, formatGrad, gradAt, gradCSS, parseGrad, solidOf, svgRing } from '../src/core/gradient.js';
-import { btn, h, normColor, numEl, refreshColorList, selectEl } from './state.js';
+import { btn, candColors, h, normColor, numEl, refreshColorList, selectEl } from './state.js';
 
 // 色・グラデーション → CSS の background の値
 export const paintCSS = (v) => (parseGrad(v) ? gradCSS(v, 'bar') : normColor(v));
@@ -130,7 +130,6 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     c.type = 'color';
     c.setAttribute('list', refreshColorList());
     c.value = colorOf(picked);
-    c.title = '選んだ点の色';
     // 色の画面で色を動かしているあいだも、帯と点に出す（図に書くのは、色を決めたとき）
     c.oninput = () => {
       s.c = c.value.toUpperCase();
@@ -141,7 +140,10 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
       s.c = c.value.toUpperCase();
       commit();
     };
-    row1.append(h('span', null, picked === 0 ? '始点' : picked === last ? '終点' : '途中の点'), c);
+    row1.append(h('span', null, picked === 0 ? '始点' : picked === last ? '終点' : '途中の点'), colorPick(c, (v) => {
+      s.c = v;
+      commit();
+    }));
     if (!isEnd) {
       const p = numEl(Math.round(s.p * 100), '', (v) => {
         const lo = g.stops[picked - 1].p + 0.01;
@@ -181,6 +183,50 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     if (typing) panel.querySelector('input[type=number]')?.focus();
   }
 
+  // 選んだ点の色の四角：乗せると、候補の色と「任意の色」を出す。四角を押すと、そのまま色を選ぶ画面が開く
+  function colorPick(c, onPick) {
+    const wrap = h('span', 'grad-color');
+    const pop = h('span', 'grad-cands');
+    for (const v of candColors()) {
+      const x = h('button', 'grad-cand');
+      x.type = 'button';
+      x.title = v;
+      x.style.background = v;
+      x.onclick = () => onPick(v);
+      pop.append(x);
+    }
+    let timer = null;
+    const hide = () => wrap.classList.remove('open');
+    const any = btn('任意の色…', () => {
+      hide();
+      c.focus();
+      c.click();
+    });
+    any.className = 'grad-act';
+    pop.append(any);
+    c.addEventListener('mousedown', hide);
+    wrap.onmouseenter = (e) => {
+      clearTimeout(timer);
+      if (e.buttons) return;
+      wrap.classList.add('open');
+      placePop(pop, c);
+    };
+    // 四角から一覧へ斜めに動かすと、途中でいったん外れる。すぐには閉じない
+    wrap.onmouseleave = () => {
+      timer = setTimeout(hide, 300);
+    };
+    wrap.append(c, pop);
+    return wrap;
+  }
+  // 乗せたものの下（入らなければ上）に、画面からはみ出さないように出す
+  function placePop(pop, at) {
+    const r = at.getBoundingClientRect();
+    const w = pop.offsetWidth;
+    const hh = pop.offsetHeight;
+    pop.style.left = `${Math.max(4, Math.min(r.left, innerWidth - w - 4))}px`;
+    pop.style.top = `${r.bottom + hh + 4 > innerHeight ? r.top - hh : r.bottom}px`;
+  }
+
   function dirTile(d) {
     const t = h('button', `grad-tile${d === dirOf(g, usage) ? ' on' : ''}`);
     t.type = 'button';
@@ -211,11 +257,7 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     pop.append(...TILES.map(dirTile));
     const show = () => {
       wrap.classList.add('open');
-      const r = cur.getBoundingClientRect();
-      const w = pop.offsetWidth;
-      const hh = pop.offsetHeight;
-      pop.style.left = `${Math.max(4, Math.min(r.left, innerWidth - w - 4))}px`;
-      pop.style.top = `${r.bottom + hh + 4 > innerHeight ? r.top - hh : r.bottom}px`;
+      placePop(pop, cur);
     };
     wrap.onmouseenter = show;
     wrap.onmouseleave = () => wrap.classList.remove('open');

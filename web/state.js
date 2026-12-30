@@ -227,6 +227,23 @@ export function usedColors() {
   return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([x]) => `#${x}`);
 }
 
+// 色を選ぶ所に並べる候補：このスライドで使っている色（多く使っている順）のあとに、決まった色
+export const candColors = () => [...new Set([...usedColors(), '#000000', '#FFFFFF', '#FF0000', '#0070C0', '#FFC000', '#00B050'].map((c) => (c.startsWith('#') ? c : `#${c}`).toUpperCase()))];
+// 「任意の色」のボタン。見た目はボタンで、どこを押しても、重ねてある色の欄を押したことになる（1 回押すだけで色を選ぶ画面が開く）
+export function anyColorBtn(value, onPick) {
+  const w = h('span', 'any-color');
+  const c = document.createElement('input');
+  c.type = 'color';
+  c.value = value;
+  c.title = '色を選ぶ画面を開く';
+  const chip = h('i');
+  chip.style.background = value;
+  c.oninput = () => (chip.style.background = c.value);
+  c.onchange = () => onPick(c.value);
+  w.append(chip, '任意の色…', c);
+  return w;
+}
+
 // 色の入力欄の候補（<datalist>）を、いまのスライドの色に作り直し、その id を返す
 export function refreshColorList() {
   let dl = document.getElementById('used-colors');

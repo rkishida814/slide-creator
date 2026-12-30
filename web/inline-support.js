@@ -8,7 +8,7 @@ import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag
 import { defaultPadding, imagePadding, backgroundPadding, isBgTree, parseBox, convert } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp } from './edit.js';
-import { DEFAULT_SIZE, h, S, normColor, numEl, usedColors, row, status, $, findBox, selectEl, curSlide, btn, checkEl, H_OPTS, V_OPTS, FONT_OPTS, JA_FONT_OPTS } from './state.js';
+import { DEFAULT_SIZE, h, S, normColor, numEl, usedColors, candColors, anyColorBtn, row, status, $, findBox, selectEl, curSlide, btn, checkEl, H_OPTS, V_OPTS, FONT_OPTS, JA_FONT_OPTS } from './state.js';
 import { loadImage } from './loader.js';
 import { select, setSel, renderPreview, isLeaf, placeIn, frameEl, isVertical } from './preview.js';
 import { refitImageHeights, fitTextBelow, unfitTextBelow, SPLIT_SIDES, setSplitSide } from './autofit.js';
@@ -325,40 +325,35 @@ function textCtl(opts, onCommit) {
   );
 
   // 文字の色：A の帯は、いまの色（選んだ部分の色。選んでいなければボックス全体の文字の色）。
-  // A か ▾ で色のメニューを開き、選んだ色を、文字を選んでいればその部分、選んでいなければボックス全体に付ける
+  // A を押すと、任意の色を選ぶ画面がすぐ開く。候補の色とグラデーションは、A に乗せたときだけメニューで出す。
+  // 選んだ色は、文字を選んでいればその部分、選んでいなければボックス全体に付ける。
+  // メニューは離れると閉じる。メニューの中を押したら、外を押すまで開いたままにする
+  // （色を選ぶ画面を開いているあいだや、グラデーションを続けて変えているあいだに、消えないように）
   let colorArrow = null;
-  const colorA = iconBtn('rich-colorA', `<span class="a">A</span><span class="bar" style="background:${paintCSS(opts.boxColor?.()) || '#000000'}"></span>`, '文字の色', () => colorArrow.onmousedown(new MouseEvent('mousedown')));
+  const colorA = iconBtn('rich-colorA', `<span class="a">A</span><span class="bar" style="background:${paintCSS(opts.boxColor?.()) || '#000000'}"></span>`, '', () => {});
   const grpColor = h('span', 'rich-group');
+  const setColor = (c) => {
+    if (!hasSel()) return opts.onBoxColor?.(c);
+    restoreSel();
+    applyColor(c);
+    tellSel();
+  };
   const colorDrop = dropMenu('文字の色', (menu, close) => {
     const sel = hasSel();
     const use = (c) => {
       close();
-      if (!sel) return opts.onBoxColor?.(c);
-      restoreSel();
-      applyColor(c);
-      tellSel();
+      setColor(c);
     };
-    // このスライドで使っている色
-    const used = usedColors();
-    if (used.length) {
-      menu.append(h('div', 'rich-menu-label', 'このスライドで使っている色'));
-      const sw = h('div', 'rich-swatches');
-      for (const c of used) {
-        const b = iconBtn('rich-swatch', '', c, () => use(c));
-        b.style.background = c;
-        sw.append(b);
-      }
-      menu.append(sw);
+    const sw = h('div', 'rich-swatches');
+    for (const c of candColors()) {
+      const b = iconBtn('rich-swatch', '', c, () => use(c));
+      b.style.background = c;
+      sw.append(b);
     }
-    const pick = document.createElement('input');
-    pick.type = 'color';
-    pick.className = 'rich-color';
-    pick.value = normColor(solidOf(shownColor()));
-    pick.onchange = () => use(pick.value);
     const row = h('div', 'rich-menu-row');
     // グラデーション：点や方向を続けて変えられるように、選んでもメニューは閉じない
     const gf = gradField({
-      key: 'text', usage: 'text', value: shownColor(), onResize: () => fitMenu(menu),
+      key: 'text', usage: 'text', value: shownColor(), onResize: () => placeColor(),
       onCommit: (v) => {
         if (!sel) return Promise.resolve(opts.onBoxColor?.(v)).then(tellSel);
         if (!restoreSel()) return;
@@ -367,12 +362,53 @@ function textCtl(opts, onCommit) {
         tellSel();
       },
     });
-    row.append(h('span', null, 'ほかの色'), pick, gf.btn);
-    menu.append(row, gf.panel);
+    row.append(anyColorBtn(normColor(solidOf(shownColor())), use), h('span', 'grad-label', 'グラデーション'), gf.btn);
+    menu.append(sw, row, gf.panel);
   });
-  // ▾ は出さず、A を押して色のメニューを開く（A を ▾ の位置に置き、メニューを A の下に開く）
+  // ▾ は出さず、A で色のメニューを開く（A を ▾ の位置に置き、メニューを A のすぐ下に開く）
   colorArrow = colorDrop.querySelector('.rich-arrow');
-  colorDrop.querySelector('.rich-arrow').replaceWith(colorA);
+  colorArrow.replaceWith(colorA);
+  colorDrop.classList.add('color-drop');
+  const colorMenu = colorDrop.querySelector('.rich-menu');
+  let colorPinned = false; // メニューの中を押したか
+  let colorTimer = null;
+  // メニューが道具の並びの右端からはみ出さないよう、はみ出す分だけ左へずらす
+  const placeColor = () => {
+    colorMenu.style.left = '0';
+    const over = colorMenu.getBoundingClientRect().right - bar.getBoundingClientRect().right;
+    if (over > 0) colorMenu.style.left = `${-Math.ceil(over)}px`;
+    fitMenu(colorMenu);
+  };
+  const openColor = () => {
+    colorPinned = false;
+    colorArrow.onmousedown(new MouseEvent('mousedown'));
+    placeColor();
+  };
+  // A の上に、見えない色の欄を重ねておく。A を押すと、ブラウザの色を選ぶ画面がそのまま開く
+  const colorIn = document.createElement('input');
+  colorIn.type = 'color';
+  colorIn.className = 'color-press';
+  colorIn.onmousedown = () => {
+    clearTimeout(colorTimer);
+    saveSel();
+    colorIn.value = normColor(solidOf(shownColor()));
+    menus.forEach((m) => (m.hidden = true)); // 候補は、色を選ぶ画面と重ねない
+  };
+  colorIn.onchange = () => setColor(colorIn.value);
+  colorA.before(colorIn);
+  colorMenu.addEventListener('mousedown', () => (colorPinned = true), true);
+  colorDrop.addEventListener('mouseenter', (e) => {
+    clearTimeout(colorTimer);
+    if (e.buttons || !colorMenu.hidden) return;
+    // 通り過ぎただけでは開かない。ほかのメニューを開いて使っているあいだも、開かない
+    colorTimer = setTimeout(() => {
+      if (colorMenu.hidden && ![...(bar.closest('.support') || bar).querySelectorAll('.rich-menu')].some((m) => !m.hidden)) openColor();
+    }, 120);
+  });
+  colorDrop.addEventListener('mouseleave', () => {
+    clearTimeout(colorTimer);
+    if (!colorMenu.hidden && !colorPinned) colorTimer = setTimeout(() => !colorPinned && (colorMenu.hidden = true), 300);
+  });
   grpColor.append(colorDrop);
 
   // 箇条書き：カーソルのある段落（選んだ段落）の行頭に「•」を付ける。もう一度押すと外す

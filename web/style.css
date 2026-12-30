@@ -646,6 +646,20 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .support .grad-row input[type=number] { width: 4.4em; height: 24px; box-sizing: border-box; }
 .support .grad-row select { height: 26px; border: 1px solid var(--line); border-radius: 5px; background: #fff; max-width: 215px; }
 .grad-row button.grad-act { height: 24px; padding: 0 7px; font-size: 12px; border-radius: 4px; }
+.grad-color { display: inline-flex; }
+.grad-cands { position: fixed; z-index: 80; display: none; align-items: center; flex-wrap: wrap; gap: 6px; max-width: 260px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.2); }
+.grad-color.open .grad-cands { display: flex; }
+.grad-cand { width: 22px; height: 22px; padding: 0; border: 1px solid rgba(0,0,0,.25); border-radius: 4px; cursor: pointer; flex: none; }
+.grad-cand:hover { outline: 2px solid var(--accent, #2b6cb0); outline-offset: 1px; }
+.any-color { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; background: #fff; font-size: 13px; box-sizing: border-box; white-space: nowrap; }
+.any-color:hover { background: #eef0f3; }
+.any-color i { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); }
+.any-color input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.grad-label { margin-left: 6px; font-size: 13px; }
+.rich-bar .rich-drop.color-drop { position: relative; }
+.rich-bar .color-press { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.color-press:hover + .rich-colorA { background: #fff6c2; border-color: #d8c96a; }
+.rich-bar .rich-drop.color-drop .rich-menu { right: auto; width: max-content; min-width: 220px; }
 .grad-tile { width: 30px; height: 24px; padding: 0; border: 1px solid rgba(0,0,0,.25); border-radius: 4px; cursor: pointer; flex: none; }
 .grad-tile:hover, .grad-tile.on { outline: 2px solid var(--accent, #2b6cb0); outline-offset: 1px; }
 .grad-tile svg { display: block; width: 100%; height: 100%; }
