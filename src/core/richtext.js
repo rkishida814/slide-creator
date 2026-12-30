@@ -8,10 +8,13 @@
 //   <li hidden> … 「•」を描かない箇条書き（字下げだけ。前の箇条書きの文字の頭に揃える）
 //   <space 12> … 段落の頭に書くと、その段落の前の間隔（pt）を、ボックスの段落の間隔（para_space）の代わりに使う。<li> より前に書く
 //   <color #RRGGBB>色を付ける部分</color> … 一部の文字の色
+//   <color gradient(…)>グラデーションを付ける部分</color> … 書き方は gradient.js。折り返したときは、行ごとに始点から終点まで変える
 //   <size 18>大きさを変える部分</size> … 一部の文字の大きさ（pt）
 //   <glow color="#FFFFFF" size="6" opacity="1">光彩を付ける部分</glow> … 一部の文字の光彩（size は pt。省くと 6、opacity は 0〜1。省くと 1）
 // 例: "New bone area (mm<sup>2</sup>)"、"<color #C00000>有意差あり</color>"、"<li>1 つ目\n<li>2 つ目"
-const TAG = /<(\/?)(b|i|sup|sub)>|<color\s+#?([0-9a-fA-F]{6})\s*>|<\/(color)>|<br\s*\/?>|<u(\s[^>]*)?>|<\/(u)>|<li(?:\s+hidden)?>|<space\s+[\d.]+\s*(?:pt)?\s*>|<size\s+([\d.]+)\s*(?:pt)?\s*>|<\/(size)>|<glow(\s[^>]*)?>|<\/(glow)>/gi;
+import { gradCSS, isGrad, solidOf } from './gradient.js';
+
+const TAG = /<(\/?)(b|i|sup|sub)>|<color\s+(?:#?([0-9a-fA-F]{6})|(gradient\([^()<>]*\)))\s*>|<\/(color)>|<br\s*\/?>|<u(\s[^>]*)?>|<\/(u)>|<li(?:\s+hidden)?>|<space\s+[\d.]+\s*(?:pt)?\s*>|<size\s+([\d.]+)\s*(?:pt)?\s*>|<\/(size)>|<glow(\s[^>]*)?>|<\/(glow)>/gi;
 
 // 段落に分ける
 export function paragraphs(s) {
@@ -64,14 +67,20 @@ function glowAttr(attr) {
 export function glowTag(g) {
   return `<glow color="${String(g.color || '#FFFFFF').toUpperCase()}" size="${+(g.size ?? 6)}" opacity="${+(g.opacity ?? 1)}">`;
 }
+const glowColor = (g) => {
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(String(g.color || ''));
+  return m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4, 6), 16)},${g.opacity ?? 1})` : String(g.color || '#ffffff');
+};
+// グラデーションの文字の光彩。text-shadow は、文字の形で抜いた背景より手前に描かれて色を隠すので、filter で付ける
+export const glowFilterCSS = (g) => [0.25, 0.5, 1].map((k) => `drop-shadow(0 0 ${+((g.size ?? 6) * k).toFixed(2)}pt ${glowColor(g)})`).join(' ');
 // 光彩を CSS の text-shadow で近似する（ぼかしの小さい影を重ねて濃くし、外側を半径 size までぼかす）
 export function glowShadowCSS(g) {
-  const m = /^#?([0-9a-fA-F]{6})$/.exec(String(g.color || ''));
-  const col = m ? `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4, 6), 16)},${g.opacity ?? 1})` : String(g.color || '#ffffff');
+  const col = glowColor(g);
   const r = +(g.size ?? 6);
   return [0.12, 0.12, 0.2, 0.2, 0.3, 0.3, 0.45, 0.65, 1].map((b) => `0 0 ${(r * b).toFixed(2)}pt ${col}`).join(',');
 }
 
+// color は "RRGGBB" か "gradient(…)"
 // 1 つの段落 → [{ text, b, i, sup, sub, color, u, size, glow, br }]（br は段落の中の改行。段落の頭の <li> は読み飛ばす）
 export function parseRich(s) {
   const out = [];
@@ -92,7 +101,7 @@ export function parseRich(s) {
     out.push(g);
   };
   for (const m of src.matchAll(TAG)) {
-    const [all, close, tag, color, colorEnd, uAttr, uEnd, size, sizeEnd, gAttr, gEnd] = m;
+    const [all, close, tag, color, grad, colorEnd, uAttr, uEnd, size, sizeEnd, gAttr, gEnd] = m;
     push(src.slice(last, m.index));
     last = m.index + all.length;
     if (size) sizes.push(+size);
@@ -100,6 +109,7 @@ export function parseRich(s) {
     else if (gEnd) glows.pop();
     else if (/^<glow[\s>]/i.test(all)) glows.push(glowAttr(gAttr));
     else if (color) colors.push(color.toUpperCase());
+    else if (grad) colors.push(grad);
     else if (colorEnd) colors.pop();
     else if (uEnd) unders.pop();
     else if (/^<u[\s>]/i.test(all)) unders.push(underlineOf(uAttr));
@@ -123,22 +133,38 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&
 // 1 つの段落 → HTML（段落の中の改行は <br>。brHTML で差し替えられる。srcURL は画像の線の画像の場所。
 // sizeCSS は一部の文字の大きさ（pt）を CSS の大きさにする。画面の編集欄では、ボックスの文字の大きさに対する比で出す）
 export function richToHTML(s, brHTML = '<br>', srcURL = (x) => x, sizeCSS = (n) => `${n}pt`) {
-  return parseRich(s)
-    .map((g) => {
-      if (g.br) return brHTML;
-      let h = esc(g.text);
-      if (g.sub) h = `<sub>${h}</sub>`;
-      if (g.sup) h = `<sup>${h}</sup>`;
-      if (g.i) h = `<i>${h}</i>`;
-      if (g.b) h = `<b>${h}</b>`;
-      if (g.u) h = underlineHTML(g.u, h, srcURL);
-      if (g.size) h = `<span class="fs" data-size="${g.size}" style="font-size:${sizeCSS(g.size)}">${h}</span>`;
-      if (g.color) h = `<span class="fc" style="color:#${g.color}">${h}</span>`;
-      if (g.glow) h = `<span class="gl" data-glow="${esc(JSON.stringify(g.glow))}" style="text-shadow:${glowShadowCSS(g.glow)}">${h}</span>`;
+  const one = (g) => {
+    if (g.br) return brHTML;
+    let h = esc(g.text);
+    if (g.sub) h = `<sub>${h}</sub>`;
+    if (g.sup) h = `<sup>${h}</sup>`;
+    if (g.i) h = `<i>${h}</i>`;
+    if (g.b) h = `<b>${h}</b>`;
+    if (g.u) h = underlineHTML(g.u, h, srcURL);
+    if (g.size) h = `<span class="fs" data-size="${g.size}" style="font-size:${sizeCSS(g.size)}">${h}</span>`;
+    return h;
+  };
+  // 色と光彩が同じ、続いた区切りは 1 つにまとめる（グラデーションが、途中の太字や上付きのたびに始めからにならないように）
+  const groups = [];
+  for (const g of parseRich(s)) {
+    const last = groups[groups.length - 1];
+    if (last && isGrad(last.color) && (g.br || (g.color === last.color && JSON.stringify(g.glow) === JSON.stringify(last.glow)))) last.runs.push(g);
+    else groups.push({ color: g.br ? null : g.color, glow: g.br ? null : g.glow, runs: [g] });
+  }
+  return groups
+    .map(({ color, glow, runs }) => {
+      let h = runs.map(one).join('');
+      if (isGrad(color)) h = gradSpan(color, h);
+      else if (color) h = `<span class="fc" style="color:#${color}">${h}</span>`;
+      if (glow) h = `<span class="gl" data-glow="${esc(JSON.stringify(glow))}" style="text-shadow:${glowShadowCSS(glow)};--gf:${glowFilterCSS(glow)}">${h}</span>`;
       return h;
     })
     .join('');
 }
+
+// グラデーションの文字。文字の形で背景のグラデーションを抜く（書き方は html.js の .gr）
+export const gradSpanCSS = (v) => `background-image:${gradCSS(v, 'text')};caret-color:${solidOf(v)}`;
+export const gradSpan = (v, inner) => `<span class="gr" data-grad="${esc(v)}" style="${gradSpanCSS(v)}">${inner}</span>`;
 
 // 下線。画像の線は、画像を文字の下に、縦横比を保たずに伸ばして敷く（行を折り返しても行ごとに引く）
 export function underlineHTML(u, inner, srcURL = (x) => x) {

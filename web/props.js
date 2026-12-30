@@ -1,6 +1,8 @@
 // 左の設定欄・コピー＆ペースト・グラフ連携・画像補正・レイアウト取込・トリミング連携
 import { resolveDoc } from '../src/core/resolve.js';
 import { LINE_LABEL, SHAPE_LABEL, alignDefault, alignNow } from '../src/core/layout.js';
+import { isGrad, solidOf } from '../src/core/gradient.js';
+import { paintCSS } from './gradient-ui.js';
 import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, backgroundPadding, parseBox, graphOut, isBgTree, applyLum, imageTurnOf, turnCrop } from '../src/core/units.js';
 import { isGraphSrc, editGraph } from './graph.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
@@ -191,10 +193,17 @@ function swatchEl(value, onCommit) {
   c.setAttribute('list', refreshColorList());
   const norm = normColor(value);
   c.value = norm || '#ffffff';
-  if (!norm) c.classList.add('sw-none');
+  // グラデーションは見本だけを出す（変えるのは書式パネル）。ここで色を選ぶと、1 色に置き換わる
+  const grad = isGrad(value);
+  if (grad) {
+    c.value = normColor(solidOf(value));
+    c.classList.add('sw-grad');
+    c.style.backgroundImage = paintCSS(value);
+    c.title = 'グラデーション（書式パネルで変える）。ここで色を選ぶと 1 色になる';
+  } else if (!norm) c.classList.add('sw-none');
   c.onchange = () => onCommit(c.value);
   wrap.append(c);
-  if (norm) {
+  if (norm || grad) {
     const x = h('button', 'swatch-x', '×');
     x.type = 'button';
     x.onclick = () => onCommit(null);

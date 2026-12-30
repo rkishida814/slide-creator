@@ -4,6 +4,7 @@ import { FONTS, JA_FONTS } from '../src/core/html.js';
 import { isGraphSrc } from './graph.js';
 import { round2 } from './history-split.js';
 import { toHex6, NO_COLOR } from './inline-support.js';
+import { gradColors, isGrad } from '../src/core/gradient.js';
 
 // グラフはボックスの大きさで描くので、同じ YAML でもボックスごとに別の絵になる。画像の表（大きさ・URL）はボックスごとの鍵で引く
 export const graphKey = (src, path) => `${src}\u0000${path}`;
@@ -206,6 +207,7 @@ export function usedColors() {
   if (!s) return [];
   const count = new Map();
   const add = (c) => {
+    if (isGrad(c)) return gradColors(c).forEach(add);
     const x = c && typeof c === 'string' ? toHex6(c) : null;
     if (x && x !== NO_COLOR.slice(1).toUpperCase()) count.set(x, (count.get(x) || 0) + 1);
   };
@@ -214,7 +216,7 @@ export function usedColors() {
       add(e.font?.color);
       add(e.font?.glow?.color);
       add(e.text_bg?.color);
-      for (const m of String(e.text).matchAll(/<color\s+#?([0-9a-fA-F]{6})\s*>/gi)) add(m[1]);
+      for (const m of String(e.text).matchAll(/<color\s+(#?[0-9a-fA-F]{6}|gradient\([^()<>]*\))\s*>/gi)) add(m[1]);
     } else if (e.type === 'arrow') {
       add(e.color);
     } else if (e.type === 'rect' || e.type === 'shape') {

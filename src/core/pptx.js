@@ -5,11 +5,12 @@
 import { PER_INCH, turnCrop } from './units.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, pptxFontName, glowOf } from './html.js';
 import { parseRich, hasRich, paragraphs, bulletType, paraSpaceOf } from './richtext.js';
-import { lineSegs, ptsBounds, DASH_LEN, shapeSpan } from './linegeom.js';
+import { lineSegs, ptsBounds, DASH_LEN, shapeSpan, rotatePts } from './linegeom.js';
+import { parseGrad, gradXML, ringSides, dirOf, solidOf } from './gradient.js';
 
 const hex = (c, fb) => {
   if (!c) return fb;
-  const s = String(c).replace(/^#/, '');
+  const s = String(solidOf(c)).replace(/^#/, '');
   if (/^[0-9a-fA-F]{3}$/.test(s)) return s.split('').map((ch) => ch + ch).join('');
   if (/^[0-9a-fA-F]{6}$/.test(s)) return s;
   throw new Error(`PPTX では色を 16 進（#RRGGBB）で書いてください: ${c}`);
@@ -39,6 +40,37 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
   pres.defineLayout({ name: 'SLIDE_CREATOR', width: layout.width * k, height: layout.height * k });
   pres.layout = 'SLIDE_CREATOR';
 
+  // グラデーション：pptxgenjs は書けないので、図の中で使っていない色を仮に付けておき、書き出した後で置き換える（finishPPTX）
+  const inUse = JSON.stringify(layout.slides.map((s) => s.elements)).toUpperCase();
+  const grads = (pres.__grads = new Map()); // 置き換える XML → 仮の色
+  let next = 0xfe0100;
+  const token = (xml) => {
+    if (!grads.has(xml)) {
+      const hx = () => next.toString(16).toUpperCase();
+      while (inUse.includes(hx())) next++;
+      grads.set(xml, hx());
+      next++;
+    }
+    return grads.get(xml);
+  };
+  // 色かグラデーション → pptxgenjs に渡す色
+  const paint = (c, usage, fb, o) => (parseGrad(c) ? token(gradXML(c, usage, o)) : hex(c, fb));
+  // 枠線のグラデーション：PowerPoint には一周に沿うグラデーションが無いので、辺ごとの線に分ける
+  const ring = (slide, e, pts, name) => {
+    const ps = e.rot && e.rotC ? rotatePts(pts, [e.rotC.x, e.rotC.y], (e.rot * Math.PI) / 180) : pts;
+    ringSides(ps, dirOf(parseGrad(e.border.color), 'ring')).forEach(({ a, b, t0, t1 }, i) => {
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1e-6) return;
+      const nm = `${name}${i + 1}`;
+      slide.addShape(pres.ShapeType.line, {
+        ...flatLine(a, b, k),
+        line: { color: paint(e.border.color, 'ring', undefined, { t0, t1, ang: 0 }), width: e.border.width },
+        objectName: nm,
+      });
+      (pres.__lineStyles ||= {})[nm] = { width: e.border.width, dash: e.border.dash, cap: e.border.dash ? 'flat' : pts.length === 4 ? 'sq' : 'rnd' };
+    });
+  };
+
   for (const s of layout.slides) {
     const slide = pres.addSlide();
     for (const e of s.elements) {
@@ -54,11 +86,14 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
         box.y += (cx * Math.sin(a) + cy * Math.cos(a) - cy) * k;
         rotOpt.rotate = ((e.rot % 360) + 360) % 360;
       }
-      if (e.type === 'rect') {
+      if (e.type === 'rect' && parseGrad(e.border?.color)) {
+        const { x, y, w, h } = e.rect;
+        ring(slide, e, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], `${e.path} ${e.of === 'image' ? '画像の枠線' : '枠線'}`);
+      } else if (e.type === 'rect') {
         slide.addShape(pres.ShapeType.rect, {
           ...box,
           ...rotOpt,
-          fill: e.fill ? { color: hex(e.fill) } : { type: 'none' },
+          fill: e.fill ? { color: paint(e.fill, 'fill') } : { type: 'none' },
           line: e.border ? { color: hex(e.border.color, '000000'), width: e.border.width } : { type: 'none' },
           ...(e.border ? { objectName: `${e.path} ${e.of === 'image' ? '画像の枠線' : '枠線'}` } : {}),
         });
@@ -66,14 +101,16 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
       } else if (e.type === 'shape') {
         // 図形は PowerPoint の「正方形/長方形」とブロック矢印。矢じりの長さと軸の幅は、書き出した後で調整の値として書く（finishPPTX）
         const g = e.geom;
+        const ringed = !!parseGrad(e.border?.color);
         slide.addShape(g.kind === 'arrow' ? pres.ShapeType[`${g.dir}Arrow`] : pres.ShapeType.rect, {
           ...box,
           ...rotOpt,
-          fill: e.fill ? { color: hex(e.fill) } : { type: 'none' },
-          line: e.border ? { color: hex(e.border.color, '000000'), width: e.border.width } : { type: 'none' },
+          fill: e.fill ? { color: paint(e.fill, 'fill') } : { type: 'none' },
+          line: e.border && !ringed ? { color: hex(e.border.color, '000000'), width: e.border.width } : { type: 'none' },
           objectName: e.path,
         });
-        if (e.border) (pres.__lineStyles ||= {})[e.path] = { width: e.border.width, dash: e.border.dash, miter: true };
+        if (ringed) ring(slide, e, e.pts, `${e.path} 枠線`);
+        else if (e.border) (pres.__lineStyles ||= {})[e.path] = { width: e.border.width, dash: e.border.dash, miter: true };
         if (g.kind === 'arrow') {
           const { T } = shapeSpan(e.rect, g.dir);
           (pres.__shapeAdj ||= {})[e.path] = [(g.shaft / T) * 1e5, (g.head / Math.min(e.rect.w, e.rect.h)) * 1e5].map(Math.round);
@@ -82,8 +119,15 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
         // 線は PowerPoint の線（矢じりは「三角」）。2 点の直線は「直線」の図形で、右上・左下に向かう線は上下か左右を反転して表す。
         // 3 点以上の折れ線・曲線は、フリーフォーム（点を通る 3 次ベジェ）にする
         const ends = { end: ['none', 'triangle'], start: ['triangle', 'none'], both: ['triangle', 'triangle'], none: ['none', 'none'] }[e.head] || ['none', 'triangle'];
-        const line = { color: hex(e.color, '000000'), width: e.width, beginArrowType: ends[0], endArrowType: ends[1] };
-        if (e.pts.length === 2) {
+        // グラデーションの曲線・折れ線は、始点から終点への直線の向きで色を変える（PowerPoint では、線に沿わせられないため）
+        const two = e.pts.length === 2;
+        const back = parseGrad(e.color) && dirOf(parseGrad(e.color), 'line') === 'back';
+        const ang = two ? 0 : (Math.atan2(e.y2 - e.y1, e.x2 - e.x1) * 180) / Math.PI;
+        const line = { color: paint(e.color, 'line', '000000', { ang, ...(back ? { t0: 1, t1: 0 } : {}) }), width: e.width, beginArrowType: ends[0], endArrowType: ends[1] };
+        if (two && parseGrad(e.color)) {
+          // 横の線を回して置く（上下・左右の反転を使うと、グラデーションの向きの扱いが分かりにくくなるため）
+          slide.addShape(pres.ShapeType.line, { ...flatLine(e.pts[0], e.pts[1], k), line, objectName: e.path });
+        } else if (two) {
           slide.addShape(pres.ShapeType.line, {
             x: Math.min(e.x1, e.x2) * k,
             y: Math.min(e.y1, e.y2) * k,
@@ -160,7 +204,7 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
         const m = tb ? (opts.textBgs || []).find((x) => x.slide === s.id && x.path === e.path) : null;
         const mg = tb && m ? tb.margin * k : 0;
         const tbox = m ? { x: m.rect.x * k - mg, y: m.rect.y * k - mg, w: m.rect.w * k + 2 * mg, h: m.rect.h * k + 2 * mg } : box;
-        slide.addText(textRuns(e.text, f, e.para_space, glow, f.size, e.line_height), {
+        slide.addText(textRuns(e.text, f, e.para_space, glow, f.size, e.line_height, (c) => paint(c, 'text')), {
           ...(glow ? { glow } : {}),
           ...tbox,
           ...rotOpt,
@@ -170,7 +214,7 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
           fontSize: f.size,
           bold: !!f.bold,
           italic: !!f.italic,
-          color: hex(f.color, '000000'),
+          color: paint(f.color, 'text', '000000'),
           align: e.align,
           valign: m ? 'top' : e.valign,
           margin: Math.round(mg * 72 * 100) / 100, // pt
@@ -191,9 +235,16 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
   return pres;
 }
 
+// a から b への線を、横の線を真ん中で回した形で書く（pptxgenjs の位置と角度）
+function flatLine(a, b, k) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const deg = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+  return { x: ((a[0] + b[0] - len) / 2) * k, y: ((a[1] + b[1]) / 2) * k, w: len * k, h: 0, rotate: (deg + 360) % 360 };
+}
+
 // 飾りも改行も無い文字はそのまま。あれば、区切り（run）の配列にする
 // 箇条書きの段落は、行頭に「•」を付け、折り返した行を文字の頭に揃える（字下げは文字の大きさの 1.1 倍。画面と同じ）
-function textRuns(text, f, paraSpace, glow, size = 24, lineHeight = 1.2) {
+function textRuns(text, f, paraSpace, glow, size = 24, lineHeight = 1.2, paint = (c) => c) {
   if (!hasRich(text)) return glow ? [{ text, options: { glow } }] : text;
   const runs = [];
   const paras = paragraphs(text);
@@ -210,7 +261,7 @@ function textRuns(text, f, paraSpace, glow, size = 24, lineHeight = 1.2) {
       else if (glow) options.glow = glow;
       if (g.b || f.bold) options.bold = true;
       if (g.i || f.italic) options.italic = true;
-      if (g.color) options.color = g.color;
+      if (g.color) options.color = paint(g.color);
       if (g.size) options.fontSize = g.size;
       if (g.u && g.u.type !== 'img') options.underline = { style: g.u.type === 'double' ? 'dbl' : 'sng' };
       if (g.sup) options.superscript = true;
@@ -272,7 +323,7 @@ export async function finishPPTX(pres, JSZip, type, onProgress) {
       const q = nm.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const dash = st.dash ? `<a:custDash><a:ds d="${DASH_LEN * 100000}" sp="${Math.round((st.dash / st.width) * 100000)}"/></a:custDash>` : '<a:prstDash val="solid"/>';
       xml = xml.replace(new RegExp(`<p:sp>(?:(?!<\\/p:sp>)[\\s\\S])*?name="${q}"(?:(?!<\\/p:sp>)[\\s\\S])*?<\\/p:sp>`), (m) =>
-        m.replace(/<a:prstDash val="[^"]*"\/>/, `${dash}${st.miter ? '<a:miter lim="800000"/>' : ''}`));
+        m.replace(/<a:prstDash val="[^"]*"\/>/, `${dash}${st.miter ? '<a:miter lim="800000"/>' : ''}`).replace(/<a:ln w="(\d+)"/, (x) => (st.cap ? `${x} cap="${st.cap}"` : x)));
     }
     // ブロック矢印の形（adj1：軸の幅の割合、adj2：短い辺に対する矢じりの長さの割合）
     for (const [nm, adj] of Object.entries(pres.__shapeAdj || {})) {
@@ -286,6 +337,8 @@ export async function finishPPTX(pres, JSZip, type, onProgress) {
       xml = xml.replace(new RegExp(`(<p:sp>(?:(?!<\\/p:sp>)[\\s\\S])*?name="${q}"(?:(?!<\\/p:sp>)[\\s\\S])*?<\\/p:sp>)`), (m) =>
         m.replace(/<a:(headEnd|tailEnd) type="([^"]*)"\/>/g, (x, tag, ty) => (ty === 'none' ? x : `<a:${tag} type="${ty}" w="${sz}" len="${sz}"/>`)));
     }
+    // グラデーション：仮の色を置き換える
+    for (const [g, hx] of pres.__grads || []) xml = xml.replaceAll(`<a:solidFill><a:srgbClr val="${hx}"/></a:solidFill>`, g);
     zip.file(name, xml);
   }
   return zip.generateAsync({ type, compression: 'DEFLATE' }, (m) => tell(0.5 + 0.5 * (m.percent / 100), '圧縮中'));

@@ -1,5 +1,6 @@
 // 配置結果 → HTML。PDF/PNG 出力（Chrome）とブラウザ版の表示で共用する。
-import { richToHTML, paragraphs, bulletType, paraSpaceOf, glowShadowCSS } from './richtext.js';
+import { richToHTML, paragraphs, bulletType, paraSpaceOf, glowShadowCSS, glowFilterCSS } from './richtext.js';
+import { gradCSS, parseGrad, solidOf, svgFill, svgLine, svgRing } from './gradient.js';
 import { lineGeom, segsPath, dashArray } from './linegeom.js';
 import { lumMap } from './units.js';
 // 長さはキャンバスの単位をそのまま CSS の単位として使う（cm, mm, in, pt, px）。
@@ -29,7 +30,7 @@ const jaSpans = (html) => html.split(/(<[^>]*>)/).map((part) => (part.startsWith
 
 export function color(c, fallback = '#000000') {
   if (!c) return fallback;
-  const s = String(c);
+  const s = String(solidOf(c)); // グラデーションを使えない所では、始点の色
   return /^[0-9a-fA-F]{6}$/.test(s) ? `#${s}` : s;
 }
 
@@ -42,9 +43,10 @@ export function textCSS(f, lineHeight) {
     ['font-size', `${f.size}pt`],
     ['font-weight', String(f.bold ? 700 : 400)],
     ['font-style', f.italic ? 'italic' : 'normal'],
-    ['color', color(f.color, '#000000')],
+    // グラデーション（--g）は、文字の形で背景を抜いて描く（renderHTML の CSS）
+    ...(parseGrad(f.color) ? [['color', 'transparent'], ['--g', gradCSS(f.color, 'text')], ['--g0', solidOf(f.color)]] : [['color', color(f.color, '#000000')]]),
     ['line-height', String(lineHeight)],
-    ...(glowOf(f) ? [['text-shadow', glowCSS(glowOf(f))]] : []),
+    ...(glowOf(f) ? [['text-shadow', parseGrad(f.color) ? 'none' : glowCSS(glowOf(f))], ['--gf', glowFilterCSS(glowOf(f))]] : []),
   ];
 }
 // 文字の光彩（PowerPoint の「光彩」）。font.glow: true か {color, size（pt）, opacity（0〜1）}。無ければ null
@@ -152,6 +154,25 @@ u.ud { text-decoration-style: double; }
 .txt sup, .txt sub { font-size: 66.7%; vertical-align: baseline; position: relative; line-height: 0; }
 .txt sup { top: -0.45em; }
 .txt sub { top: 0.375em; }
+/* グラデーションの文字：文字の形で背景を抜く。ボックス全体（--g）は文字の塊の幅で、一部の文字（.gr）は行ごとの幅で色を変える。
+   縁まで塗ると、PDF で塗りの縁が細い線として残るので、1px 内側で止める。
+   position を付けた要素の文字は、抜く形に入らないので、上付き・下付き・箇条書きは position を使わずに同じ位置に置く */
+.txt[style*="--g:"] > div { align-self: var(--gs, auto); max-width: 100%; background-image: var(--g); background-size: calc(100% - 2px) calc(100% - 2px); background-position: center; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; caret-color: var(--g0); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.txt[style*="--g:"] > div:not(.tb) { filter: var(--gf, none); }
+/* グラデーションの文字の下地は、文字の後ろの別の層に描く（同じ要素の背景は、文字の形で抜くのに使っているため） */
+.txt[style*="--g:"] { isolation: isolate; }
+.txt[style*="--g:"] > div.tb { position: relative; }
+.txt[style*="--g:"] > div.tb::before { content: ''; position: absolute; z-index: -1; inset: var(--tbm); background: var(--tb); }
+.txt .gr { color: transparent; text-shadow: none; filter: var(--gf, none); background-size: calc(100% - 2px) calc(100% - 2px); background-position: center; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-box-decoration-break: clone; box-decoration-break: clone; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.txt .gl .gr, .txt[style*="--g:"] .gr { filter: none; }
+.txt .gl:has(.gr), .txt[style*="--g:"] .gl { text-shadow: none !important; filter: var(--gf); }
+.txt[style*="--g:"] .gl { background-image: var(--g); background-size: calc(100% - 2px) calc(100% - 2px); background-position: center; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }
+.txt[style*="--g:"] sup, .txt[style*="--g:"] sub, .gr sup, .gr sub { position: static; }
+.txt[style*="--g:"] sup, .gr sup { vertical-align: 0.45em; }
+.txt[style*="--g:"] sub, .gr sub { vertical-align: -0.375em; }
+.txt[style*="--g:"] .pa.li { position: static; }
+.txt[style*="--g:"] .pa.li::before { position: static; float: left; margin-left: -1em; width: 1em; text-align: left; }
+.txt[style*="--g:"] ::selection, .txt .gr::selection, .txt .gr ::selection { background: rgba(26, 115, 232, .28); }
 u.ui { text-decoration: none; background-repeat: no-repeat; background-position: 0 100%; -webkit-box-decoration-break: clone; box-decoration-break: clone; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .missing { background: repeating-linear-gradient(45deg, #fdd, #fdd 10px, #fff 10px, #fff 20px); }
 .ol { border: 1px dashed rgba(128, 128, 128, .8); pointer-events: none; }
@@ -175,13 +196,14 @@ export function arrowGeom(e) {
 function arrowSVG(e, L) {
   const R = e.rect;
   const { segs, heads } = lineGeom(e);
+  const grad = parseGrad(e.color);
   const col = color(e.color);
   const g = e.glow;
   const filt = g ? `filter:${[0.25, 0.5, 1].map((k) => `drop-shadow(0 0 ${L(e.glowU * k)} ${rgba(g.color, g.opacity, '#ffff00')})`).join(' ')};` : '';
   const pts = (t) => t.map((p) => p.map(r4).join(',')).join(' ');
   return `<svg data-path="${esc(e.path)}" class="arw" xmlns="http://www.w3.org/2000/svg" viewBox="${r4(R.x)} ${r4(R.y)} ${r4(R.w)} ${r4(R.h)}" style="position:absolute;${pos(R, L)};overflow:visible;pointer-events:none;${filt}">`
-    + (segs.length ? `<path d="${segsPath(segs, r4)}" fill="none" stroke="${col}" stroke-width="${r4(e.wu)}" stroke-linecap="butt" stroke-linejoin="round"${e.dashU ? ` stroke-dasharray="${dashArray(e.wu, e.dashU)}"` : ''}/>` : '')
-    + heads.map((t) => `<polygon points="${pts(t)}" fill="${col}"/>`).join('')
+    + (grad ? svgLine(e.color, e) : (segs.length ? `<path d="${segsPath(segs, r4)}" fill="none" stroke="${col}" stroke-width="${r4(e.wu)}" stroke-linecap="butt" stroke-linejoin="round"${e.dashU ? ` stroke-dasharray="${dashArray(e.wu, e.dashU)}"` : ''}/>` : '')
+    + heads.map((t) => `<polygon points="${pts(t)}" fill="${col}"/>`).join(''))
     + '</svg>';
 }
 
@@ -215,15 +237,19 @@ function renderElement(e, L, opts) {
   if (e.type === 'rect') {
     // 枠線：端を中心に、内と外へ半分ずつ広がる（PowerPoint の図形の枠線と同じ）
     if (e.border) {
+      const { w, h } = e.rect;
+      if (parseGrad(e.border.color)) return `<svg ${data} class="bdr" data-of="${e.of}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${r4(w)} ${r4(h)}" preserveAspectRatio="none" style="position:absolute;${pos(e.rect, L)};overflow:visible;pointer-events:none">${svgRing(e.border.color, [[0, 0], [w, 0], [w, h], [0, h]], e.wu, e.dashU)}</svg>`;
       return `<svg ${data} class="bdr" data-of="${e.of}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${r4(e.rect.w)} ${r4(e.rect.h)}" preserveAspectRatio="none" style="position:absolute;${pos(e.rect, L)};overflow:visible;pointer-events:none"><rect width="${r4(e.rect.w)}" height="${r4(e.rect.h)}" fill="none" stroke="${color(e.border.color)}" stroke-width="${+e.wu.toFixed(5)}"${e.dashU ? ` stroke-dasharray="${dashArray(e.wu, e.dashU)}"` : ''}/></svg>`;
     }
-    return `<div ${data} style="${pos(e.rect, L)};background:${e.fill ? color(e.fill) : 'transparent'}"></div>`;
+    return `<div ${data} style="${pos(e.rect, L)};background:${parseGrad(e.fill) ? gradCSS(e.fill, 'fill') : e.fill ? color(e.fill) : 'transparent'}"></div>`;
   }
   if (e.type === 'arrow') return arrowSVG(e, L);
   if (e.type === 'shape') {
     const R = e.rect;
-    const bd = e.border;
-    return `<svg ${data} class="shp" xmlns="http://www.w3.org/2000/svg" viewBox="${r4(R.x)} ${r4(R.y)} ${r4(R.w)} ${r4(R.h)}" preserveAspectRatio="none" style="position:absolute;${pos(R, L)};overflow:visible;pointer-events:none"><polygon points="${e.pts.map((p) => p.map(r4).join(',')).join(' ')}" fill="${e.fill ? color(e.fill) : 'none'}"${bd ? ` stroke="${color(bd.color)}" stroke-width="${+e.wu.toFixed(5)}" stroke-linejoin="miter" stroke-miterlimit="8"${e.dashU ? ` stroke-dasharray="${dashArray(e.wu, e.dashU)}"` : ''}` : ''}/></svg>`;
+    const ring = parseGrad(e.border?.color) ? svgRing(e.border.color, e.pts, e.wu, e.dashU) : '';
+    const bd = ring ? null : e.border;
+    const fl = parseGrad(e.fill) ? svgFill(e.fill) : { defs: '', paint: e.fill ? color(e.fill) : 'none' };
+    return `<svg ${data} class="shp" xmlns="http://www.w3.org/2000/svg" viewBox="${r4(R.x)} ${r4(R.y)} ${r4(R.w)} ${r4(R.h)}" preserveAspectRatio="none" style="position:absolute;${pos(R, L)};overflow:visible;pointer-events:none">${fl.defs}<polygon points="${e.pts.map((p) => p.map(r4).join(',')).join(' ')}" fill="${fl.paint}"${bd ? ` stroke="${color(bd.color)}" stroke-width="${+e.wu.toFixed(5)}" stroke-linejoin="miter" stroke-miterlimit="8"${e.dashU ? ` stroke-dasharray="${dashArray(e.wu, e.dashU)}"` : ''}` : ''}/>${ring}</svg>`;
   }
   if (e.type === 'scalebar') return scalebarHTML(e, L);
   if (e.type === 'missing') return `<div ${data} class="missing" style="${pos(e.rect, L)}"></div>`;
@@ -264,6 +290,8 @@ function renderElement(e, L, opts) {
       `justify-content:${jc}`,
       `text-align:${e.align}`,
       ...textCSS(f, e.line_height).map(([k, v]) => `${k}:${v}`),
+      // グラデーションの幅を文字の塊に合わせるため、文字の要素を文字の幅に縮める
+      ...(parseGrad(f.color) ? [`--gs:${{ left: 'flex-start', center: 'center', right: 'flex-end' }[e.align] || 'stretch'}`] : []),
     ].join(';');
     const paras = paragraphs(e.text)
       .map((p, i) => {
@@ -275,7 +303,7 @@ function renderElement(e, L, opts) {
       .join('');
     const tb = e.text_bg;
     const tbAttr = tb
-      ? ` class="tb" style="align-self:${{ left: 'flex-start', center: 'center', right: 'flex-end' }[e.align] || 'stretch'};background:${rgba(tb.color, tb.opacity, '#ffff00')};box-shadow:0 0 0 ${L(tb.margin)} ${rgba(tb.color, tb.opacity, '#ffff00')}"`
+      ? ` class="tb" style="align-self:${{ left: 'flex-start', center: 'center', right: 'flex-end' }[e.align] || 'stretch'};${parseGrad(f.color) ? `--tb:${rgba(tb.color, tb.opacity, '#ffff00')};--tbm:${L(-tb.margin)}` : `background:${rgba(tb.color, tb.opacity, '#ffff00')};box-shadow:0 0 0 ${L(tb.margin)} ${rgba(tb.color, tb.opacity, '#ffff00')}`}"`
       : '';
     return `<div ${data} class="txt" style="${st}"><div${tbAttr}>${paras}</div></div>`;
   }

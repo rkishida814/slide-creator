@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep -n \"slides, *\\\\|return {\" src/core/layout.js)",
+      "Bash(python3 /private/tmp/claude-504/s/543838530771/scratchpad/p1.py)",
+      "Bash(node --check web/crop.js)"
+    ]
+  }
+}

@@ -3,6 +3,7 @@ import { DEFAULT_FONT, DEFAULT_FONT_JA, glowOf } from '../src/core/html.js';
 import { hasBoxText } from '../src/core/layout.js';
 import { paragraphs, parseRich } from '../src/core/richtext.js';
 import { ptsBounds } from '../src/core/linegeom.js';
+import { isGrad } from '../src/core/gradient.js';
 import { toUnit, convert, defaultPadding, imagePadding, parseBox, backgroundPadding, isBgTree } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp, YAML } from './edit.js';
@@ -387,7 +388,7 @@ const FONT_DEFAULT = { get size() { return DEFAULT_SIZE; }, color: '#000000', fa
 // 文の中の印（<size> など）で書いた書式：font の項目 → [文字の並びからの読み方, 印を外す正規表現]
 const INLINE_FMT = {
   size: [(g) => g.size, /<size\s[^>]*>|<\/size>/gi],
-  color: [(g) => (g.color ? `#${g.color}` : undefined), /<color\s[^>]*>|<\/color>/gi],
+  color: [(g) => (isGrad(g.color) ? g.color : g.color ? `#${g.color}` : undefined), /<color\s[^>]*>|<\/color>/gi],
   glow: [(g) => g.glow, /<glow(?:\s[^>]*)?>|<\/glow>/gi],
   bold: [(g) => g.b || undefined, /<\/?b>/gi],
   italic: [(g) => g.i || undefined, /<\/?i>/gi],
@@ -407,7 +408,7 @@ export function textFormat(b) {
   font.glow = glowOf(font);
   for (const k of ['bold', 'italic', 'glow']) if (!font[k]) delete font[k];
   for (const [k, v] of Object.entries(FONT_DEFAULT)) font[k] ??= v;
-  if (typeof font.color === 'string') font.color = font.color.toUpperCase();
+  if (typeof font.color === 'string' && !isGrad(font.color)) font.color = font.color.toUpperCase();
   return { font, inline };
 }
 // a の文字の書式に b を合わせるための書き換え [[項目, 値], …]。
@@ -465,7 +466,7 @@ const bgColorOf = (b) => {
   const bg = b.node?.background;
   if (bg == null) return null;
   if (typeof bg === 'string') return bg.startsWith('#') ? bg.toUpperCase() : bg;
-  return isBgTree(bg) || bg.image || !bg.color ? undefined : String(bg.color).toUpperCase();
+  return isBgTree(bg) || bg.image || !bg.color ? undefined : isGrad(bg.color) ? bg.color : String(bg.color).toUpperCase();
 };
 function backgroundPairs(a, b) {
   if (!a || a === b) return [];

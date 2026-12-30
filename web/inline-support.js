@@ -4,7 +4,7 @@ import { markCopiedText, clearCopyMark, drawCopyMark } from './copy-mark.js';
 import { ARROW_DEFAULT, LINE_LABEL, SHAPE_LABEL, alignNow, dashOf } from '../src/core/layout.js';
 import { dashArray } from '../src/core/linegeom.js';
 import { DEFAULT_FONT, DEFAULT_FONT_JA, JA_CHARS, glowOf, textCSS } from '../src/core/html.js';
-import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag } from '../src/core/richtext.js';
+import { richToHTML, paragraphs, bulletType, underlineHTML, paraSpaceOf, glowTag, gradSpan } from '../src/core/richtext.js';
 import { defaultPadding, imagePadding, backgroundPadding, isBgTree, parseBox, convert } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp } from './edit.js';
@@ -19,6 +19,8 @@ import { plain, redo, undo, edit, editOne, fileChanged, editMany } from './histo
 import { pickImageFile, pasteFree, pasteSelection, copySelection, pickBtn, setBoxImage, adjMenuContent, turnImage, padValue, setGraphFixed, INSET_LABEL, insetPairs } from './props.js';
 import { ALIGN_ICONS } from './align.js';
 import { textNext, textNextPairs, isTextKey, borderNext } from './last-style.js';
+import { gradField, paintCSS } from './gradient-ui.js';
+import { isGrad, solidOf } from '../src/core/gradient.js';
 import { sbSelList, buildSbSupport, fitSupportLabels } from './scalebar-ui.js';
 
 // ▾ のメニューが画面の下にはみ出すときは、上に開く。上にも入りきらなければ、広いほうに開いてスクロールできるようにする
@@ -236,7 +238,7 @@ function textCtl(opts, onCommit) {
     // パネルをカーソルの右に置いているときは、カーソルが動いたら追いかける
     if (S.support?.atCaret) requestAnimationFrame(positionSupport);
   };
-  // 範囲 r の最初の文字に付いている一部の色（"#RRGGBB"）。付いていなければ null
+  // 範囲 r の最初の文字に付いている一部の色（"#RRGGBB" か "gradient(…)"）。付いていなければ null
   const colorAt = (r) => {
     if (!r) return null;
     if (!ed) return null;
@@ -250,6 +252,7 @@ function textCtl(opts, onCommit) {
       break;
     }
     for (let e = t?.parentElement; e && e !== ed; e = e.parentElement) {
+      if (e.dataset?.grad) return e.dataset.grad;
       const raw = e.nodeName === 'FONT' ? e.getAttribute('color') : e.style?.color;
       const x = raw ? toHex6(raw) : null;
       if (x) return x === NO_COLOR.slice(1).toUpperCase() ? null : `#${x}`;
@@ -258,10 +261,10 @@ function textCtl(opts, onCommit) {
   };
   // 選んだ範囲が変わったことを、設定欄の「色」に知らせる（選んだ部分の色を出すため）
   // A の帯に、いまの色（選んだ部分の色。選んでいなければボックス全体の文字の色）を出す
-  const shownColor = () => (hasSel() && colorAt(saved)) || normColor(opts.boxColor?.()) || '#000000';
+  const shownColor = () => (hasSel() && colorAt(saved)) || (isGrad(opts.boxColor?.()) ? opts.boxColor() : normColor(opts.boxColor?.())) || '#000000';
   const tellSel = () => {
     const b = bar.querySelector('.rich-colorA .bar');
-    if (b) b.style.background = shownColor();
+    if (b) b.style.background = paintCSS(shownColor());
   };
   // 文字を選んでいるか（カーソルだけなら false）
   const hasSel = () => !!(ed && saved && !saved.collapsed && ed.contains(saved.commonAncestorContainer));
@@ -324,7 +327,7 @@ function textCtl(opts, onCommit) {
   // 文字の色：A の帯は、いまの色（選んだ部分の色。選んでいなければボックス全体の文字の色）。
   // A か ▾ で色のメニューを開き、選んだ色を、文字を選んでいればその部分、選んでいなければボックス全体に付ける
   let colorArrow = null;
-  const colorA = iconBtn('rich-colorA', `<span class="a">A</span><span class="bar" style="background:${normColor(opts.boxColor?.()) || '#000000'}"></span>`, '文字の色', () => colorArrow.onmousedown(new MouseEvent('mousedown')));
+  const colorA = iconBtn('rich-colorA', `<span class="a">A</span><span class="bar" style="background:${paintCSS(opts.boxColor?.()) || '#000000'}"></span>`, '文字の色', () => colorArrow.onmousedown(new MouseEvent('mousedown')));
   const grpColor = h('span', 'rich-group');
   const colorDrop = dropMenu('文字の色', (menu, close) => {
     const sel = hasSel();
@@ -350,11 +353,22 @@ function textCtl(opts, onCommit) {
     const pick = document.createElement('input');
     pick.type = 'color';
     pick.className = 'rich-color';
-    pick.value = shownColor();
+    pick.value = normColor(solidOf(shownColor()));
     pick.onchange = () => use(pick.value);
     const row = h('div', 'rich-menu-row');
-    row.append(h('span', null, 'ほかの色'), pick);
-    menu.append(row, iconBtn('rich-item', '色を外す', '', () => {
+    // グラデーション：点や方向を続けて変えられるように、選んでもメニューは閉じない
+    const gf = gradField({
+      key: 'text', usage: 'text', value: shownColor(), onResize: () => fitMenu(menu),
+      onCommit: (v) => {
+        if (!sel) return Promise.resolve(opts.onBoxColor?.(v)).then(tellSel);
+        if (!restoreSel()) return;
+        applyGrad(v);
+        saveSel();
+        tellSel();
+      },
+    });
+    row.append(h('span', null, 'ほかの色'), pick, gf.btn);
+    menu.append(row, gf.panel, iconBtn('rich-item', '色を外す', '', () => {
       close();
       if (!sel) return opts.onBoxColor?.(undefined);
       restoreSel();
@@ -392,8 +406,31 @@ function textCtl(opts, onCommit) {
   };
   document.addEventListener('mousedown', outside);
 
+  // 選んだ部分をグラデーションにする。中に付いている一部の色は外す
+  const applyGrad = (v) => {
+    const ok = wrapSelection('span.gr', () => {
+      const tmp = D.createElement('div');
+      tmp.innerHTML = gradSpan(v, '');
+      return tmp.firstChild;
+    }, true, (frag) => {
+      for (const x of frag.querySelectorAll('[style], font[color]')) {
+        x.style.removeProperty('color');
+        x.removeAttribute('color');
+      }
+    });
+    if (!ok) status('色を変える文字を選んでください', true);
+  };
   const applyColor = (value) => {
     if (!ed) return;
+    // 選んだ部分のグラデーションを外してから、色を付ける
+    if (ed.querySelector('span.gr')) {
+      wrapSelection('span.gr', () => {
+        const x = D.createElement('span');
+        x.className = 'gr';
+        return x;
+      }, true);
+      for (const x of ed.querySelectorAll('span.gr:not([data-grad])')) x.removeAttribute('class');
+    }
     D.execCommand('styleWithCSS', false, true);
     D.execCommand('foreColor', false, value);
     D.execCommand('styleWithCSS', false, false);
@@ -437,8 +474,8 @@ function textCtl(opts, onCommit) {
 
   // 選んだ範囲を、make() で作る要素で包む（make が null なら外す）。sel は同じ種類の要素（下線・大きさ）を見分ける。
   // 選んだ範囲の中にある同じ種類の要素は外し、外側にある同じ種類の要素からは出す（一部を選んだときは、その前後に残す）。
-  // keep なら、包んだあとも同じ文字を選んだままにする
-  const wrapSelection = (selector, make, keep) => {
+  // keep なら、包んだあとも同じ文字を選んだままにする。clean(中身) は、包む前に中身を直す処理
+  const wrapSelection = (selector, make, keep, clean) => {
     if (!ed) return false;
     const sel = D.getSelection();
     if (!sel.rangeCount) return false;
@@ -453,6 +490,7 @@ function textCtl(opts, onCommit) {
       if (r.collapsed) continue;
       const frag = r.extractContents();
       for (const x of frag.querySelectorAll(selector)) x.replaceWith(...x.childNodes);
+      clean?.(frag);
       const el = (make && make()) || D.createElement('span');
       el.append(frag);
       r.insertNode(el);
@@ -614,6 +652,7 @@ function textCtl(opts, onCommit) {
     if (src.bold && !tgt.bold) wrap('<b>', '</b>');
     if (src.italic && !tgt.italic) wrap('<i>', '</i>');
     if (hx(src.color) && hx(src.color) !== (hx(tgt.color) || '000000')) wrap(`<color #${hx(src.color)}>`, '</color>');
+    else if (isGrad(src.color) && src.color !== tgt.color) wrap(`<color ${src.color}>`, '</color>');
     const gs = glowOf(src);
     if (gs && JSON.stringify(gs) !== JSON.stringify(glowOf(tgt))) wrap(glowTag(gs), '</glow>');
     const url = (x) => S.imageURLs.get(x) || '';
@@ -1567,12 +1606,14 @@ function buildLineSupport(box) {
   const width = numEl(node.width ?? ARROW_DEFAULT.width, '', (v) => +v > 0 && set('width', +v), 0.5);
   width.className = 'support-num';
   const { sw, pick } = colorRow(node.color ?? ARROW_DEFAULT.color, (c) => set('color', c === ARROW_DEFAULT.color.toUpperCase() ? undefined : c));
+  const gf = gradField({ key: `${path}|color`, usage: 'line', value: node.color ?? ARROW_DEFAULT.color, onCommit: (v) => set('color', v) });
   const headSel = selectEl(HEAD_OPTS, a.head, (v) => set('head', v === ARROW_DEFAULT.head ? undefined : v));
   const sizeSel = selectEl(HEAD_SIZE_OPTS, a.headSize, (v) => set('head_size', v === ARROW_DEFAULT.head_size ? undefined : v));
   sizeSel.disabled = a.head === 'none';
   body.append(
     line(h('span', 'pad-title', '種類'), kind, h('span', 'pad-title pad-gap', '太さ'), width, h('span', 'pad-unit', 'pt')),
-    line(h('span', 'pad-title', '色'), sw, pick),
+    line(h('span', 'pad-title', '色'), sw, pick, gf.btn),
+    gf.panel,
     line(dashField({
       value: node.dash,
       width: () => Number(cur()?.node?.width ?? ARROW_DEFAULT.width),
@@ -1717,9 +1758,13 @@ function buildShapeSupport(box) {
     return b;
   };
   const fc = colorRow(fillOf(), (c) => set('fill', c));
-  line(h('span', 'pad-title', '塗り'), none(!fillOf(), 'fill'), fc.sw, fc.pick);
+  const fg = gradField({ key: `${path}|fill`, usage: 'fill', value: fillOf(), onCommit: (v) => set('fill', v) });
+  line(h('span', 'pad-title', '塗り'), none(!fillOf(), 'fill'), fc.sw, fc.pick, fg.btn);
+  body.append(fg.panel);
   const bc = colorRow(bdOf()?.color, (c) => setBd({ color: c }));
-  line(h('span', 'pad-title', '枠線'), none(!bdOf(), 'border'), bc.sw, bc.pick);
+  const bg = gradField({ key: `${path}|border`, usage: 'ring', value: bdOf()?.color, onCommit: (v) => setBd({ color: v }) });
+  line(h('span', 'pad-title', '枠線'), none(!bdOf(), 'border'), bc.sw, bc.pick, bg.btn);
+  body.append(bg.panel);
   const width = numEl(bdOf()?.width ?? 0, '0', (v) => +v >= 0 && setBd({ width: +v }), 0.5);
   width.min = '0';
   width.className = 'support-num';
@@ -1856,7 +1901,8 @@ function buildSupport(box) {
     set(['font', 'glow'], on ? true : undefined);
   };
   // 色の候補（このスライドで使っている色と、決まった色）を並べ、押した色を use に渡す。最後に「ほかの色」の欄
-  const swatchMenu = (menu, label, presets, now, use) => {
+  // grad があれば、グラデーションの設定も出す { key, usage, onCommit }
+  const swatchMenu = (menu, label, presets, now, use, grad) => {
     menu.append(h('div', 'rich-menu-label', label));
     const sw = h('div', 'rich-swatches');
     for (const c of [...new Set([...presets, ...usedColors()].map((x) => x.toUpperCase()))]) {
@@ -1872,6 +1918,10 @@ function buildSupport(box) {
     const line = h('div', 'rich-menu-row');
     line.append(h('span', null, 'ほかの色'), pick);
     menu.append(sw, line);
+    if (!grad) return;
+    const gf = gradField({ ...grad, value: now, onResize: () => fitMenu(menu) });
+    line.append(gf.btn);
+    menu.append(gf.panel);
   };
   const glowObj = () => (typeof font().glow === 'object' ? plain(font().glow) : {});
   const glowDrop = ctl.dropMenu('光彩の色と大きさ', (menu, close) => {
@@ -2163,11 +2213,15 @@ function buildSupport(box) {
     w.className = 'tb-alpha';
     w.title = '太さ。0 にすると枠線を外す';
     line(h('span', null, '太さ'), w, h('span', null, 'pt'));
-    swatchMenu(menu, '色', ['#000000', '#FFFFFF', '#FF0000', '#0070C0', '#FFC000', '#00B050'], bdCur()?.color || borderNext().color, (c) => bdWrite({ color: c }).then(again));
+    swatchMenu(menu, '色', ['#000000', '#FFFFFF', '#FF0000', '#0070C0', '#FFC000', '#00B050'], bdCur()?.color || borderNext().color, (c) => bdWrite({ color: c }).then(again),
+      { key: `${path}|${bdKey()}`, usage: 'ring', onCommit: (v) => {
+        const fresh = !bdCur();
+        return bdWrite({ color: v }).then(() => fresh && again());
+      } });
     line(dashField({
       value: bdCur()?.dash,
       width: () => bdCur()?.width || borderNext().width,
-      target: () => previewEl(`svg.bdr[data-of="${bdOf}"][data-path="${CSS.escape(path)}"] rect`),
+      target: () => previewEl(`svg.bdr[data-of="${bdOf}"][data-path="${CSS.escape(path)}"] :is(rect, polygon)`),
       onCommit: (v) => {
         const fresh = !bdCur();
         bdWrite({ dash: v }).then(() => fresh && again());
@@ -2198,7 +2252,7 @@ function buildSupport(box) {
     swatchMenu(menu, 'ボックスの背景色', ['#FFFFFF', '#000000', '#F2F2F2', '#FFF2CC', '#DDEBF7', '#E2F0D9', '#FCE4D6'], bgColor() || '#ffffff', (c) => {
       close();
       set('background', c);
-    });
+    }, { key: `${path}|background`, usage: 'fill', onCommit: (v) => set('background', v) });
     if (bgNow() != null) menu.append(ctl.iconBtn('rich-item', '背景色を外す', '', () => {
       close();
       set('background', undefined);
@@ -2313,7 +2367,7 @@ function buildSupport(box) {
     bgPadBox.hidden = !has;
     bgArrow.classList.toggle('on', has);
     const bar = bgArrow.querySelector('.bg-bar');
-    bar.setAttribute('fill', normColor(bgColor()) || 'none');
+    bar.setAttribute('fill', normColor(solidOf(bgColor())) || 'none');
     if (!has) return;
     if (document.activeElement !== bgPadIn) bgPadIn.value = bgPadIn.dataset.v0 = bgPadIn._liveVal = String(padOf(bgPadNow()));
     const on = node().background_padding === 'auto';
@@ -2566,6 +2620,11 @@ export function serializeRich(root) {
           continue;
         }
         const t = TAGS[c.nodeName];
+        // グラデーション：<span class="gr" data-grad>
+        if (c.nodeName === 'SPAN' && c.dataset.grad) {
+          out += `<color ${c.dataset.grad}>${inline(c)}</color>`;
+          continue;
+        }
         // 一部の文字の大きさ：<span class="fs" data-size>（色も付いていれば、その色も書く）
         if (c.nodeName === 'SPAN' && c.classList.contains('fs')) {
           const cc = c.style?.color ? toHex6(c.style.color) : null;
@@ -2623,7 +2682,7 @@ export function serializeRich(root) {
     .replace(/<(b|i|sup|sub)><\/\1>/g, '')
     .replace(/<u[^>]*><\/u>/g, '')
     .replace(/<size [\d.]+><\/size>/g, '')
-    .replace(/<color #[0-9A-F]{6}><\/color>/g, '')
+    .replace(/<color (?:#[0-9A-F]{6}|gradient\([^()<>]*\))><\/color>/g, '')
     .replace(/<glow[^>]*><\/glow>/g, '')
     // 隣り合う同じ色はまとめる
     .replace(/<color (#[0-9A-F]{6})>((?:(?!<\/?color)[\s\S])*)<\/color><color \1>/g, '<color $1>$2');
