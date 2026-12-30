@@ -1,10 +1,11 @@
 // 図形（ブロック矢印・四角）の操作：ドラッグで描く、選んだ図形のつまみ、形・大きさの変更。
 // 選んだ図形（1 つだけ選んでいるとき）の、押した所ごとの動き：
-//   角 … 縦横比を保って全体を拡大・縮小する（反対の角は動かない。矢じりの長さ・軸の幅も同じ倍率）
+//   角 … 縦と横を自由に変える。Shift を押しながらだと縦横比を保つ（反対の角は動かない）
 //   四角の辺 … その辺だけを動かす
 //   ブロック矢印の軸の両側 … 軸の幅を、真ん中から対称に変える
-//   ブロック矢印の矢じり … ドラッグで全体の長さを変える（軸の端は動かない。軸の長さが 0 になると三角だけになる）。
+//   ブロック矢印の先端のつまみ・矢じり … ドラッグで全体の長さを変える（軸の端は動かない。軸の長さが 0 になると三角だけになる）。
 //     クリックすると矢じりの形のつまみが出て、矢じりの長さと幅を変えられる
+//   ブロック矢印の軸の端 … 先端を動かさずに、全体の長さを変える
 //   そのほかの内側 … 図形を動かす
 // 回した図形では、回す前の向きに直した位置で考え、書き込むときに真ん中の位置を回して戻す
 import { SHAPE_LABEL } from '../src/core/layout.js';
@@ -105,7 +106,7 @@ function edgeAt(r, u, out) {
   if (u.x <= r.x + inX) return 'w';
   return u.x >= r.x + r.w - inX ? 'e' : null;
 }
-// 選んだ図形の、押した所。{ box, zone: 'corner' | 'edge' | 'shaft' | 'wing' | 'length' | 'move', k } か null
+// 選んだ図形の、押した所。{ box, zone: 'corner' | 'edge' | 'shaft' | 'wing' | 'length' | 'tail' | 'move', k } か null
 export function shapeZoneAt(e) {
   const b = soleShape();
   if (!b || !S.view || e.metaKey || e.ctrlKey) return null;
@@ -126,6 +127,8 @@ export function shapeZoneAt(e) {
   } else {
     const { L, T } = shapeSpan(r, g.dir);
     const [a, v] = shapeToUV(r, g.dir, u.x, u.y);
+    if (near(shapeFromUV(r, g.dir, L, T / 2))) return { box: b, zone: 'length' }; // 先端のつまみ
+    if (a >= -out && a <= Math.min(out, L / 6) && Math.abs(v - T / 2) <= g.shaft / 2) return { box: b, zone: 'tail' };
     const d = Math.abs(v - T / 2) - g.shaft / 2; // 軸の側面から外へ出た量
     if (a >= 0 && a < L - g.head && d <= out && d >= -Math.min(out, g.shaft / 6)) return { box: b, zone: 'shaft', k: v < T / 2 ? 0 : 1 };
   }
@@ -144,14 +147,14 @@ export function shapeCursor(z) {
   let base;
   if (z.zone === 'corner') base = z.k === 'nw' || z.k === 'se' ? 45 : 135;
   else if (z.zone === 'edge') base = z.k === 'n' || z.k === 's' ? 90 : 0;
-  else base = shapeUpright(z.box.geom.dir) === (z.zone === 'length') ? 90 : 0;
+  else base = shapeUpright(z.box.geom.dir) === (z.zone !== 'shaft') ? 90 : 0;
   const a = (((base + (z.box.rotate || 0)) % 180) + 180) % 180;
   return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][Math.round(a / 45) % 4];
 }
 export const startShape = (z, e) => ({ ...z, r0: { ...z.box.rect }, g0: { ...z.box.geom }, p0: unrot(z.box, canvasPoint(e)), now: null });
 
-// つまみを p（回す前の向きに直した位置）まで動かしたときの形
-function reshaped(d, p) {
+// つまみを p（回す前の向きに直した位置）まで動かしたときの形。keep：角で縦横比を保つ
+function reshaped(d, p, keep) {
   const { r0, g0, p0, zone, k } = d;
   const dx = p.x - p0.x;
   const dy = p.y - p0.y;
@@ -159,11 +162,19 @@ function reshaped(d, p) {
   if (zone === 'corner') {
     const sx = k.includes('w') ? -1 : 1;
     const sy = k.includes('n') ? -1 : 1;
-    const f = Math.max(Math.min(1, m / Math.min(r0.w, r0.h)), 1 + (sx * dx * r0.w + sy * dy * r0.h) / (r0.w * r0.w + r0.h * r0.h));
-    const w = r0.w * f;
-    const h = r0.h * f;
+    let w = Math.max(Math.min(m, r0.w), r0.w + sx * dx);
+    let h = Math.max(Math.min(m, r0.h), r0.h + sy * dy);
+    if (keep) {
+      const f = Math.max(Math.min(1, m / Math.min(r0.w, r0.h)), 1 + (sx * dx * r0.w + sy * dy * r0.h) / (r0.w * r0.w + r0.h * r0.h));
+      w = r0.w * f;
+      h = r0.h * f;
+    }
     const rect = { x: sx < 0 ? r0.x + r0.w - w : r0.x, y: sy < 0 ? r0.y + r0.h - h : r0.y, w, h };
-    return { rect, geom: g0.kind === 'arrow' ? { ...g0, head: g0.head * f, shaft: g0.shaft * f } : g0 };
+    if (g0.kind !== 'arrow') return { rect, geom: g0 };
+    // 軸の幅は全体の幅に、矢じりの長さは短い辺に合わせて変える（PowerPoint と同じ）
+    const now = shapeSpan(rect, g0.dir);
+    const head = Math.min(now.L, (g0.head * Math.min(w, h)) / Math.min(r0.w, r0.h));
+    return { rect, geom: { ...g0, head, shaft: (g0.shaft * now.T) / shapeSpan(r0, g0.dir).T } };
   }
   if (zone === 'edge') {
     const r = { ...r0 };
@@ -179,6 +190,11 @@ function reshaped(d, p) {
   const du = u1 - u0;
   const dT = (k ? 1 : -1) * (v1 - v0) * 2; // 両側を対称に動かすので 2 倍
   if (zone === 'shaft') return { rect: r0, geom: { ...g0, shaft: Math.max(Math.min(m / 2, g0.shaft), Math.min(T, g0.shaft + dT)) } };
+  if (zone === 'tail') {
+    const a = shapeFromUV(r0, g0.dir, Math.min(L - g0.head, du), 0);
+    const b = shapeFromUV(r0, g0.dir, L, T);
+    return { rect: normRect({ x: a[0], y: a[1] }, { x: b[0], y: b[1] }), geom: g0 };
+  }
   const L1 = zone === 'length' ? Math.max(g0.head, L + du) : L;
   const T1 = zone === 'wing' ? Math.max(g0.shaft, Math.min(m, T), T + dT) : T;
   const head = zone === 'wing' ? Math.max(Math.min(m, g0.head), Math.min(L, g0.head - du)) : g0.head;
@@ -187,7 +203,7 @@ function reshaped(d, p) {
   return { rect: normRect({ x: a[0], y: a[1] }, { x: b[0], y: b[1] }), geom: { ...g0, head } };
 }
 export function moveShape(d, e) {
-  const n = reshaped(d, unrot(d.box, canvasPoint(e)));
+  const n = reshaped(d, unrot(d.box, canvasPoint(e)), e.shiftKey);
   // 真ん中が動いた分を、図形の角度だけ回して、スライドの上の位置に直す
   const [[cx, cy]] = rotatePts([center(n.rect)], center(d.r0), rad(d.box.rotate));
   d.now = { rect: { ...n.rect, x: cx - n.rect.w / 2, y: cy - n.rect.h / 2 }, geom: n.geom };
@@ -196,7 +212,7 @@ export function moveShape(d, e) {
 }
 export const commitShape = (d) => editMany(d.box, placePairs(d.now.rect, d.now.geom));
 
-// 選んだ図形のつまみを描く。白い四角＝角・辺・軸の両側、黄色い丸＝矢じりの形
+// 選んだ図形のつまみを描く。白い四角＝角・辺・矢印の先端と軸の端（長さ）・軸の両側（幅）、黄色い丸＝矢じりの形
 export function drawShapeHandles() {
   const sec = $('#frame').contentDocument?.querySelector('section.slide');
   if (!sec) return;
@@ -225,7 +241,8 @@ export function drawShapeHandles() {
     if (r.h > pxToUnit(30)) mids.push([r.x, cy], [r.x + r.w, cy]);
   } else {
     const { L, T } = shapeSpan(r, g.dir);
-    if (L - g.head > pxToUnit(16)) for (const s of [-1, 1]) mids.push(shapeFromUV(r, g.dir, (L - g.head) / 2, T / 2 + (s * g.shaft) / 2));
+    mids.push(shapeFromUV(r, g.dir, L, T / 2), shapeFromUV(r, g.dir, 0, T / 2)); // 先端と軸の端：長さ
+    if (L - g.head > pxToUnit(30)) for (const s of [-1, 1]) mids.push(shapeFromUV(r, g.dir, (L - g.head) / 2, T / 2 + (s * g.shaft) / 2));
   }
   const dot = ([x, y]) => `<circle cx="${x}" cy="${y}" r="${pxToUnit(5.5)}" fill="#facc15" stroke="#92400e" stroke-width="${sw}"/>`;
   const marks = [...Object.values(cornersOf(r)).map((q) => sq(q, 9)), ...mids.map((q) => sq(q, 7)), ...(editing(b) ? wingsOf(b).map(dot) : [])];
