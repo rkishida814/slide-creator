@@ -1,33 +1,18 @@
 // フリーレイアウトモード（自由な位置の要素だけを扱い、固定ボックスは背景とみなす）と、
 // 画像ボックス（自由な位置に置く、画像を入れるための空のボックス。layout.yaml では free: の image_box: true）の道具
 import { imagePadding, parseBox } from '../src/core/units.js';
-import { stringify } from './edit.js';
+import { setPref } from './editor-prefs.js';
 import { isGraphSrc } from './graph.js';
 import { S, $, curSlide, findBox, status } from './state.js';
 import { applyView, setSel } from './preview.js';
 import { addFree, isFreeText, setTool } from './canvas-ops.js';
 import { round2, plain } from './history-split.js';
-import { anyDirty, loadImage } from './loader.js';
+import { loadImage } from './loader.js';
 import { pickImageFile, renderProps, setBoxImage } from './props.js';
 import { armInline, startInline } from './inline-support.js';
 import { markImageSlack } from './align.js';
 
-// ---- フリーレイアウトモード。layout.yaml の editor.free_layout に書き、開いたときに読む
-const KEY = ['editor', 'free_layout'];
-const readFlag = (doc) => doc?.getIn?.(KEY) === true;
-export function loadFreeLayout() {
-  S.freeLayout = readFlag(S.files['layout.yaml']?.doc);
-}
-function writeFlag() {
-  const f = S.files['layout.yaml'];
-  f.doc.setIn(KEY, S.freeLayout);
-  f.text = stringify(f.doc);
-  f.dirty = f.text !== S.saved?.['layout.yaml'];
-}
-// ⌘Z・⌘⇧Z で移ったとき：モードは編集の内容ではないので、いまのモードのままにする
-export function keepFreeLayout() {
-  if (readFlag(S.files['layout.yaml']?.doc) !== !!S.freeLayout) writeFlag();
-}
+// ---- フリーレイアウトモード。入／切は layout.yaml の editor.free_layout に書く（editor-prefs.js）
 export function toggleFreeLayout() {
   if (!S.files['layout.yaml']?.doc || S.layer !== 'main') return;
   const on = !S.freeLayout;
@@ -38,11 +23,7 @@ export function toggleFreeLayout() {
     setSel((S.sel || []).filter((p) => findBox(p)?.free));
   }
   S.freeLayout = on;
-  writeFlag();
-  // ⌘Z の 1 回に数えず、いまの段階の中身として覚える
-  const snap = S.hist?.[S.histI];
-  if (snap) snap['layout.yaml'] = S.files['layout.yaml'].text;
-  $('#btn-save').disabled = !anyDirty();
+  setPref('free_layout', on);
   applyView();
   renderProps();
   markImageSlack($('#frame').contentDocument);

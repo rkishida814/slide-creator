@@ -2,11 +2,11 @@
 import { toUnit, parseBox, backgroundPadding } from '../src/core/units.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { S, findBox, freeOnly, status, curSlide, $, h } from './state.js';
-import { keepFreeLayout } from './free-layout.js';
+import { saveLastUse, writePrefs } from './editor-prefs.js';
 import { rebuild } from './loader.js';
 import { setSel, applyView, isLeaf, selectionRect, overlaps } from './preview.js';
 import { removeFree } from './canvas-ops.js';
-import { noteUse, saveLast } from './last-style.js';
+import { noteUse } from './last-style.js';
 import { renderProps, keepOneFlexible, commonAncestor, selectionUnit, writtenNode, stripIds } from './props.js';
 
 // ---------------------------------------------------------------- 編集
@@ -15,6 +15,7 @@ export function fileChanged(file) {
   S.histNav = false;
   // 自分で書き換えたとき（自動で高さを合わせた書き換えでないとき）は、「一度試した」記録を消す
   if (!S.mergeHist) S.autoFitTried?.clear();
+  writePrefs();
   const f = S.files[file];
   f.text = stringify(f.doc);
   f.dirty = f.text !== S.saved?.[file];
@@ -58,12 +59,12 @@ function restoreHistory(i) {
   if (S.support) S.support.stale = true;
   S.histI = i;
   for (const [k, text] of Object.entries(snap)) S.files[k] = { text, doc: parse(text), dirty: text !== S.saved?.[k] };
-  keepFreeLayout();
   S.keepPanel = null;
   if (snap.lastUse) {
     S.lastUse = snap.lastUse;
-    saveLast();
+    saveLastUse();
   }
+  writePrefs();
   if (snap.sel) {
     S.sbSel = snap.sbSel;
     S.objOrder = snap.objOrder;

@@ -4,11 +4,12 @@
 //   文字 … 文字も文字の設定も無いボックス（「T」で置いた直後のものも）に、初めて文字を書く・書式を変えるときに書く。
 //   枠線 … 枠線の無いものに、新しく付けるときに使う。
 //   スケールバー … スケールバーの無い画像に、新しく付けるときに使う（見た目と、画像のどの隅からどれだけ離れているか）。
-// すでに設定のあるものは書き換えない。図のファイルには何も足さず、ブラウザに覚える。
+// すでに設定のあるものは書き換えない。layout.yaml の editor.last_use に書く（editor-prefs.js）。
 import { ARROW_DEFAULT, dashOf, hasBoxText } from '../src/core/layout.js';
 import { sbSpotOf, sbStyle } from '../src/core/scalebar.js';
 import { PER_INCH } from '../src/core/units.js';
 import { S } from './state.js';
+import { saveLastUse } from './editor-prefs.js';
 import { textFormat, textFormatPairs } from './align.js';
 import { plain } from './history-split.js';
 
@@ -18,33 +19,12 @@ const BORDER_KEYS = ['border', 'image_border'];
 const top = (k) => (Array.isArray(k) ? k[0] : k);
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const objOf = (n) => (n && typeof n === 'object' ? plain(n) : n == null ? {} : { text: String(n) });
-const storeKey = (source) => (source && !source.memory ? `slide-creator.last.${source.name}` : null);
-
-// 図を開いたとき：その図で最後に使った設定を読む
-export function loadLast(source) {
-  let v = null;
-  try {
-    v = JSON.parse(localStorage.getItem(storeKey(source)) || 'null');
-  } catch {
-    // 読めなければ、覚えていないことにする
-  }
-  S.lastUse = v && typeof v === 'object' ? v : {};
-}
 function remember(part) {
   const next = { ...(S.lastUse || {}), ...part };
   if (same(next, S.lastUse)) return;
   S.lastUse = next; // 履歴の段階ごとに覚えるので、中身は書き換えず、入れ替える
-  saveLast();
+  saveLastUse();
 }
-export function saveLast() {
-  const key = storeKey(S.source);
-  try {
-    if (key) localStorage.setItem(key, JSON.stringify(S.lastUse || {}));
-  } catch {
-    // 覚えられなくても、書き込みは続ける
-  }
-}
-
 // スライド全体の文字の設定。直前の設定のうち、これと同じ項目は覚えない（全体の設定を変えたら、次のボックスもそれに従うように）
 const deckText = () => {
   const d = S.files['layout.yaml']?.doc?.get?.('defaults')?.toJSON?.() || {};

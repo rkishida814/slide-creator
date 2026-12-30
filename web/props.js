@@ -15,6 +15,7 @@ import { sbStyle, metersPerPx, barPx, unitFactor, fmtLen, sbPeer, sbCrop, sbNatX
 import { isMixSel } from './objsel.js';
 import { sbSelList } from './scalebar-ui.js';
 import { imageBoxSize } from './free-layout.js';
+import { pref, setPref } from './editor-prefs.js';
 import { $, S, findBox, freeOnly, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
@@ -814,15 +815,9 @@ const RATIOS = [
   ['A判・B判の縦（1:√2）', 1 / Math.SQRT2],
   ['A判・B判の横（√2:1）', Math.SQRT2],
 ];
-let lockRatio = true;
 let scaleContent = true; // スライドの大きさを変えるとき、中身も同じ割合で変える
-let scaleFont = false; // そのとき、テキストのフォントサイズも同じ割合で変える
-try {
-  lockRatio = localStorage.getItem('slide-creator.lockRatio') !== '0';
-  scaleFont = localStorage.getItem('slide-creator.scaleFont') === '1';
-} catch {
-  /* 使えなければ固定のまま */
-}
+const lockRatio = () => pref('lock_ratio', true);
+const scaleFont = () => pref('scale_font', false); // そのとき、テキストのフォントサイズも同じ割合で変える
 
 function renderGlobal() {
   const el = $('#global');
@@ -839,7 +834,7 @@ function renderGlobal() {
   const set = async (pairs) => {
     const to = { width: W, height: H, unit, ...Object.fromEntries(pairs) };
     const o = canvasFactors({ width: W, height: H, unit }, to, scaleContent && !pairs.some(([k]) => k === 'unit'));
-    if (!scaleFont) o.kt = 1;
+    if (!scaleFont()) o.kt = 1;
     const same = [o.kx, o.ky, o.unitK].every((k) => Math.abs(k - 1) < 1e-9);
     for (const [k, v] of pairs) setProp(doc, ['canvas'], k, v);
     if (same) return fileChanged('layout.yaml');
@@ -851,7 +846,7 @@ function renderGlobal() {
       S.files[f].dirty = S.files[f].text !== S.saved?.[f];
     }
     await fileChanged('layout.yaml');
-    if (scaleContent && !pairs.some(([k]) => k === 'unit')) status(`図を ${Math.round(o.km * 1000) / 10}% にしました。テキストのフォントサイズは${scaleFont ? '同じ割合で変えました' : 'そのままです'}（⌘Z で戻せます）`);
+    if (scaleContent && !pairs.some(([k]) => k === 'unit')) status(`図を ${Math.round(o.km * 1000) / 10}% にしました。テキストのフォントサイズは${scaleFont() ? '同じ割合で変えました' : 'そのままです'}（⌘Z で戻せます）`);
   };
 
   // 枠を編集しているあいだは折りたたむ。選ぶ枠が変わったときだけ開閉を決め直し、それ以外は利用者の開閉を保つ
@@ -876,11 +871,11 @@ function renderGlobal() {
 
   const wIn = numEl(c.width ?? '', '', (v) => {
     if (!(+v > 0)) return;
-    set(lockRatio ? [['width', +v], ['height', r3((+v * H) / W)]] : [['width', +v]]);
+    set(lockRatio() ? [['width', +v], ['height', r3((+v * H) / W)]] : [['width', +v]]);
   });
   const hIn = numEl(c.height ?? '', '', (v) => {
     if (!(+v > 0)) return;
-    set(lockRatio ? [['height', +v], ['width', r3((+v * W) / H)]] : [['height', +v]]);
+    set(lockRatio() ? [['height', +v], ['width', r3((+v * W) / H)]] : [['height', +v]]);
   });
   // 打っている途中の値で中身を変えないよう、打ち終えて確定したとき（Enter か、欄の外を押したとき）だけ反映する
   wIn.oninput = null;
@@ -898,28 +893,14 @@ function renderGlobal() {
     set([['height', r3(W / RATIOS[+v][1])]]);
   });
 
-  const lockIn = checkEl('縦横比を固定する', lockRatio, (v) => {
-    lockRatio = v;
-    try {
-      localStorage.setItem('slide-creator.lockRatio', v ? '1' : '0');
-    } catch {
-      /* 保存できなくても動く */
-    }
-  });
+  const lockIn = checkEl('縦横比を固定する', lockRatio(), (v) => setPref('lock_ratio', v));
 
   const contentIn = checkEl('中身も拡大・縮小する', scaleContent, (v) => {
     scaleContent = v;
     fontIn.querySelector('input').disabled = !v;
   });
   contentIn.title = '入：スライドの大きさを変えたとき、写真・余白・線の太さも同じ割合で変える。切：スライドの枠だけを変え、中身は変えない';
-  const fontIn = checkEl('テキストのフォントサイズをスケールする', scaleFont, (v) => {
-    scaleFont = v;
-    try {
-      localStorage.setItem('slide-creator.scaleFont', v ? '1' : '0');
-    } catch {
-      /* 保存できなくても動く */
-    }
-  });
+  const fontIn = checkEl('テキストのフォントサイズをスケールする', scaleFont(), (v) => setPref('scale_font', v));
   fontIn.title = '入：スライドの大きさを変えたとき、フォントサイズも写真と同じ割合で変える。切：フォントサイズ（pt）は変えない';
   fontIn.querySelector('input').disabled = !scaleContent;
 

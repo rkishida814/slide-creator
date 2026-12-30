@@ -18,6 +18,7 @@ import { clearCopyMark } from './copy-mark.js';
 import './align.js';
 import { sbSelList, sbNudge } from './scalebar-ui.js';
 import { canMoveObjs, nudgeObjs, removeObjs, isMixSel } from './objsel.js';
+import { setPref } from './editor-prefs.js';
 import { isImageBox, pickIntoBox } from './free-layout.js';
 import { save, exitBgEdit, IDB, exportPPTX, exportPDF, exportPNG, setLayer, initReopen } from './layers-export.js';
 
@@ -372,7 +373,7 @@ $('#btn-aside').onclick = () => {
   applyView();
 };
 $('#btn-save').onclick = save;
-// 書き出す形式は、前回選んだものを覚えておく。閉じているときは短い名前（PPTX / PDF / PNG）だけ出し、開いたときに説明を出す
+// 書き出す形式は、前回選んだものを layout.yaml に覚えておく。閉じているときは短い名前（PPTX / PDF / PNG）だけ出し、開いたときに説明を出す
 const exportKind = $('#export-kind');
 const showExportFull = () => {
   for (const o of exportKind.options) o.textContent = o.dataset.full || o.textContent;
@@ -380,13 +381,12 @@ const showExportFull = () => {
 const showExportShort = () => {
   for (const o of exportKind.options) o.textContent = o.selected ? (o.dataset.short || o.textContent) : (o.dataset.full || o.textContent);
 };
-exportKind.value = localStorage.getItem('export-kind') || 'pptx';
 showExportShort();
 exportKind.addEventListener('mousedown', showExportFull);
 exportKind.addEventListener('focus', showExportFull);
 exportKind.addEventListener('blur', showExportShort);
 exportKind.onchange = () => {
-  localStorage.setItem('export-kind', exportKind.value);
+  setPref('export_kind', exportKind.value);
   showExportShort();
 };
 $('#btn-export').onclick = () => ({ pptx: exportPPTX, pdf: exportPDF, png: exportPNG })[$('#export-kind').value]?.();
@@ -481,11 +481,10 @@ $('#zoom').oninput = (e) => {
   applyView();
 };
 $('#layer').onchange = (e) => setLayer(e.target.value);
-// 「ボックスの線を表示」の入り切りは、ブラウザに覚え、次に開いたときも同じにする（どの図でも共通）
-S.outline = $('#chk-outline').checked = localStorage.getItem('slide-creator.outline') !== '0';
+// 「ボックスの線を表示」の入り切りは、layout.yaml に覚え、次に開いたときも同じにする
 $('#chk-outline').onchange = (e) => {
   S.outline = e.target.checked;
-  localStorage.setItem('slide-creator.outline', S.outline ? '1' : '0');
+  setPref('outline', S.outline);
   renderPreview();
 };
 document.addEventListener('keydown', onZoomKey, true);

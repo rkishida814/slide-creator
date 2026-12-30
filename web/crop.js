@@ -1,6 +1,7 @@
 // トリミング画面。元画像の上で範囲を動かし、[左, 上, 右, 下]（0〜1）を返す。
 // rotate：トリミングの中の回転（度）。undefined なら、回転の道具を出さない
 // 戻り値：{ crop: 配列 | 'clear'（全体）, rotate: 度, fit: 収め方, ... }（適用）/ null（戻る）
+import { pref, setPref } from './editor-prefs.js';
 import { spinVec, spinBack, covers, nearestSpin, coverCrop, normDeg, startSpin, spinBy } from '../src/core/spin.js';
 import { parseLen, fmtLen, barPx, sbStyle, metersPerPx, calibPx, unitFactor, SB_DEFAULT, sbNatXY, sbRelXY, sbPeerX, sbSpotOf, sbSpotXY, sbPeerWhy } from '../src/core/scalebar.js';
 
@@ -20,7 +21,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
   // ボックスの縦横比をトリミングに合わせる：none（変えない）/ w（幅を固定して高さを変える）/ h（高さを固定して幅を変える）。
   // 「ボックスと同じ縦横比」とは合わせる向きが逆なので、片方を使っているあいだは、もう片方を押せなくする
   const boxSel = $('#crop-boxfit');
-  const boxSaved = boxFitOpt ? localStorage.getItem('crop-boxfit') : null;
+  const boxSaved = boxFitOpt ? pref('crop_box_fit') : null;
   boxSel.value = boxSaved === 'w' || boxSaved === 'h' ? boxSaved : 'none';
   $('#crop-boxfit-row').hidden = !boxFitOpt;
   const syncRatio = () => {
@@ -1370,7 +1371,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
       window.removeEventListener('pointerup', onSbUp);
       const v = dlg.returnValue;
       if (v === 'ok') {
-        if (boxFitOpt) localStorage.setItem('crop-boxfit', boxSel.value);
+        if (boxFitOpt) setPref('crop_box_fit', boxSel.value);
         const r5 = (v) => Math.round(v * 1e5) / 1e5;
         const rd = ang ? r5 : r3; // 回しているときは、丸めで端に欠けが出ないように細かく書く
         const full = l <= 0.0005 && t <= 0.0005 && r >= 0.9995 && b >= 0.9995;

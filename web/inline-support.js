@@ -13,6 +13,7 @@ import { loadImage } from './loader.js';
 import { select, setSel, renderPreview, isLeaf, placeIn, frameEl, isVertical } from './preview.js';
 import { refitImageHeights, fitTextBelow, unfitTextBelow, SPLIT_SIDES, setSplitSide } from './autofit.js';
 import { isImageBox } from './free-layout.js';
+import { pref, setPref } from './editor-prefs.js';
 import { arrowEl, setLineKind, HEAD_OPTS, HEAD_SIZE_OPTS, isFreeText, rotField } from './canvas-ops.js';
 import { plain, redo, undo, edit, editOne, fileChanged, editMany } from './history-split.js';
 import { pickImageFile, pasteFree, pasteSelection, copySelection, pickBtn, setBoxImage, adjMenuContent, turnImage, padValue, setGraphFixed, INSET_LABEL, insetPairs } from './props.js';
@@ -837,14 +838,9 @@ function textCtl(opts, onCommit) {
 // 文字は、書いている途中は layout.yaml にだけ書き、プレビューは描き直さない（描き直すと書く欄が作り直されるため）。
 // 書き終えたとき（選択を外したとき・別のボックスを選んだとき）に描き直し、文字の高さにボックスを合わせる
 
-// 一度 Finder で選んだ画像の線の画像（次から候補に出す）。ブラウザに覚えておき、この文書で使っている画像の線も候補にする
+// 一度 Finder で選んだ画像の線の画像（次から候補に出す）。layout.yaml に覚えておき、この文書で使っている画像の線も候補にする
 function underImgs() {
-  let saved = [];
-  try {
-    saved = JSON.parse(localStorage.getItem('slideCreator.underImgs') || '[]');
-  } catch {
-    saved = [];
-  }
+  const saved = pref('under_images', []);
   const used = new Set();
   for (const f of Object.values(S.files)) {
     for (const m of String(f.text || '').matchAll(/<u\s[^>]*img\s*=\s*\\?"([^"\\]+)\\?"/gi)) used.add(m[1]);
@@ -852,12 +848,7 @@ function underImgs() {
   return [...new Set([...saved.filter((p) => S.assets.includes(p) || used.has(p)), ...used])];
 }
 function addUnderImg(path) {
-  try {
-    const cur = JSON.parse(localStorage.getItem('slideCreator.underImgs') || '[]');
-    localStorage.setItem('slideCreator.underImgs', JSON.stringify([path, ...cur.filter((p) => p !== path)].slice(0, 20)));
-  } catch {
-    // 覚えられなくても、この場では使える
-  }
+  setPref('under_images', [path, ...pref('under_images', []).filter((p) => p !== path)].slice(0, 20));
 }
 
 // Shift+Enter：段落の中の改行（<br class="soft">）を差し込み、カーソルをその直後に置く

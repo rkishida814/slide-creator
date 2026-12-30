@@ -47,6 +47,7 @@ export const S = {
   zoom: 1,
   outline: true,
   freeLayout: false, // フリーレイアウトモード（layout.yaml の editor.free_layout）
+  prefs: {}, // 編集画面の設定（layout.yaml の editor。editor-prefs.js）
   imageSizes: new Map(),
   graphs: new Map(), // グラフの YAML の場所 → graph-app に描かせた画像 { blob, url, w, h, layout, want }
   graphMsg: '', // グラフを描くときの知らせ
