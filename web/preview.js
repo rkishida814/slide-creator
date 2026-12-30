@@ -475,9 +475,12 @@ function setupFrame() {
     if (edgeHit && edFocused() && S.inline?.path === fb.path) S.inline.ed.blur();
     // 選んでいるテキストボックスの内側（縁でない所）：押した位置に文字のカーソルを出す（⌘ を押していれば複数選び）。
     // まだ選んでいなければ、下のふつうのボックスの操作へ（クリックで選ぶ・ドラッグで動かす）
-    if (fb && !edgeHit && isFreeText(fb) && soleSel(fb) && !(e.metaKey || e.ctrlKey || e.shiftKey) && !(edFocused() && S.inline?.path === fb.path)) {
-      e.preventDefault();
+    // 分割の中のボックスも、選んであれば、文字の上は同じ扱いにする（文字の無い所は、下の複数選び・動かす操作へ）
+    const onText = fb && !fb.free && S.inline?.path === fb.path && onGlyph(S.inline.ed, e);
+    if (fb && !edgeHit && (isFreeText(fb) || onText) && soleSel(fb) && !(e.metaKey || e.ctrlKey || e.shiftKey) && !(edFocused() && S.inline?.path === fb.path)) {
       startInline({ point: { x: e.clientX, y: e.clientY } });
+      // 文字の欄の中を押したときは、ブラウザの動きを止めない（そのままドラッグすると、押した所から文字を選べる）
+      if (!S.inline?.ed.contains(e.target)) e.preventDefault();
       downInEd = true;
       return;
     }
