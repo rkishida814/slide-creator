@@ -14,14 +14,14 @@ import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import
 import { sbStyle, metersPerPx, barPx, unitFactor, fmtLen, sbPeer, sbCrop, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
 import { isMixSel } from './objsel.js';
 import { sbSelList } from './scalebar-ui.js';
-import { imageBoxSize } from './free-layout.js';
+import { groupCrop, imageBoxSize } from './free-layout.js';
 import { pref, setPref } from './editor-prefs.js';
 import { $, S, findBox, freeOnly, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
 import { fitBoxesToCrop, imageView } from './boxfit.js';
 import { setSplitBelowMany, imageHasGap, fitImagesBelow, splitOffEnd, fitImageBelow } from './autofit.js';
-import { arrowFields, isFreeText, isEmptySpace } from './canvas-ops.js';
+import { arrowFields, groupMates, isFreeText, isEmptySpace } from './canvas-ops.js';
 import { edit, round2, fileChanged, splitEntries, round4, within, plain, retryAfterTranspose, writeEntries, setChildCount, editMany, withImageAlign } from './history-split.js';
 import { startInline } from './inline-support.js';
 import { markCopiedBoxes } from './copy-mark.js';
@@ -1704,8 +1704,8 @@ export async function cropDialog(box, node, el) {
     rotate: isGraphSrc(node.image) ? undefined : spinOf(node),
     // グラフは、ボックスの形に合わせて描き直されるので、ボックスをトリミングに合わせることはできない
     boxFitOpt: !isGraphSrc(node.image),
-    // 自由な位置の画像は、いつも「幅・高さを変える」で開く
-    boxFitFixed: box.free ? 'wh' : null,
+    // 自由な位置の画像は、いつも「幅・高さを変える」で開く。グループに入っているものは、並びが崩れないように「変えない」で開く
+    boxFitFixed: !box.free ? null : groupMates(box).length ? 'none' : 'wh',
     graphSwitch: isGraphSrc(node.image),
     // 背景の削除（グラフは描き直されるので、対象にしない）
     cutout: isGraphSrc(node.image) ? undefined : { marks: marks0, url: cutURL, edit: (marks, crop) => openCut({ src: String(node.image), url: url0, turn, crop, marks }) },
@@ -1774,7 +1774,9 @@ export async function cropDialog(box, node, el) {
     return;
   }
   // ボックスの縦横比をトリミングに合わせる（ほかの画像にもトリミングを適用したなら、それらも）
-  const isOther = (b) => b.kind === 'image' && b.src?.mode === 'direct' && b.node && typeof b.node === 'object' && b.node.image != null;
+  // 別のグループに入っている画像は、並びが崩れるので、ボックスは変えない（トリミングだけを当てる）
+  const mates = new Set(groupMates(box).map((b) => b.path));
+  const isOther = (b) => b.kind === 'image' && b.src?.mode === 'direct' && b.node && typeof b.node === 'object' && b.node.image != null && (mates.has(b.path) || !groupMates(b).length);
   const { total, failed, reduced } = await fitBoxesToCrop(box.path, result.boxFit, result.cropAll ? (b) => b.path === box.path || isOther(b) : null, views);
   // 合わせられなかった画像は、トリミングだけを当てたときと同じ扱いにする
   await keepCroppedInPlace(failed.filter((p) => cropPaths.includes(p)), before);
@@ -2136,6 +2138,12 @@ async function importImageFile(file) {
 // すでにある画像を差し替えたときは、ボックスの大きさを変えない。あとからも自動で詰めないよう、image_keep_box を書いておく（「画像の上下の余白を詰める」を押せば外れる）
 // 空の画像ボックス（image_box）に入れたときは、ボックスの縦横比を画像に合わせる
 export async function setBoxImage(box, pairs) {
+  // グループの子に、初めて画像を入れる・トリミングを外して差し替えるとき：親の画像と同じトリミングにする
+  const put = box.free && pairs.find(([k, v]) => k === 'image' && v)?.[1];
+  if (put && (box.node?.image == null || pairs.some(([k, v]) => k === 'crop' && v === undefined))) {
+    const crop = await groupCrop(box, String(put));
+    if (crop) pairs = [...pairs.filter(([k]) => k !== 'crop'), ['crop', crop]];
+  }
   if (box.node?.image != null && pairs.some(([k, v]) => k === 'image' && v)) return editMany(box, [...pairs, ['image_keep_box', true]]);
   const src = box.free && box.node?.image_box && pairs.find(([k, v]) => k === 'image' && v)?.[1];
   if (src) return editMany(box, [...pairs, ...(await imageBoxSize(box, String(src)))]);

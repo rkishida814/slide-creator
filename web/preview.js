@@ -9,7 +9,7 @@ import { setProp, getJS } from './edit.js';
 import { sbRelXY } from '../src/core/scalebar.js';
 import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, freeOnly, realSlide } from './state.js';
 import { markGraphBusy } from './loader.js';
-import { textNeed, fitTextBelow, growDown, freeFitSize, fitImageBelow, imageHasGap, pruneThinEmpty } from './autofit.js';
+import { textNeed, fitTextBelow, growDown, freeFitSize, freeFitPairs, fitImageBelow, imageHasGap, pruneThinEmpty } from './autofit.js';
 import { setTool, oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, resizedRect, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
 import { closeSplitGrid, fileChanged, within, rowSwapPlan, rowDropTarget, edit, round2, swapRows, editMany, canRemove } from './history-split.js';
 import { renderProps, hasFiles, imageDropTarget, dropImage, sizeCtrl, snapCoverHeights, commonAncestor, selectionUnit } from './props.js';
@@ -1113,7 +1113,7 @@ function setupFrame() {
       S.autoFitTried.add(key);
       // きっかけになった変更（動かす・グループにするなど）と合わせて 1 回として記録する（⌘Z 1 回で戻る）
       S.mergeHist = true;
-      editMany(b, [['w', f.w], ['h', f.h]]);
+      editMany(b, freeFitPairs(b, f));
       fitting = true;
       break;
     }

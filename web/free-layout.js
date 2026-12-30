@@ -1,11 +1,12 @@
 // フリーレイアウトモード（自由な位置の要素だけを扱い、固定ボックスは背景とみなす）と、
 // 画像ボックス（自由な位置に置く、画像を入れるための空のボックス。layout.yaml では free: の image_box: true）の道具
 import { imagePadding, parseBox } from '../src/core/units.js';
+import { coverCrop } from '../src/core/spin.js';
 import { setPref } from './editor-prefs.js';
 import { isGraphSrc } from './graph.js';
 import { S, $, curSlide, findBox, status } from './state.js';
 import { applyView, setSel } from './preview.js';
-import { addFree, isFreeText, setTool } from './canvas-ops.js';
+import { addFree, besideSpot, groupIdOf, groupMates, groupParentOf, isFreeText, setTool } from './canvas-ops.js';
 import { round2, plain } from './history-split.js';
 import { loadImage } from './loader.js';
 import { pickImageFile, renderProps, setBoxImage } from './props.js';
@@ -41,23 +42,8 @@ export const isImageBox = (b) => isFreeText(b) && (!!b.node?.image_box || b.kind
 export function imageBoxSpot(p) {
   const { width: W, height: H } = S.layout;
   const side = Math.min(W, H) / 4;
-  const eps = 0.02;
   const boxes = (curSlide()?.boxes || []).filter(isImageBox);
-  const inside = (r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
-  let best = null;
-  if (!boxes.some((b) => inside(b.rect))) {
-    for (const b of boxes) {
-      if (b.rotate) continue;
-      const r = b.rect;
-      for (const [dx, dy, dist] of [[1, 0, p.x - r.x - r.w], [-1, 0, r.x - p.x], [0, 1, p.y - r.y - r.h], [0, -1, r.y - p.y]]) {
-        const q = { ...r, x: r.x + dx * r.w, y: r.y + dy * r.h };
-        if (dist < 0 || dist > side / 2 || !inside(q) || (best && best.dist <= dist)) continue;
-        if (q.x < -eps || q.y < -eps || q.x + q.w > W + eps || q.y + q.h > H + eps) continue;
-        if (boxes.some(({ rect: o }) => q.x < o.x + o.w - eps && o.x < q.x + q.w - eps && q.y < o.y + o.h - eps && o.y < q.y + q.h - eps)) continue;
-        best = { rect: q, ref: b, dist };
-      }
-    }
-  }
+  const best = besideSpot(p, boxes, boxes, side / 2);
   if (best) return best;
   const fit = (v, max) => Math.max(0, Math.min(max - side, v - side / 2));
   return { rect: { x: fit(p.x, W), y: fit(p.y, H), w: side, h: side }, ref: null };
@@ -65,7 +51,11 @@ export function imageBoxSpot(p) {
 export async function placeImageBox(p) {
   const { rect: r, ref } = imageBoxSpot(p);
   const item = { image_box: true, x: round2(r.x), y: round2(r.y), w: round2(r.w), h: round2(r.h) };
-  for (const k of ['padding', 'image_padding']) if (ref?.node?.[k] != null) item[k] = plain(ref.node[k]);
+  if (ref) {
+    for (const k of ['padding', 'image_padding', 'fit']) if (ref.node?.[k] != null) item[k] = plain(ref.node[k]);
+    // 隣のボックスと同じグループの子にする（隣がまだグループに入っていなければ、隣が親になる）
+    item.group = groupIdOf(groupParentOf(ref) || ref);
+  }
   await addFree(item);
   // クリックで選んだときと同じく、そのまま文字も打てる状態にする
   startInline({ focus: false });
@@ -73,9 +63,9 @@ export async function placeImageBox(p) {
   armInline();
 }
 // 空の画像ボックスに画像 src を入れるときの大きさ（[[項目, 値], …]）。左上はそのままで、いまの大きさに収まるように、縦横比を画像に合わせる。
-// グラフはボックスの形に合わせて描くので、大きさを変えない
+// グラフはボックスの形に合わせて描くので、大きさを変えない。グループに入っているボックスも、並びが崩れるので変えない（余白が出てもよい）
 export async function imageBoxSize(box, src) {
-  if (isGraphSrc(src)) return [];
+  if (isGraphSrc(src) || groupMates(box).length) return [];
   await loadImage(src);
   const nat = S.imageSizes.get(src);
   if (!nat?.w || !nat.h) return [];
@@ -85,6 +75,16 @@ export async function imageBoxSize(box, src) {
   if (!(iw > 0 && ih > 0)) return [];
   const k = Math.min(iw / nat.w, ih / nat.h);
   return [['w', round2(nat.w * k + pad.l + pad.r)], ['h', round2(nat.h * k + pad.t + pad.b)]];
+}
+// グループの子の画像ボックスに画像 src を入れるときのトリミング：親の画像と同じ範囲（画像に対する割合）。
+// 親がトリミングしていない・親に画像が無い・どちらかがグラフのときは undefined（トリミングしない）
+export async function groupCrop(box, src) {
+  const n = isImageBox(box) ? groupParentOf(box)?.node : null;
+  if (!n?.image || !Array.isArray(n.crop) || n.crop.length !== 4 || isGraphSrc(String(n.image)) || isGraphSrc(src)) return undefined;
+  await loadImage(src);
+  const nat = S.imageSizes.get(src);
+  // 親の画像を中で回しているときは、範囲が画像の外に出ていることがあるので、中に収める（角度は、画像ごとのものなので写さない）
+  return nat?.w ? coverCrop(plain(n.crop).map(Number), nat, 0).map((v) => Math.round(v * 1e5) / 1e5) : undefined;
 }
 // 空の画像ボックスのダブルクリック：ファイルを選んで画像を入れる
 export async function pickIntoBox(path) {

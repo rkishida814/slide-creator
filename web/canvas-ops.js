@@ -199,7 +199,7 @@ export function showGhost(g) {
       + (g.center ? `<circle cx="${g.center[0]}" cy="${g.center[1]}" r="${r * 0.6}" fill="#ea580c"/>` : '');
     return;
   }
-  // 画像ボックスを、すでにある画像ボックス（ref）の隣に置くとき：置く所を塗り、隣のボックスを囲む
+  // 画像ボックス・テキストボックスを、すでにあるボックス（ref）の隣に置くとき：置く所を塗り、隣のボックスを囲む
   if (g.ref) {
     const box = (r, fill, w) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${fill}" stroke="#2563eb" stroke-width="${w}"/>`;
     el.innerHTML = box(g.ref, 'none', sw) + box(g.rect, 'rgba(37,99,235,.22)', sw * 1.5);
@@ -1261,6 +1261,42 @@ export function groupChildrenOf(box) {
   if (!box?.id) return [];
   return curSlide().boxes.filter((b) => isFreeText(b) && b.node?.group === box.id && b.path !== box.path);
 }
+// box を親にするときの id（無ければ、このページで使っていない名前を付けて書く。描き直しは呼んだ側で行う）
+export function groupIdOf(box) {
+  if (box.id) return box.id;
+  const used = new Set(curSlide().boxes.map((b) => b.id).filter(Boolean));
+  let k = 1;
+  while (used.has(`g${k}`)) k++;
+  setProp(S.files[box.src.file].doc, box.src.path, 'id', `g${k}`);
+  return `g${k}`;
+}
+// box と同じグループのほかのボックス（親と子すべて）。グループに入っていなければ空
+export function groupMates(box) {
+  if (!isFreeText(box)) return [];
+  const root = groupParentOf(box) || box;
+  return [root, ...groupChildrenOf(root)].filter((b) => b.path !== box.path);
+}
+// すでにある自由な位置のボックス refs の、すぐ外（reach まで）に p があるとき、その隣の同じ大きさの場所 { rect, ref, side: [横, 縦] }。
+// スライドからはみ出す所・blocks のどれかに重なる所・回したボックスの隣は、対象にしない。無ければ null
+export function besideSpot(p, refs, blocks, reach) {
+  const { width: W, height: H } = S.layout;
+  const eps = 0.02;
+  const inside = (r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+  if (blocks.some((b) => inside(b.rect))) return null;
+  let best = null;
+  for (const b of refs) {
+    if (b.rotate) continue;
+    const r = b.rect;
+    for (const [dx, dy, dist] of [[1, 0, p.x - r.x - r.w], [-1, 0, r.x - p.x], [0, 1, p.y - r.y - r.h], [0, -1, r.y - p.y]]) {
+      const q = { ...r, x: r.x + dx * r.w, y: r.y + dy * r.h };
+      if (dist < 0 || dist > reach || !inside(q) || (best && best.dist <= dist)) continue;
+      if (q.x < -eps || q.y < -eps || q.x + q.w > W + eps || q.y + q.h > H + eps) continue;
+      if (blocks.some(({ rect: o }) => q.x < o.x + o.w - eps && o.x < q.x + q.w - eps && q.y < o.y + o.h - eps && o.y < q.y + q.h - eps)) continue;
+      best = { rect: q, ref: b, side: [dx, dy], dist };
+    }
+  }
+  return best;
+}
 // 子を動かすときの、レールに沿った移動量（親の左上を通る縦の線と横の線のうち、近いほうに乗せる）
 export function railDelta(d, dx, dy) {
   if (!d.rail) return { dx, dy };
@@ -1411,13 +1447,6 @@ export async function addGroupChild(box) {
   const { file, path } = box.src;
   const doc = S.files[file].doc;
   const slide = curSlide();
-  let id = box.id;
-  if (!id) {
-    const used = new Set(slide.boxes.map((b) => b.id).filter(Boolean));
-    let k = 1;
-    while (used.has(`g${k}`)) k++;
-    id = `g${k}`;
-  }
   const P = box.rect;
   const W = S.layout.width;
   const H = S.layout.height;
@@ -1437,8 +1466,7 @@ export async function addGroupChild(box) {
   delete child.id;
   // 最初の段落の頭の <space N>（効かない間隔）は写さない
   if (typeof child.text === 'string') child.text = child.text.replace(/^((?:<li(?:\s+hidden)?>|<space\s+[\d.]+\s*(?:pt)?\s*>)*)/i, (m) => m.replace(/<space\s+[\d.]+\s*(?:pt)?\s*>/gi, ''));
-  Object.assign(child, { x: round2(at.x), y: round2(at.y), group: id });
-  if (!box.id) setProp(doc, path, 'id', id);
+  Object.assign(child, { x: round2(at.x), y: round2(at.y), group: groupIdOf(box) });
   const list = doc.getIn(path.slice(0, -1), true);
   const node = doc.createNode(child);
   node.flow = true;
@@ -1461,19 +1489,11 @@ export function canMakeGroup(boxes) {
 }
 export async function makeGroup(boxes) {
   if (!canMakeGroup(boxes)) return;
-  const slide = curSlide();
   const parent = boxes.find((b) => groupChildrenOf(b).length && !b.node?.group)
     || [...boxes].sort((a, c) => a.rect.y - c.rect.y || a.rect.x - c.rect.x)[0];
   const { file } = parent.src;
   const doc = S.files[file].doc;
-  let id = parent.id;
-  if (!id) {
-    const used = new Set(slide.boxes.map((b) => b.id).filter(Boolean));
-    let k = 1;
-    while (used.has(`g${k}`)) k++;
-    id = `g${k}`;
-    setProp(doc, parent.src.path, 'id', id);
-  }
+  const id = groupIdOf(parent);
   if (parent.node?.group) setProp(doc, parent.src.path, 'group', undefined);
   const kids = new Map();
   for (const b of boxes) {

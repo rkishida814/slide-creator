@@ -4,7 +4,7 @@ import { isGraphSrc } from './graph.js';
 import { setProp, replaceNode, getJS } from './edit.js';
 import { curSlide, S, findBox, $, h, status, row } from './state.js';
 import { setSel, applyView, isLeaf } from './preview.js';
-import { isEmptySpace, isBlankLeaf } from './canvas-ops.js';
+import { isEmptySpace, isBlankLeaf, groupMates } from './canvas-ops.js';
 import { plain, round2, round4, writeEntries, editMany, edit, FRAME_KEYS, frameOf, CONTENT_KEYS, fileChanged, within, editOne, removeFromParent } from './history-split.js';
 import { renderProps, writtenNode, sizeCtrl, commonAncestor, resizeSelectionCross, resizeAlong, snapCoverHeights } from './props.js';
 
@@ -90,7 +90,7 @@ export function fitTextBelow(path, doc, dry = false) {
     if (!f) return;
     // きっかけになった変更（文字の大きさなど）と合わせて 1 回として記録する（⌘Z 1 回で両方戻る）
     S.mergeHist = true;
-    editMany(box, [['w', f.w], ['h', f.h]]);
+    editMany(box, freeFitPairs(box, f));
     return true;
   }
   if (node.split_below === false || (!dry && !String(node.text ?? '').trim())) return;
@@ -313,6 +313,22 @@ export function freeFitSize(box, doc, grow = true) {
   const h = Math.ceil((innerH + pad.t + pad.b) * 100) / 100;
   if (Math.abs(w - box.rect.w) < 0.01 && Math.abs(h - box.rect.h) < 0.01) return null;
   return { w, h };
+}
+
+// その大きさにするために書く [[項目, 値], …]。ふつうは左上を動かさない。
+// 同じグループのボックスの左（上）にぴったり付いているときは、付いている辺を動かさず、左（上）へ伸ばす・縮める（重なったり離れたりしないように）
+export function freeFitPairs(box, f) {
+  const pairs = [['w', f.w], ['h', f.h]];
+  if (box.rotate) return pairs;
+  const r = box.rect;
+  const near = (a, b) => Math.abs(a - b) < 0.03;
+  const over = (a, al, b, bl) => a < b + bl - 0.03 && b < a + al - 0.03;
+  const mates = groupMates(box).filter((m) => !m.rotate).map((m) => m.rect);
+  const right = mates.find((m) => near(r.x + r.w, m.x) && over(r.y, r.h, m.y, m.h));
+  const below = mates.find((m) => near(r.y + r.h, m.y) && over(r.x, r.w, m.x, m.w));
+  if (right) pairs.push(['x', round2(Math.max(0, right.x - f.w))]);
+  if (below) pairs.push(['y', round2(Math.max(0, below.y - f.h))]);
+  return pairs;
 }
 
 // 画像のボックスの高さを、表示している画像の高さ（余白を含む）まで縮め、下に余った部分を別のボックス（空き）にする
