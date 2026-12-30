@@ -46,6 +46,7 @@ export const S = {
   edgeMode: null, // 複数選択時の境界・外周ドラッグの動作（null: 外周はスライド・内側は隣で比率 / 'slide' / 'scale' / 'ratio' / 'margin'）
   zoom: 1,
   outline: true,
+  freeLayout: false, // フリーレイアウトモード（layout.yaml の editor.free_layout）
   imageSizes: new Map(),
   graphs: new Map(), // グラフの YAML の場所 → graph-app に描かせた画像 { blob, url, w, h, layout, want }
   graphMsg: '', // グラフを描くときの知らせ
@@ -76,6 +77,9 @@ export function curSlide() {
   if (!s || S.layer !== 'bg') return s;
   return { ...s, boxes: (S.bgEdit && s.bgBoxes?.[S.bgEdit]) || [] };
 }
+
+// フリーレイアウトモードで編集しているか（固定ボックスは、選ぶ・画像を置く・分けるなどの対象にしない）
+export const freeOnly = () => !!S.freeLayout && S.layer === 'main';
 
 export function findBox(path) {
   const s = curSlide();

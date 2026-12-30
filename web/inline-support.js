@@ -12,6 +12,7 @@ import { DEFAULT_SIZE, h, S, normColor, numEl, usedColors, row, status, $, findB
 import { loadImage } from './loader.js';
 import { select, setSel, renderPreview, isLeaf, placeIn, frameEl, isVertical } from './preview.js';
 import { refitImageHeights, fitTextBelow, unfitTextBelow, SPLIT_SIDES, setSplitSide } from './autofit.js';
+import { isImageBox } from './free-layout.js';
 import { arrowEl, setLineKind, HEAD_OPTS, HEAD_SIZE_OPTS, isFreeText, rotField } from './canvas-ops.js';
 import { plain, redo, undo, edit, editOne, fileChanged, editMany } from './history-split.js';
 import { pickImageFile, pasteFree, pasteSelection, copySelection, pickBtn, setBoxImage, adjMenuContent, turnImage, padValue, setGraphFixed, INSET_LABEL, insetPairs } from './props.js';
@@ -883,7 +884,7 @@ export function insertSoftBreak(ed) {
 // 書き込むと、ボックスがこの幅になる（freeFitSize）。回したボックスは、伸ばすと回す中心がずれるので、書き込むまで今の幅のまま
 function growFreeLive(ed) {
   const b = S.inline?.ed === ed ? findBox(S.inline.path) : null;
-  if (!b || !isFreeText(b) || b.rotate) return;
+  if (!b || !isFreeText(b) || isImageBox(b) || b.rotate) return; // 画像ボックスは、文字で大きさを変えない
   const pad = parseBox((b.node || {}).padding ?? defaultPadding('text'), S.layout.unit);
   const max = Math.max(0.01, S.layout.width - b.rect.x - pad.l - pad.r);
   Object.assign(ed.style, { width: 'max-content', minWidth: '100%', maxWidth: `${max * S.ppu}px` });

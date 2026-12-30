@@ -1,7 +1,7 @@
 // プレビュー上のスケールバー選択・移動・書式パネル・整列
 import { setProp } from './edit.js';
 import { sbStyle, barPx, metersPerPx, SB_DEFAULT, sbNatXY, sbRelXY, sbPeer, sbPeerX, sbPeerWhy } from '../src/core/scalebar.js';
-import { findBox, S, $, h, curSlide, status, numEl, selectEl } from './state.js';
+import { findBox, freeOnly, S, $, h, curSlide, status, numEl, selectEl } from './state.js';
 import { canvasPoint, placeIn, applyView, setSel, hover } from './preview.js';
 import { fileChanged, plain } from './history-split.js';
 import { noteSb, noteSbSpot, sbSpotAt } from './last-style.js';
@@ -66,7 +66,7 @@ export function sbHit(e) {
   const p = canvasPoint(e);
   let best = null;
   for (const path of new Set([...sec.querySelectorAll('[data-sb]')].map((x) => x.dataset.sb))) {
-    if (!sbHasBar(path)) continue;
+    if (!sbHasBar(path) || (freeOnly() && !findBox(path).free)) continue;
     const r = sbRect(path);
     if (!r) continue;
     if (p.x < r.x - pad || p.x > r.x + r.w + pad || p.y < r.y - pad || p.y > r.y + r.h + pad) continue;

@@ -12,6 +12,7 @@ import { pushHistory, round2 } from './history-split.js';
 import { pct, graphFigWidth, renderProps } from './props.js';
 import { syncSupport } from './inline-support.js';
 import { refreshAutoBlocks } from './layers-export.js';
+import { loadFreeLayout } from './free-layout.js';
 import { collectCuts, prepareCut, pruneCuts } from './cutout.js';
 
 // ---------------------------------------------------------------- 読み込み
@@ -32,6 +33,7 @@ export async function openSource(source) {
     S.source = source;
     loadLast(source);
     S.files = files;
+    loadFreeLayout();
     S.saved = Object.fromEntries(Object.entries(files).map(([k, f]) => [k, f.text]));
     if (source.memory) for (const f of Object.values(files)) f.dirty = true; // まだどのフォルダにも保存していない
     S.hist = [];

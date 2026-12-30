@@ -1,7 +1,8 @@
 // 編集履歴（undo/redo）・分割・統合・行複製・削除・マス目分割
 import { toUnit, parseBox, backgroundPadding } from '../src/core/units.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
-import { S, findBox, status, curSlide, $, h } from './state.js';
+import { S, findBox, freeOnly, status, curSlide, $, h } from './state.js';
+import { keepFreeLayout } from './free-layout.js';
 import { rebuild } from './loader.js';
 import { setSel, applyView, isLeaf, selectionRect, overlaps } from './preview.js';
 import { removeFree } from './canvas-ops.js';
@@ -57,6 +58,7 @@ function restoreHistory(i) {
   if (S.support) S.support.stale = true;
   S.histI = i;
   for (const [k, text] of Object.entries(snap)) S.files[k] = { text, doc: parse(text), dirty: text !== S.saved?.[k] };
+  keepFreeLayout();
   S.keepPanel = null;
   if (snap.lastUse) {
     S.lastUse = snap.lastUse;
@@ -69,8 +71,11 @@ function restoreHistory(i) {
   }
   return rebuild().then((r) => {
     // 戻した形に無いボックスは、選択から外す
-    if (snap.sel && (S.sel || []).some((p) => !findBox(p))) {
-      setSel(S.sel.filter((p) => findBox(p)));
+    // （フリーレイアウトモードでは、固定ボックスも外す）
+    const ok = (p) => findBox(p) && (!freeOnly() || findBox(p).free);
+    if (snap.sel && [...(S.sel || []), ...(S.sbSel || [])].some((p) => !ok(p))) {
+      S.sbSel = (S.sbSel || []).filter(ok);
+      setSel((S.sel || []).filter(ok));
       applyView();
       renderProps();
     }

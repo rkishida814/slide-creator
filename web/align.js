@@ -6,7 +6,7 @@ import { ptsBounds } from '../src/core/linegeom.js';
 import { toUnit, convert, defaultPadding, imagePadding, parseBox, backgroundPadding, isBgTree } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp, YAML } from './edit.js';
-import { h, curSlide, S, findBox, graphKey, fmt, status, $, DEFAULT_SIZE } from './state.js';
+import { h, curSlide, S, findBox, freeOnly, graphKey, fmt, status, $, DEFAULT_SIZE } from './state.js';
 import { isLeaf, setSel, applyView, selectionViewRect, placeIn, unionRect, visRect } from './preview.js';
 import { textNeed, textNeedW, roomAlong } from './autofit.js';
 import { isFreeText, isEmptySpace, isBlankLeaf, arrowEl, movedPts } from './canvas-ops.js';
@@ -1084,7 +1084,7 @@ export function markImageSlack(doc) {
   if (!sec) return;
   sec.querySelectorAll('.img-slack').forEach((x) => x.remove());
   const slide = curSlide();
-  if (!slide) return;
+  if (!slide || freeOnly()) return;
   const eps = 0.02;
   const put = (r) => {
     if (r.w < eps || r.h < eps) return;

@@ -14,7 +14,8 @@ import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import
 import { sbStyle, metersPerPx, barPx, unitFactor, fmtLen, sbPeer, sbCrop, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
 import { isMixSel } from './objsel.js';
 import { sbSelList } from './scalebar-ui.js';
-import { $, S, findBox, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
+import { imageBoxSize } from './free-layout.js';
+import { $, S, findBox, freeOnly, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
 import { fitBoxesToCrop } from './boxfit.js';
@@ -2145,8 +2146,11 @@ async function importImageFile(file) {
 // まとめないため、やめた。大きくしたいときは、境界をドラッグする）
 // 画像の無いボックスに置いたあと、画像の上下に余白があれば、そのまま詰める（置いた書き換えと合わせて 1 回として記録する。⌘Z 1 回で両方戻る）。
 // すでにある画像を差し替えたときは、ボックスの大きさを変えない。あとからも自動で詰めないよう、image_keep_box を書いておく（「画像の上下の余白を詰める」を押せば外れる）
+// 空の画像ボックス（image_box）に入れたときは、ボックスの縦横比を画像に合わせる
 export async function setBoxImage(box, pairs) {
   if (box.node?.image != null && pairs.some(([k, v]) => k === 'image' && v)) return editMany(box, [...pairs, ['image_keep_box', true]]);
+  const src = box.free && box.node?.image_box && pairs.find(([k, v]) => k === 'image' && v)?.[1];
+  if (src) return editMany(box, [...pairs, ...(await imageBoxSize(box, String(src)))]);
   const r = await editMany(box, pairs);
   if (!pairs.some(([k, v]) => k === 'image' && v)) return r;
   const b = findBox(box.path);
@@ -2174,7 +2178,7 @@ export function imageDropTarget(e) {
 }
 
 export async function dropImage(box, files) {
-  if (!box) return status(S.layer === 'main' ? '画像は、空・文字・画像のボックスの上で離してください' : '画像のドラッグは、ふつうの編集の画面でだけ使えます', true);
+  if (!box) return status(freeOnly() ? 'フリーレイアウトモードでは、画像は、画像ボックスかテキストボックスの上で離してください' : S.layer === 'main' ? '画像は、空・文字・画像のボックスの上で離してください' : '画像のドラッグは、ふつうの編集の画面でだけ使えます', true);
   const file = files.find((f) => f.type.startsWith('image/') || CONV_RE.test(f.name) || isGraphSrc(f.name));
   if (!file) return status('画像のファイルではありません（png・jpeg・gif・svg・webp・heic・tiff と、graph-app のグラフの YAML を置けます）', true);
   if (!S.source?.writable) return status('画像は、フォルダを開いているときだけ追加できます', true);

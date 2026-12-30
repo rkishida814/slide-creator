@@ -1,7 +1,8 @@
 // カーソルを図の上に 0.3 秒止めると、近くに薄い虫眼鏡を出す。乗せると小さなバーになり、ドラッグで図を拡大・縮小する。
 // 同時に、カーソルの左上にページのアイコンも出す。乗せると「前のページ」「次のページ」のボタンになり、続けて押せる。
 // その左の「▾」を押すと、サムネイル付きのページの一覧を開く。
-// 右上には道具のアイコンを出す。乗せると、テキストボックス・線（乗せると、下に直線・矢印・曲線）・ボックスの線の表示のボタンになる
+// 右上には道具のアイコンを出す。乗せると、矩形選択（乗せると、下に 2 種）・テキストボックス・画像ボックス・線（乗せると、下に直線・矢印・曲線）・
+// ボックスの線の表示・フリーレイアウトモードのボタンになる
 // 左下には、固定ボックス（分割の中のボックス）を選んでいるときだけ、分割のアイコンを出す。乗せると、分割（マス目）・線で分割・統合のボタンになる
 // 拡大の中心は、カーソルを止めた場所（図の上の点）。ドラッグ中もバーは動かさない
 import { S, $, h, findBox } from './state.js';
@@ -9,6 +10,7 @@ import { zoomBy, stepPage, pageBeside } from './preview.js';
 import { setTool } from './canvas-ops.js';
 import { pageList } from './page-list.js';
 import { openSplitGrid } from './history-split.js';
+import { toggleFreeLayout } from './free-layout.js';
 
 const WAIT = 300; // 止めてから出すまで（ミリ秒）
 const STILL = 3; // この距離（px）までの揺れは、止まっているとみなす
@@ -31,7 +33,7 @@ let pg = null; // ページのアイコン（乗せると、前・次のペー�
 const PG = { w: 28, open: 92, h: 28 };
 let list = null; // 開いているページの一覧
 let tl = null; // 道具のアイコン
-const TL = { w: 28, open: 126, h: 28 };
+const TL = { w: 28, open: 28, h: 28 }; // open は、ボタンを並べたあとに数で決める
 let sp = null; // 分割のアイコン
 const SP = { w: 28, open: 95, h: 28 };
 const pops = () => [el, pg, tl, sp].filter((p) => p && !p.hidden);
@@ -113,9 +115,15 @@ function build() {
   };
   // 矩形選択：点線の四角だけ（中に文字を描くと、テキストボックスのアイコンと紛らわしい）
   const pick = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="2.5" width="19" height="19" stroke-dasharray="2.6 2.83" stroke-dashoffset="1.3"/></svg>';
+  const pickAll = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="2.5" width="19" height="19" stroke-dasharray="2.6 2.83" stroke-dashoffset="1.3"/><path d="M7 7h10v10H7zM12 7v10"/></svg>';
   const tools = [
-    ['矩形選択：テキストボックス・線・スケールバー（ドラッグで触れたものを、触れた順に選ぶ）', pick, () => S.layer === 'main' && setTool('pickFree')],
+    // 乗せると、下に 2 種を出す（アイコンそのものを押すと、自由な位置のものだけの矩形選択）
+    ['', pick, () => S.layer === 'main' && setTool('pickFree'), [
+      ['矩形選択：テキストボックス・画像ボックス・線・スケールバー（ドラッグで触れたものを、触れた順に選ぶ）', pick, () => S.layer === 'main' && setTool('pickFree')],
+      ['矩形選択：固定ボックスもいっしょに選ぶ', pickAll, () => S.layer === 'main' && !S.freeLayout && setTool('pickAll'), null, 'pickAll'],
+    ], 'pick'],
     ['テキストボックス（カーソルの位置から文字を打つ）', svg('M5 7V5h14v2M12 5v14M9 19h6'), () => $('#btn-add-text').click()],
+    ['画像ボックス（クリックした所に、画像を入れる空のボックスを置く）', svg('M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01'), () => S.layer === 'main' && setTool('image'), null, 'image'],
     // 線は直線のアイコン 1 つにまとめ、乗せると下に 3 種を出す（アイコンそのものを押すと、絵のとおり直線）
     ['', svg('M5 19L19 5'), line('line'), [
       ['直線を引く', svg('M5 19L19 5'), line('line')],
@@ -126,11 +134,16 @@ function build() {
     ['ボックスの線を表示', '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2 1.5" stroke-dashoffset="0.35"><path d="M1.35 2h15.3M1.35 9h15.3M1.35 16h15.3M2 1.35v15.3M9 1.35v15.3M16 1.35v15.3"/></svg>', () => {
       $('#chk-outline').click();
       syncTools();
-    }],
+    }, null, 'outline'],
+    ['フリーレイアウトモード（入れているあいだ、固定ボックスを背景として扱い、自由な位置のものだけを置く・動かす）', svg('M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5'), () => {
+      toggleFreeLayout();
+      syncTools();
+    }, null, 'free'],
   ];
   tl.innerHTML = TOOL_ICON;
-  const toolBtn = (cls, [title, icon, run]) => {
+  const toolBtn = (cls, [title, icon, run, , id]) => {
     const b = h('span', cls);
+    if (id) b.dataset.tool = id;
     b.title = title;
     b.innerHTML = icon;
     b.addEventListener('click', (e) => {
@@ -152,6 +165,7 @@ function build() {
     }
     tl.append(b);
   }
+  TL.open = tools.length * 31 + 2;
   tl.addEventListener('mousedown', (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -201,8 +215,12 @@ function enter(p) {
   for (const q of pops()) q.classList.toggle('open', q === p);
 }
 function syncTools() {
-  tl.querySelector('.pp-btn').classList.toggle('off', S.layer !== 'main');
-  tl.lastChild.classList.toggle('on', !!$('#chk-outline').checked);
+  const set = (id, cls, on) => tl.querySelector(`[data-tool="${id}"]`).classList.toggle(cls, on);
+  const main = S.layer === 'main';
+  for (const id of ['pick', 'image', 'free']) set(id, 'off', !main);
+  set('pickAll', 'off', !main || !!S.freeLayout);
+  set('outline', 'on', !!$('#chk-outline').checked);
+  set('free', 'on', main && !!S.freeLayout);
 }
 // 一覧は、ボタンのすぐ下（下が狭ければ上）に開く。ボタンの中の要素にして、一覧の上にいる間は「乗せている」とみなす
 function openList() {
@@ -307,7 +325,6 @@ function allowed(doc, x, y) {
 }
 
 // カーソルの右下（入らない・パネルやつまみに重なるなら、左下・右上・左上）に虫眼鏡を、左上にページのアイコンを、右上に道具のアイコンを、固定ボックスを選んでいるときは左下に分割のアイコンを出す。どれか出したら true。
-// 開いたバーがどこでも重なるなら、虫眼鏡だけが重ならない所に出す（バーは、使っている間だけパネルの上に重なる）
 function show(doc, x, y) {
   if (!allowed(doc, x, y)) return false;
   if (!el) build();
@@ -321,8 +338,7 @@ function show(doc, x, y) {
     if (r.width) panels.push({ left: fr.left + r.left, right: fr.left + r.right, top: fr.top + r.top, bottom: fr.top + r.bottom });
   }
   const gap = 14;
-  const box = placeZoom(doc, x, y, X, Y, fr, panels, gap);
-  if (box) panels.push(box);
+  placeZoom(doc, x, y, X, Y, fr, panels, gap);
   if (pageBeside(-1) || pageBeside(1)) placePill(pg, PG, -1, X, Y, fr, panels, gap);
   placePill(tl, TL, 1, X, Y, fr, panels, gap);
   if (fixedSel()) {
@@ -333,55 +349,46 @@ function show(doc, x, y) {
   syncTools();
   return pops().length > 0;
 }
-// ページ・道具・分割のアイコンを置く。side：-1 はカーソルの左上、1 は右上（below なら左下・右下）。入らない・重なるなら、同じ側の真横・下（below なら上）、それも無理なら反対側。
-// 開いたボタンの分も空いている所を先に探し、無ければ、アイコンだけが重ならない所に置く（開いている間だけ、ほかのものの上に重なる）
+// アイコンを置く。side：-1 はカーソルの左、1 は右。below：下（でなければ上）。その角に入らない・重なるなら、同じ側の真横・反対の上下、それも無理なら反対側。
+// 図の隅などで、そこもほかのアイコンで埋まっていれば、アイコン 1 つ分ずつ横に離す。
+// 場所は、アイコンの大きさだけで決める（開いたときの幅では決めない。開く場所が狭いだけで、アイコンが離れた所へ動かないように）。
+// 開く向きは、ほかのものに重ならない向きを選び、どちらも重なるなら、開いている間だけ上に重ねる。
+// 置いたら { toLeft（左へ開くか） }、置けなければ null を返す
 function placePill(p, size, side, X, Y, fr, panels, gap, below = false) {
   const tops = [Y - gap - size.h, Y - size.h / 2, Y + gap];
   if (below) tops.reverse();
-  // [アイコンの左端, 左へ開くか]
-  const at1 = (sd, t) => {
-    const x = Math.max(fr.left, Math.min(fr.right - size.w, sd < 0 ? X - gap - size.w : X + gap));
-    return [[x, sd < 0, t], [x, sd > 0, t]];
-  };
-  const spots = [side, -side].flatMap((sd) => tops.flatMap((t) => at1(sd, t)));
-  for (const whole of [true, false]) {
-    for (const [x, toLeft, top] of spots) {
-      const left = toLeft ? x + size.w - size.open : x;
-      const q = { left, right: left + size.open, top, bottom: top + size.h };
-      if (q.left < fr.left || q.right > fr.right || q.top < fr.top || q.bottom > fr.bottom) continue;
-      const c = whole ? q : { ...q, left: x, right: x + size.w };
-      if (c.left < X + 4 && X - 4 < c.right && c.top < Y + 4 && Y - 4 < c.bottom) continue; // カーソルの真上には置かない
-      if (panels.some((r) => c.left < r.right && r.left < c.right && c.top < r.bottom && r.top < c.bottom)) continue;
-      Object.assign(p.style, { top: `${top}px`, left: toLeft ? 'auto' : `${left}px`, right: toLeft ? `${document.documentElement.clientWidth - q.right}px` : 'auto' });
+  const hit = (c) => (r) => c.left < r.right && r.left < c.right && c.top < r.bottom && r.top < c.bottom;
+  const cursor = { left: X - 4, right: X + 4, top: Y - 4, bottom: Y + 4 }; // カーソルの真上には置かない
+  const win = { left: 0, top: 0, right: document.documentElement.clientWidth, bottom: innerHeight };
+  const spots = [0, 1, 2, 3].flatMap((n) => [[side, n], [-side, n]]);
+  for (const [sd, n] of spots) {
+    const x = Math.max(fr.left, Math.min(fr.right - size.w, sd < 0 ? X - gap - size.w : X + gap)) + sd * n * (size.w + 4);
+    for (const top of tops) {
+      const box = { left: x, right: x + size.w, top, bottom: top + size.h };
+      if (box.left < fr.left || box.right > fr.right || box.top < fr.top || box.bottom > fr.bottom || [cursor, ...panels].some(hit(box))) continue;
+      const opened = [sd < 0, sd > 0].map((toLeft) => {
+        const left = toLeft ? box.right - size.open : x;
+        return { toLeft, left, right: left + size.open, top, bottom: box.bottom };
+      });
+      const within = (r) => opened.filter((q) => q.left >= r.left && q.right <= r.right);
+      const can = within(fr).length ? within(fr) : within(win);
+      const q = can.find((c) => ![cursor, ...panels].some(hit(c))) || can[0] || opened[0];
+      Object.assign(p.style, { top: `${top}px`, left: q.toLeft ? 'auto' : `${q.left}px`, right: q.toLeft ? `${win.right - q.right}px` : 'auto' });
       p.hidden = false;
-      panels.push(c);
-      return;
-    }
-  }
-}
-// 虫眼鏡を置く。置いた範囲（開いたバーの分も含む）を返す。置けなければ null
-function placeZoom(doc, x, y, X, Y, fr, panels, gap) {
-  const sides = [[false, false], [true, false], [false, true], [true, true]];
-  for (const whole of [true, false]) {
-    for (const [left, up] of sides) {
-      const x0 = left ? X - gap - SIZE.open : X + gap;
-      const y0 = up ? Y - gap - SIZE.h : Y + gap;
-      const x1 = x0 + SIZE.open;
-      const y1 = y0 + SIZE.h;
-      if (x0 < fr.left || y0 < fr.top || x1 > fr.right || y1 > fr.bottom) continue;
-      const a = whole || !left ? x0 : x1 - SIZE.w;
-      const b = whole || left ? x1 : x0 + SIZE.w;
-      if (panels.some((p) => a < p.right && p.left < b && y0 < p.bottom && p.top < y1)) continue;
-      const v = S.view;
-      const win = doc.defaultView;
-      at = { x, y, c: { x: (win.scrollX + x - v.offX) / v.s, y: (win.scrollY + y - v.offY) / v.s } };
-      el.classList.toggle('left', left);
-      Object.assign(el.style, { top: `${y0}px`, left: left ? 'auto' : `${x0}px`, right: left ? `${document.documentElement.clientWidth - x1}px` : 'auto' });
-      el.hidden = false;
-      return { left: x0, right: x1, top: y0, bottom: y1 };
+      panels.push(box);
+      return { toLeft: q.toLeft };
     }
   }
   return null;
+}
+// 虫眼鏡を置く
+function placeZoom(doc, x, y, X, Y, fr, panels, gap) {
+  const put = placePill(el, SIZE, 1, X, Y, fr, panels, gap, true);
+  if (!put) return;
+  const v = S.view;
+  const win = doc.defaultView;
+  at = { x, y, c: { x: (win.scrollX + x - v.offX) / v.s, y: (win.scrollY + y - v.offY) / v.s } };
+  el.classList.toggle('left', put.toLeft);
 }
 
 // プレビューを作り直すたびに呼ぶ
@@ -497,23 +504,16 @@ export function restZoom({ dialog, view, stage, zoom, setZoom, tools = [] }) {
     const taken = p.hidden ? [] : [p.getBoundingClientRect()];
     for (const b of [v, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }]) if (t.hidden) placePill(t, tSize, 1, pos.x, pos.y, b, taken, 14);
   };
-  // カーソルの右下に出す。開いたバーが画像の表示の中に入らなければ、左下・右上・左上。どれも入らない細い画像では、画面の中に入る所
+  // カーソルの右下に出す。画像の表示の中に入らなければ、画面の中に入る所
   const openZoom = () => {
     const { x, y } = pos;
     const r = stage.getBoundingClientRect();
-    const v = view.getBoundingClientRect();
-    const gap = 14;
-    for (const b of [v, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }]) {
-      for (const [left, up] of [[false, false], [true, false], [false, true], [true, true]]) {
-        const x0 = left ? x - gap - SIZE.open : x + gap;
-        const y0 = up ? y - gap - SIZE.h : y + gap;
-        if (x0 < b.left || y0 < b.top || x0 + SIZE.open > b.right || y0 + SIZE.h > b.bottom) continue;
-        spot = { x, y, fx: (x - r.left) / r.width, fy: (y - r.top) / r.height };
-        p.classList.toggle('left', left);
-        Object.assign(p.style, { top: `${y0}px`, left: left ? 'auto' : `${x0}px`, right: left ? `${document.documentElement.clientWidth - x0 - SIZE.open}px` : 'auto' });
-        p.hidden = false;
-        return;
-      }
+    for (const b of [view.getBoundingClientRect(), { left: 0, top: 0, right: innerWidth, bottom: innerHeight }]) {
+      const put = placePill(p, SIZE, 1, x, y, b, [], 14, true);
+      if (!put) continue;
+      spot = { x, y, fx: (x - r.left) / r.width, fy: (y - r.top) / r.height };
+      p.classList.toggle('left', put.toLeft);
+      return;
     }
   };
   const start = () => {

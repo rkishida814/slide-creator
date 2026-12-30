@@ -5,7 +5,7 @@ import { ARROW_DEFAULT, LINE_LABEL, hasBoxText } from '../src/core/layout.js';
 import { lineSegs, segsPath, rotatePts, distToLine, ptsBounds } from '../src/core/linegeom.js';
 import { isGraphSrc } from './graph.js';
 import { setProp, getJS, YAML } from './edit.js';
-import { realSlide, S, findBox, status, $, curSlide, h, fmt, fieldset, row, selectEl, h2, numEl, colorEl, checkEl } from './state.js';
+import { realSlide, S, findBox, freeOnly, status, $, curSlide, h, fmt, fieldset, row, selectEl, h2, numEl, colorEl, checkEl } from './state.js';
 import { canvasPoint, leafAt, isLeaf, setSel, applyView, select } from './preview.js';
 import { textNeed, fitColumnBelow, splitOffStart, splitOffEnd } from './autofit.js';
 import { round2, within, fileChanged, round4, splitBox, plain, edit, editMany } from './history-split.js';
@@ -149,6 +149,7 @@ export function finishCurve() {
   return addFree({ arrow: cd.pts.flat().map(round2), ...(cd.pts.length > 2 ? { curve: true } : {}), ...lineNext('curve') });
 }
 export function setTool(t) {
+  if (freeOnly() && (t === 'line' || t === 'pickAll')) return status('フリーレイアウトモードでは、固定ボックスを選ぶ・分けることはできません', true);
   S.tool = S.tool === t ? null : t;
   S.curveDraw = null;
   $('#btn-add-text').classList.toggle('on', S.tool === 'text');
@@ -198,13 +199,19 @@ export function showGhost(g) {
       + (g.center ? `<circle cx="${g.center[0]}" cy="${g.center[1]}" r="${r * 0.6}" fill="#ea580c"/>` : '');
     return;
   }
+  // 画像ボックスを、すでにある画像ボックス（ref）の隣に置くとき：置く所を塗り、隣のボックスを囲む
+  if (g.ref) {
+    const box = (r, fill, w) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${fill}" stroke="#2563eb" stroke-width="${w}"/>`;
+    el.innerHTML = box(g.ref, 'none', sw) + box(g.rect, 'rgba(37,99,235,.22)', sw * 1.5);
+    return;
+  }
   el.innerHTML = g.rect
     ? `<rect x="${g.rect.x}" y="${g.rect.y}" width="${g.rect.w}" height="${g.rect.h}" fill="rgba(234,88,12,.1)" stroke="#ea580c" stroke-width="${sw}" stroke-dasharray="${sw * 3} ${sw * 2}"/>`
     : `<line x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}" stroke="#ea580c" stroke-width="${Math.max(sw, g.w || 0)}" stroke-dasharray="${sw * 3} ${sw * 2}"/><circle cx="${g.x2}" cy="${g.y2}" r="${sw * 2.5}" fill="#ea580c"/>`;
 }
 // ---- 線で分割：ボックスの上で横か縦にドラッグすると、ドラッグを始めた位置で 2 つに分ける
 export function lineTarget(e) {
-  if (S.layer !== 'main') return null;
+  if (S.layer !== 'main' || freeOnly()) return null;
   const ok = (b) => (b && b.src && !b.free ? b : null);
   const b = ok(leafAt(e));
   if (b) return b;
@@ -323,11 +330,25 @@ export function resizePlan(paths, dir) {
 }
 // 右・下の余白だけで、縦と横の両方を広げられる倍率
 export const oldMax = (rs) => Math.min(...['cols', 'rows'].map((k) => rs.plans?.[k]?.fmax ?? 1));
+// つまんだ角の向き [横, 縦]（右・下が 1）。動かさない側は、その反対の角
+const cornerSigns = (rs) => [rs.corner?.includes('w') ? -1 : 1, rs.corner?.includes('n') ? -1 : 1];
+// 反対の角を動かさずに f 倍にした範囲
+export function resizedRect(rs, f) {
+  const r = rs.r0;
+  const [sx, sy] = cornerSigns(rs);
+  return { x: sx < 0 ? r.x + r.w * (1 - f) : r.x, y: sy < 0 ? r.y + r.h * (1 - f) : r.y, w: r.w * f, h: r.h * f };
+}
 // つまみを動かした量から、倍率（縦横比を保つので 1 つ）。動かせる範囲に収める
 export function resizeFactor(rs, p0, p) {
   const r = rs.r0;
-  const dx = p.x - p0.x;
-  const dy = p.y - p0.y;
+  // つまんだ角（corner。無ければ右下）が外へ動いた量。1 つだけの回したボックスでは、回す前の向きに直して測る
+  const [sx, sy] = cornerSigns(rs);
+  const one = (S.sel || []).length === 1 ? findBox(S.sel[0]) : null;
+  const a = (-(one?.rotate || 0) * Math.PI) / 180;
+  const mx = p.x - p0.x;
+  const my = p.y - p0.y;
+  const dx = sx * (mx * Math.cos(a) - my * Math.sin(a));
+  const dy = sy * (mx * Math.sin(a) + my * Math.cos(a));
   let f = 1 + (dx * r.w + dy * r.h) / (r.w * r.w + r.h * r.h);
   const fmin = Math.max(pxToUnit(16) / Math.min(r.w, r.h), 0.05);
   let fmax = Infinity;
@@ -336,7 +357,7 @@ export function resizeFactor(rs, p0, p) {
     rs.stuck = f > fmax + 0.005 && rs.grow;
   } else {
     const R = curSlide().rect;
-    fmax = Math.min((R.x + R.w - r.x) / r.w, (R.y + R.h - r.y) / r.h);
+    fmax = Math.min((sx < 0 ? r.x + r.w - R.x : R.x + R.w - r.x) / r.w, (sy < 0 ? r.y + r.h - R.y : R.y + R.h - r.y) / r.h);
   }
   f = Math.max(fmin, Math.min(fmax, f));
   return f;
@@ -399,13 +420,14 @@ export async function applyResize(rs, f) {
   if (rs.grow && (f > oldMax(rs) + 1e-6 || (f < 1 && S.sel.length > 1 && canShrink(rs.grow, f)))) return applyScale(rs.grow, f);
   const u = S.layout.unit;
   if (rs.kind === 'free') {
-    // 選んだ範囲の左上を中心に、位置と大きさを f 倍にする
+    // つまんだ角の反対の角（右下のつまみなら左上）を中心に、位置と大きさを f 倍にする
     const r = rs.r0;
+    const to = resizedRect(rs, f);
     const files = new Set();
     for (const b of (S.sel || []).map(findBox).filter(Boolean)) {
       const doc = S.files[b.src.file].doc;
-      setProp(doc, b.src.path, 'x', round2(r.x + (b.rect.x - r.x) * f));
-      setProp(doc, b.src.path, 'y', round2(r.y + (b.rect.y - r.y) * f));
+      setProp(doc, b.src.path, 'x', round2(to.x + (b.rect.x - r.x) * f));
+      setProp(doc, b.src.path, 'y', round2(to.y + (b.rect.y - r.y) * f));
       setProp(doc, b.src.path, 'w', round2(b.rect.w * f));
       setProp(doc, b.src.path, 'h', round2(b.rect.h * f));
       files.add(b.src.file);
@@ -853,7 +875,7 @@ function splitAtLine(b, p0, dir, at = null) {
 // ---- 分割の境界：境界の線をドラッグして、隣り合う 2 つの部分の長さを変える（ほかの部分の長さは変えない）
 export function splitEdgeAt(e) {
   const slide = curSlide();
-  if (!slide || !S.view || S.layer !== 'main') return null;
+  if (!slide || !S.view || S.layer !== 'main' || freeOnly()) return null;
   const { x, y } = canvasPoint(e);
   // 自由な位置の要素（テキストボックス・直線・矢印・曲線）の上では、背後の分割の境界線ドラッグより前面の要素の選択・操作を優先する
   if (freeAt(slide, x, y)) return null;

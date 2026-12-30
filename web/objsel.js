@@ -1,11 +1,11 @@
-// 矩形選択（道具のアイコンから選ぶ。S.tool が 'pickFree'）と、
+// 矩形選択（道具のアイコンから選ぶ。S.tool が 'pickFree'。'pickAll' なら、分割の中のボックスもいっしょに選ぶ）と、
 // いくつも選んだ自由な位置の要素（テキストボックス・線）とスケールバーを、まとめて動かす・揃える・消す処理。
 // ボックス（自由な位置の要素も、分割の中のボックスも）は S.sel、スケールバーは S.sbSel に持つ。両方に入っていれば「混ざった選択」。
 // 分割の中のボックスは、いっしょに選んでも動かさない（揃えるときは基準になる）
 import { setProp } from './edit.js';
 import { samplePts } from '../src/core/linegeom.js';
-import { S, $, curSlide, findBox, status } from './state.js';
-import { canvasPoint, placeIn, applyView, setSel, select, hover, shiftBox } from './preview.js';
+import { S, $, curSlide, findBox, freeOnly, status } from './state.js';
+import { canvasPoint, placeIn, applyView, setSel, select, hover, shiftBox, isLeaf } from './preview.js';
 import { setTool, showGhost, normRect, isFreeText, arrowEl, movedPts, clampFree, groupParentOf, groupChildrenOf, evenPlanOf } from './canvas-ops.js';
 import { round2 } from './history-split.js';
 import { pickAt } from './layers-export.js';
@@ -15,7 +15,7 @@ import { ALIGN_DIR, dirEdge, alignDelta, alignRectOf, freeOverlap } from './alig
 import { sbSelList, sbHasBar, sbRect, sbLineRect, sbRange, sbHit, sbMoveSet, sbWriteFiles } from './scalebar-ui.js';
 
 const selBoxes = () => (S.sel || []).map(findBox).filter(Boolean);
-export const isPickTool = () => S.tool === 'pickFree';
+export const isPickTool = () => S.tool === 'pickFree' || S.tool === 'pickAll';
 // ボックスとスケールバーを、いっしょに選んでいるか
 export const isMixSel = () => S.layer === 'main' && (S.sel || []).length > 0 && sbSelList().length > 0;
 // 選んだ順（'b:パス'＝ボックス・線、's:パス'＝スケールバー）。基準は alignBaseKey
@@ -292,8 +292,9 @@ function pickItems() {
     const w = a.wu / 2;
     return { key, rect: alignRectOf(b), hit: (R) => lineHit(pts, { x: R.x - w, y: R.y - w, w: R.w + 2 * w, h: R.h + 2 * w }) };
   });
-  const bars = slide.elements.filter((e) => e.type === 'scalebar' && sbHasBar(e.path)).map((e) => ({ key: `s:${e.path}`, rect: sbRect(e.path) })).filter((x) => x.rect);
-  return [...frees, ...bars.map((x) => ({ ...x, hit: boxHit(x.rect, 0) }))];
+  const bars = slide.elements.filter((e) => e.type === 'scalebar' && sbHasBar(e.path) && (!freeOnly() || findBox(e.path).free)).map((e) => ({ key: `s:${e.path}`, rect: sbRect(e.path) })).filter((x) => x.rect);
+  const fixed = S.tool === 'pickAll' ? bs.filter((b) => !b.free && b.src && isLeaf(b)).map((b) => ({ key: `b:${b.path}`, rect: b.rect, hit: boxHit(b.rect, 0) })) : [];
+  return [...frees, ...bars.map((x) => ({ ...x, hit: boxHit(x.rect, 0) })), ...fixed];
 }
 // 四角を p まで広げたときに当たっているものを、当たった順に並べ直す。外れたものは除く。
 // 速く動かして一度にいくつも当たったときは、前の位置からの途中を細かく調べて、先に当たったものを先にする

@@ -7,10 +7,10 @@ import { imagePadding, parseBox } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp, getJS } from './edit.js';
 import { sbRelXY } from '../src/core/scalebar.js';
-import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, realSlide } from './state.js';
+import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, freeOnly, realSlide } from './state.js';
 import { markGraphBusy } from './loader.js';
 import { textNeed, fitTextBelow, growDown, freeFitSize, fitImageBelow, imageHasGap, pruneThinEmpty } from './autofit.js';
-import { setTool, oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
+import { setTool, oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, resizedRect, pxToUnit, slidePlan, slideWhyNot, evenGapFor, evenPositions, clampFree, railDelta, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
 import { closeSplitGrid, fileChanged, within, rowSwapPlan, rowDropTarget, edit, round2, swapRows, editMany, canRemove } from './history-split.js';
 import { renderProps, hasFiles, imageDropTarget, dropImage, sizeCtrl, snapCoverHeights, commonAncestor, selectionUnit } from './props.js';
 import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, isArmed, armInline, startInline, placeCaret, releaseFit, syncSupport } from './inline-support.js';
@@ -21,6 +21,7 @@ import { refreshAutoBlocks, blockRoots, pickAt, bgHoverAt, blocksLeaves, blockLe
 import { installObjSel, isMixSel, alignBaseKey } from './objsel.js';
 import { drawCopyMark } from './copy-mark.js';
 import { axisAt, hoverAxis, axisDrag, moveAxis, showAxisLines, applyAxis } from './graph-axis.js';
+import { isImageBox, imageBoxSpot, pickIntoBox, placeImageBox } from './free-layout.js';
 import { dblFromLast, onGlyph, openImageCrop, onKey, syncDupBtn } from './app.js';
 
 export function renderSlideTabs() {
@@ -259,9 +260,12 @@ function hideShield() {
 }
 
 // このボックスだけを選んでいるか
+// 選んだ画像ボックスの中で、文字の上でも、書いている途中でもない所か（つかんで動かす所。文字は、文字の上を押すか、そのまま打って書く）
+const imageGrab = (b, e) => isImageBox(b) && !(S.inline?.path === b.path && (edFocused() || onGlyph(S.inline.ed, e)));
 const soleSel = (b) => (S.sel || []).length === 1 && S.selected === b.path;
 // 選択。1 つならその枠の設定、2 つ以上なら比率と背景を出す
 export function setSel(paths) {
+  if (freeOnly()) paths = paths.filter((p) => !findBox(p) || findBox(p).free); // フリーレイアウトモードでは、固定ボックスを選ばない
   // スケールバーといっしょに選んでいるときは、「1 つだけ選んだ」状態にしない
   const one = paths.length === 1 && !(S.sbSel || []).length;
   if (S.inline && !(one && paths[0] === S.inline.path)) finishInline();
@@ -326,6 +330,14 @@ function setupFrame() {
     d.className = cls;
     sec.append(d);
   }
+  // 画像ボックスの、ほかの 3 つの角のつまみ（右下は上の .rsz）
+  for (const c of ['nw', 'ne', 'sw']) {
+    const d = doc.createElement('div');
+    d.className = 'rsz rszc';
+    d.dataset.c = c;
+    d.style.cursor = c === 'nw' ? 'nwse-resize' : 'nesw-resize';
+    sec.append(d);
+  }
   // 拡大したときにスクロールできる広さを作る
   const space = doc.createElement('div');
   space.className = 'zoom-space';
@@ -382,7 +394,7 @@ function setupFrame() {
       const r0 = selectionViewRect();
       const kind = resizeKind();
       if (!r0 || !kind) return;
-      const d0 = { resize: { kind, r0, plans: null }, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
+      const d0 = { resize: { kind, r0, plans: null, corner: e.target.dataset.c }, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
       drag = d0;
       if (kind === 'split') {
         const mk = () => {
@@ -442,7 +454,7 @@ function setupFrame() {
     const fb = !S.tool && S.layer === 'main' ? pickAt(e) : null;
     // 移動の矢印（十字）のカーソルが出ている所を押したら、いつも縁と同じ扱いにする（選ぶ・動かすだけで、文字のカーソルは出さない）。
     // クリックで選んだ直後、マウスを動かしていないあいだも、カーソルは十字のまま
-    const edgeHit = isFreeText(fb) && (onFreeEdge(fb, e) || doc.body.classList.contains('hov-edge'));
+    const edgeHit = isFreeText(fb) && (onFreeEdge(fb, e) || imageGrab(fb, e) || doc.body.classList.contains('hov-edge'));
     downEdge = !edgeHit ? '' : onFreeEdge(fb, e) ? 'edge' : 'in';
     if (edgeHit && edFocused() && S.inline?.path === fb.path) S.inline.ed.blur();
     // 選んでいるテキストボックスの内側（縁でない所）：押した位置に文字のカーソルを出す（⌘ を押していれば複数選び）。
@@ -472,6 +484,7 @@ function setupFrame() {
       if (S.tool === 'arrow' && S.lineKind === 'curve') return curveClick(canvasPoint(e), e.shiftKey, e.detail >= 2);
       drag = { draw: S.tool, p0: canvasPoint(e), x: e.clientX, y: e.clientY, moving: false };
       if (S.tool === 'text') return fixFreeType(drag.p0);
+      if (S.tool === 'image') return showImageSpot(drag.p0);
       if (S.tool === 'line') {
         drag.box = lineTarget(e);
         drag.p0 = canvasPoint(e);
@@ -587,6 +600,11 @@ function setupFrame() {
         showGhost(b ? { guides: [{ ...lineGuide(b, p, 'rows'), dash: true }, { ...lineGuide(b, p, 'cols'), dash: true }] } : null);
         return hover(null);
       }
+      // 画像ボックス：押すと置かれる所を示す
+      if (S.tool === 'image') {
+        if (S.layer === 'main') showImageSpot(canvasPoint(e));
+        return hover(null);
+      }
       if (!S.tool) {
         if (e.target.classList?.contains('rotk-knob') || rotHandleAt(e)) {
           doc.body.style.cursor = 'grab';
@@ -609,7 +627,7 @@ function setupFrame() {
       }
       // テキストボックス：縁とまだ選んでいないものは移動の矢印、選んでいるものの内側は文字のカーソル
       const ft = !S.tool && S.layer === 'main' && isFreeText(hb);
-      const edgeH = ft && (!soleSel(hb) || onFreeEdge(hb, e));
+      const edgeH = ft && (!soleSel(hb) || onFreeEdge(hb, e) || imageGrab(hb, e));
       doc.body.classList.toggle('hov-edge', !!edgeH);
       doc.body.classList.toggle('hov-text', !!ft && !edgeH);
       doc.body.classList.toggle('hov-vert', !!ft && isVertical(hb));
@@ -687,9 +705,8 @@ function setupFrame() {
       if (drag.resize.pending) return;
       const f = resizeFactor(drag.resize, drag.p0, canvasPoint(e));
       drag.resize.f = f;
-      const r = drag.resize.r0;
       if (drag.resize.stuck) status(stuckMsg(drag.resize.grow));
-      showGhost({ rect: drag.resize.kind === 'split' && drag.resize.grow && f > oldMax(drag.resize) + 1e-6 ? scaledRect(drag.resize.grow, f) : { x: r.x, y: r.y, w: r.w * f, h: r.h * f } });
+      showGhost({ rect: drag.resize.kind === 'split' && drag.resize.grow && f > oldMax(drag.resize) + 1e-6 ? scaledRect(drag.resize.grow, f) : resizedRect(drag.resize, f) });
       return;
     }
     // 選んだボックスを、空きのある範囲で動かす（動かす向きは、最初に大きく動かした方の軸）
@@ -748,7 +765,7 @@ function setupFrame() {
     }
     if (drag.draw || drag.free) {
       const p = canvasPoint(e);
-      if (drag.draw === 'text') return;
+      if (drag.draw === 'text' || drag.draw === 'image') return; // 押した位置に置く
       if (drag.draw === 'arrow') {
         const q = straightEnd(drag.p0, p, e.shiftKey);
         return showGhost({ pts: [[drag.p0.x, drag.p0.y], [q.x, q.y]], head: S.lineKind !== 'line' });
@@ -845,6 +862,7 @@ function setupFrame() {
       // クリックだけ（ドラッグしなかった）なら、決まった長さで置く
       dragged = true;
       if (d.draw === 'text') return; // 押した位置に縦線を止めてある
+      if (d.draw === 'image') return S.tool === 'image' ? placeImageBox(d.p0) : undefined; // 途中で Esc を押したら置かない
       const p = canvasPoint(e);
       const W = S.layout.width;
       const q = d.moving && Math.hypot(p.x - d.p0.x, p.y - d.p0.y) > W * 0.01 ? straightEnd(d.p0, p, e.shiftKey) : { x: d.p0.x + W * 0.12, y: d.p0.y };
@@ -886,7 +904,7 @@ function setupFrame() {
   doc.addEventListener('mouseleave', () => {
     hover(null);
     if (!drag) hoverAxis(null);
-    if (S.tool === 'line' && !drag) showGhost(null);
+    if ((S.tool === 'line' || S.tool === 'image') && !drag) showGhost(null);
   });
   // Finder などから画像のファイルをドラッグしてきたら、離した先のボックスに画像を置く
   doc.addEventListener('dragover', (e) => {
@@ -924,6 +942,12 @@ function setupFrame() {
           S.lastClick = null;
           downInEd = false;
           return openImageCrop(cb);
+        }
+        // 空の画像ボックス：入れる画像を選ぶ
+        if (cb && isImageBox(cb) && (cb.node || {}).image == null && !(inEd0 && onGlyph(S.inline.ed, e))) {
+          S.lastClick = null;
+          downInEd = false;
+          return pickIntoBox(cb.path);
         }
         // 文字を書けるボックス：ダブルクリックで、押した位置にカーソルを出す（エクセルのセルと同じ）
         // （テキストボックスの縁と、文字の無いテキストボックスの十字のカーソルの所では出さない）
@@ -1079,7 +1103,7 @@ function setupFrame() {
   if (!fitting && !undone && S.layer === 'main') {
     S.autoFitTried ||= new Set();
     for (const b of curSlide()?.boxes || []) {
-      if (b.kind !== 'text' || !b.src || !b.free || !String(b.node?.text ?? '').trim()) continue;
+      if (b.kind !== 'text' || !b.src || !b.free || b.node?.image_box || !String(b.node?.text ?? '').trim()) continue;
       const f = freeFitSize(b, doc, false);
       if (!f) continue;
       // 測り直すたびに 0.01 だけ違う値になって行ったり来たりしないよう、ごく小さな差では書き換えない
@@ -1285,6 +1309,12 @@ function showDrop(box) {
   const s = S.view?.s || 1;
   el.style.outline = `${3 / s}px dashed #ea580c`;
   el.style.background = 'rgba(234, 88, 12, .12)';
+}
+
+// 画像ボックスの道具で、p を押したときに置かれる所を示す
+function showImageSpot(p) {
+  const { rect, ref } = imageBoxSpot(p);
+  showGhost({ rect, ref: ref?.rect });
 }
 
 // つかんだボックス（動かす・入れ替える）を示す。box が null なら消す
@@ -1519,27 +1549,30 @@ export function applyView() {
   placeIn(gEl, gr);
   if (gEl && gr) gEl.style.outline = `${1.5 / s}px dashed rgba(37, 99, 235, .8)`;
   // 右下のつまみ：斜めにドラッグして、選んだボックスを縦横比を保って拡大・縮小する
-  const rz = sec.querySelector('.rsz');
-  if (rz) {
-    const ok = !S.dragSel && selRect && S.layer === 'main' && !edFocused() && resizeKind();
+  for (const rz of sec.querySelectorAll('.rsz')) {
+    const c = rz.dataset.c; // 右下のほかは、画像ボックスを 1 つ選んだときだけ
+    const ok = !S.dragSel && selRect && S.layer === 'main' && !edFocused() && resizeKind() && (!c || isImageBox(one0));
     rz.style.display = ok ? 'block' : 'none';
     if (ok) {
       const z = 11 / s;
       // 回したボックスでは、回した後の右下の角に置く
-      let cx = selRect.x + selRect.w;
-      let cy = selRect.y + selRect.h;
+      let cx = selRect.x + (c?.includes('w') ? 0 : selRect.w);
+      let cy = selRect.y + (c?.includes('n') ? 0 : selRect.h);
       if (rot0) {
         const a = (rot0 * Math.PI) / 180;
-        const hx = selRect.w / 2;
-        const hy = selRect.h / 2;
-        cx = selRect.x + hx + hx * Math.cos(a) - hy * Math.sin(a);
-        cy = selRect.y + hy + hx * Math.sin(a) + hy * Math.cos(a);
+        const mx = selRect.x + selRect.w / 2;
+        const my = selRect.y + selRect.h / 2;
+        const hx = cx - mx;
+        const hy = cy - my;
+        cx = mx + hx * Math.cos(a) - hy * Math.sin(a);
+        cy = my + hx * Math.sin(a) + hy * Math.cos(a);
       }
       Object.assign(rz.style, { left: `${cx * ppu - z / 2}px`, top: `${cy * ppu - z / 2}px`, width: `${z}px`, height: `${z}px`, borderWidth: `${1.5 / s}px` });
     }
   }
   const one = S.selected ? findBox(S.selected) : null;
   $('#btn-split').disabled = !(one && one.src && isLeaf(one) && !one.free);
+  $('#btn-split-line').disabled = freeOnly();
   $('#btn-zoom-fit').disabled = !(S.sel || []).length;
   $('#layer').value = S.layer;
   syncDupBtn(one);
@@ -1596,6 +1629,7 @@ function leafIn(slide, e) {
   // 自由な位置の要素は、分割の枠の上に重なっているので先に探す（後に置いたものほど上）
   const fr = S.layer === 'main' ? freeAt(slide, x, y) : null;
   if (fr) return fr;
+  if (freeOnly()) return null; // フリーレイアウトモード：固定ボックスは背景として扱う
   let best = null;
   for (const b of slide.boxes) {
     const q = b.rect;

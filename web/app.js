@@ -18,6 +18,7 @@ import { clearCopyMark } from './copy-mark.js';
 import './align.js';
 import { sbSelList, sbNudge } from './scalebar-ui.js';
 import { canMoveObjs, nudgeObjs, removeObjs, isMixSel } from './objsel.js';
+import { isImageBox, pickIntoBox } from './free-layout.js';
 import { save, exitBgEdit, IDB, exportPPTX, exportPDF, exportPNG, setLayer, initReopen } from './layers-export.js';
 
 // 画像のあるボックスで、画像を見ながらトリミングする画面を開く
@@ -33,9 +34,15 @@ export function dblFromLast(e) {
   if (Date.now() - c.t > 500 || Math.hypot(e.screenX - c.x, e.screenY - c.y) > 6) return false;
   S.lastClick = null;
   const b = c.path && findBox(c.path);
-  if (!b || (b.node || {}).image == null || S.layer !== 'main') return false;
+  if (!b || S.layer !== 'main') return false;
+  const empty = (b.node || {}).image == null;
+  if (empty && !isImageBox(b)) return false;
   e.preventDefault();
   e.stopPropagation();
+  if (empty) {
+    pickIntoBox(b.path);
+    return true;
+  }
   openImageCrop(b);
   return true;
 }
