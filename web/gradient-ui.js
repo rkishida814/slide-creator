@@ -82,18 +82,22 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     };
     g.stops.forEach((s, i) => {
       const end = i === 0 || i === last;
+      let moved = false; // 押したまま動かしたか
       const k = h('button', `grad-stop${end ? ' end' : ''}${s.c ? '' : ' auto'}${i === picked ? ' on' : ''}`);
       k.type = 'button';
       k.style.left = `${s.p * 100}%`;
       k.style.background = colorOf(i);
-      k.title = `${i === 0 ? '始点' : i === last ? '終点' : '途中の点（ドラッグで動かす）'}`;
+      k.title = `${i === 0 ? '始点（押すと色を選ぶ）' : i === last ? '終点（押すと色を選ぶ）' : '途中の点（押すと色を選ぶ。ドラッグで動かす）'}`;
       k.onpointerdown = (e) => {
         if (e.button) return;
         picked = i;
         bar.querySelectorAll('.grad-stop').forEach((x) => x.classList.toggle('on', x === k));
         const p0 = s.p;
+        moved = false;
         k.setPointerCapture(e.pointerId);
         if (!end) k.onpointermove = (ev) => {
+          if (Math.abs(ev.clientX - e.clientX) > 3) moved = true;
+          if (!moved) return;
           s.p = Math.max(g.stops[i - 1].p + 0.01, Math.min(g.stops[i + 1].p - 0.01, at(ev)));
           k.style.left = `${s.p * 100}%`;
           paint();
@@ -101,8 +105,13 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
         k.onpointerup = k.onpointercancel = () => {
           k.onpointermove = k.onpointerup = k.onpointercancel = null;
           if (s.p !== p0) commit();
-          else draw();
         };
+      };
+      // 動かさずに押したら、その点の色を選ぶ画面を開く
+      k.onclick = () => {
+        picked = i;
+        draw();
+        if (!moved) panel.querySelector('input[type=color]')?.click();
       };
       bar.append(k);
     });
@@ -141,7 +150,7 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
           s.c = null;
           commit();
         }, !s.c),
-        act('点を削除', '', () => {
+        act('点を削除', 'この点だけを消す（グラデーションは残る）', () => {
           g.stops.splice(picked, 1);
           picked = Math.max(0, picked - 1);
           commit();

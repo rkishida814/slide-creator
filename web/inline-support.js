@@ -368,7 +368,7 @@ function textCtl(opts, onCommit) {
       },
     });
     row.append(h('span', null, 'ほかの色'), pick, gf.btn);
-    menu.append(row, gf.panel, iconBtn('rich-item', '色を外す', '', () => {
+    menu.append(row, gf.panel, iconBtn('rich-item', '文字の色を元に戻す', '付けた色・グラデーションをすべてやめる', () => {
       close();
       if (!sel) return opts.onBoxColor?.(undefined);
       restoreSel();
@@ -2594,7 +2594,7 @@ function afterMark(br) {
   return !!p?.classList?.contains('sb');
 }
 
-// 「色を外す」で一時的に付ける色（書き出すときに色の印ごと外す）
+// 「文字の色を元に戻す」で一時的に付ける色（書き出すときに色の印ごと外す）
 export const NO_COLOR = '#010203';
 // "rgb(r, g, b)" や "#rgb" を "RRGGBB" にする
 export function toHex6(c) {
