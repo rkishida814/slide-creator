@@ -20,6 +20,7 @@ import { sbSelList, sbNudge } from './scalebar-ui.js';
 import { canMoveObjs, nudgeObjs, removeObjs, isMixSel } from './objsel.js';
 import { setPref } from './editor-prefs.js';
 import { isImageBox, pickIntoBox } from './free-layout.js';
+import { pickPPTX } from './import-pptx.js';
 import { save, exitBgEdit, IDB, exportPPTX, exportPDF, exportPNG, setLayer, initReopen } from './layers-export.js';
 
 // 画像のあるボックスで、画像を見ながらトリミングする画面を開く
@@ -371,6 +372,12 @@ $('#btn-new').onclick = async () => {
     status(e.message, true);
   }
 };
+// PowerPoint のファイルを選び、取り込むスライドを選ぶ
+$('#btn-import-pptx').onclick = pickPPTX;
+// 「フォルダを開く」の下の一覧は、どれかを押したら閉じる（マウスを外して乗せ直すと、また出る）
+const openMenu = $('.open-menu');
+openMenu.addEventListener('click', () => openMenu.classList.add('shut'));
+openMenu.addEventListener('mouseleave', () => openMenu.classList.remove('shut'));
 // 左の設定欄を畳む・開く（開いたときは既定で畳んである）
 $('#btn-aside').onclick = () => {
   const a = $('aside');

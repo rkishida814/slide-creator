@@ -161,6 +161,11 @@ function renderPropsInner() {
   }
   // ボックスの大きさ（幅・高さ）だけを 1 行で出す。文字・画像・余白などは、プレビューのボックスと書式パネルで変える
   el.append(box.free ? freeSizeLine(box) : sizeFields(box, true));
+  if (box.free && box.kind === 'text' && !node.image_box) {
+    const c = checkEl(' 大きさを文字に合わせる', !node.fixed_size, (v) => edit(box, 'fixed_size', v ? undefined : true));
+    c.title = '入れると、ボックスの幅と高さを、いつも文字に合わせる。切ると、文字を変えても、幅と高さを変えない';
+    el.append(c);
+  }
   // 背景色と枠線（太さ・色）を 1 行で。色は色の見本から選ぶ
   const bg = node.background;
   const bgColor = typeof bg === 'string' ? bg : bg && typeof bg === 'object' && !isBgTree(bg) && !bg.image ? bg.color : null;

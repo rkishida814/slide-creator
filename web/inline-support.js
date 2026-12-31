@@ -949,7 +949,7 @@ export function insertSoftBreak(ed) {
 // 書き込むと、ボックスがこの幅になる（freeFitSize）。回したボックスは、伸ばすと回す中心がずれるので、書き込むまで今の幅のまま
 function growFreeLive(ed) {
   const b = S.inline?.ed === ed ? findBox(S.inline.path) : null;
-  if (!b || !isFreeText(b) || isImageBox(b) || b.rotate) return; // 画像ボックスは、文字で大きさを変えない
+  if (!b || !isFreeText(b) || isImageBox(b) || b.node?.fixed_size || b.rotate) return; // 画像ボックスと、大きさを固定したボックスは、文字で大きさを変えない
   const pad = parseBox((b.node || {}).padding ?? defaultPadding('text'), S.layout.unit);
   const max = Math.max(0.01, S.layout.width - b.rect.x - pad.l - pad.r);
   Object.assign(ed.style, { width: 'max-content', minWidth: '100%', maxWidth: `${max * S.ppu}px` });

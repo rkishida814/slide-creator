@@ -20,7 +20,7 @@
   } catch (e) {}
   var q = '?v=' + encodeURIComponent(v || String(Date.now()));
   document.getElementById('main-css').href = 'style.css' + q;
-  var files = ['align.js', 'app.js', 'autofit.js', 'boxfit.js', 'canvas-ops.js', 'copy-mark.js', 'crop.js', 'cutout.js', 'edit.js', 'editor-prefs.js', 'free-layout.js', 'free-type.js', 'graph-axis.js', 'graph.js', 'history-split.js', 'inline-support.js', 'last-style.js', 'layers-export.js', 'loader.js', 'objsel.js', 'page-list.js', 'preview.js', 'props.js', 'scalebar-ui.js', 'shape.js', 'source.js', 'state.js', 'tiff.js', 'version.js', 'zoom-pop.js', '../src/core/cutout.js', '../src/core/html.js', '../src/core/import.js', '../src/core/layout.js', '../src/core/linegeom.js', '../src/core/pptx.js', '../src/core/resize-canvas.js', '../src/core/resolve.js', '../src/core/richtext.js', '../src/core/scalebar.js', '../src/core/spin.js', '../src/core/units.js', 'scale-sel.js'];
+  var files = ['align.js', 'app.js', 'autofit.js', 'boxfit.js', 'canvas-ops.js', 'copy-mark.js', 'crop.js', 'cutout.js', 'edit.js', 'editor-prefs.js', 'free-layout.js', 'free-type.js', 'graph-axis.js', 'graph.js', 'history-split.js', 'import-pptx.js', 'inline-support.js', 'last-style.js', 'layers-export.js', 'loader.js', 'objsel.js', 'page-list.js', 'preview.js', 'props.js', 'scalebar-ui.js', 'shape.js', 'source.js', 'state.js', 'tiff.js', 'version.js', 'zoom-pop.js', '../src/core/cutout.js', '../src/core/html.js', '../src/core/import.js', '../src/core/layout.js', '../src/core/linegeom.js', '../src/core/pptx.js', '../src/core/pptx-import.js', '../src/core/ooxml.js', '../src/core/resize-canvas.js', '../src/core/resolve.js', '../src/core/richtext.js', '../src/core/scalebar.js', '../src/core/spin.js', '../src/core/units.js', 'scale-sel.js'];
   var imports = {};
   files.forEach(function (f) { var u = new URL(f, location.href).href; imports[u] = u + q; });
   var map = document.createElement('script');
@@ -38,8 +38,8 @@
 <header>
   <strong class="brand">slide-creator</strong>
   <span id="version"></span>
-  <button id="btn-new" title="フォルダを選ばずに新しく作る（保存するときに保存先のフォルダを選ぶ）">新規作成</button>
-  <button id="btn-open" title="layout.yaml と画像を入れたフォルダを開く">フォルダを開く</button>
+  <span class="open-menu"><button id="btn-open" title="layout.yaml と画像を入れたフォルダを開く">フォルダを開く</button><span class="open-drop"><button id="btn-new" title="フォルダを選ばずに新しく作る（保存するときに保存先のフォルダを選ぶ）">新規作成</button><button id="btn-import-pptx" title="PowerPoint のファイル（.pptx）を選び、取り込むスライドを選ぶ">PPTX からインポート…</button></span></span>
+  <input type="file" id="pptx-file" accept=".pptx,.pptm,.ppsx,.potx" hidden>
   <button id="btn-reopen" hidden></button>
   <span class="sep"></span>
   <button id="btn-save" disabled title="⌘S">保存</button>
@@ -83,7 +83,7 @@
       <iframe id="frame" title="プレビュー"></iframe>
       <div id="toast" hidden></div>
       <div id="empty" class="empty">
-        <p>「フォルダを開く」で、スライドの設定ファイル <code>layout.yaml</code> と画像を入れたフォルダを選んでください。<code>layout.yaml</code> が無いフォルダを選ぶと、新しく作ります。フォルダを選ばずに始めるときは「新規作成」を押し、保存するときに保存先のフォルダを選んでください。</p>
+        <p>「フォルダを開く」で、スライドの設定ファイル <code>layout.yaml</code> と画像を入れたフォルダを選んでください。<code>layout.yaml</code> が無いフォルダを選ぶと、新しく作ります。フォルダを選ばずに始めるときは、「フォルダを開く」にマウスを乗せると下に出る「新規作成」（PowerPoint のファイルから始めるなら「PPTX からインポート」）を押し、保存するときに保存先のフォルダを選んでください。</p>
       </div>
     </div>
   </div>
@@ -169,6 +169,21 @@
       <button value="cancel" title="変えたことを当てずに閉じる。Backspace・Esc でも戻る">戻る</button>
       <button value="ok" class="primary">適用</button>
     </div>
+  </form>
+</dialog>
+<dialog id="pptx-dialog">
+  <form method="dialog" novalidate>
+    <h3>PPTX からインポート <small id="px-name"></small></h3>
+    <div id="px-pick">
+      <div class="px-bar"><button type="button" id="px-all">すべて選択</button><button type="button" id="px-none">すべてのチェックを外す</button><span id="px-count"></span></div>
+      <div id="px-list"></div>
+      <div class="px-bar px-dest">
+        <label><input type="radio" name="px-dest" value="new" checked> 新しいスライドとして開く</label>
+        <label id="px-add-label"><input type="radio" name="px-dest" value="add"> いま開いているスライドの、いまのページの後ろに追加</label>
+      </div>
+    </div>
+    <div id="px-report" hidden></div>
+    <div class="px-bar px-foot"><span id="px-msg"></span><button type="button" id="px-cancel">キャンセル</button><button type="button" id="px-ok" class="primary">インポート</button></div>
   </form>
 </dialog>
 </body>

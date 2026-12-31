@@ -85,7 +85,7 @@ export function fitTextBelow(path, doc, dry = false) {
   const node = box.node || {};
   // 自由な位置のテキストボックスは、幅と高さを文字に合わせ、4 辺の余白を設定の値にする（下に空きのボックスは作らない）
   if (box.free) {
-    if (dry || node.image_box || !String(node.text ?? '').trim()) return; // 画像ボックスは、文字で大きさを変えない
+    if (dry || node.image_box || node.fixed_size || !String(node.text ?? '').trim()) return; // 画像ボックスと、大きさを固定したボックスは、文字で大きさを変えない
     const f = freeFitSize(box, doc);
     if (!f) return;
     // きっかけになった変更（文字の大きさなど）と合わせて 1 回として記録する（⌘Z 1 回で両方戻る）

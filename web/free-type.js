@@ -38,7 +38,7 @@ function textSpot(p) {
   return besideSpot(p, all.filter((b) => b.kind === 'text' && !isImageBox(b)), all, Math.min(S.layout.width, S.layout.height) / 8);
 }
 // 隣に置くときに写さない項目（文字・場所・グループの名前など、そのボックスだけのもの）
-const OWN_KEYS = ['text', 'x', 'y', 'w', 'h', 'id', 'group', 'group_even'];
+const OWN_KEYS = ['fixed_size', 'text', 'x', 'y', 'w', 'h', 'id', 'group', 'group_even'];
 const hasText = (f) => !!f.ed.textContent.replace(/[\u200b\s]/g, '');
 const caretTo = (ed, r) => {
   const sel = ed.ownerDocument.getSelection();

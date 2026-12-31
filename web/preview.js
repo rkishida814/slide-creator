@@ -1148,7 +1148,7 @@ function setupFrame() {
   if (!fitting && !undone && S.layer === 'main') {
     S.autoFitTried ||= new Set();
     for (const b of curSlide()?.boxes || []) {
-      if (b.kind !== 'text' || !b.src || !b.free || b.node?.image_box || !String(b.node?.text ?? '').trim()) continue;
+      if (b.kind !== 'text' || !b.src || !b.free || b.node?.image_box || b.node?.fixed_size || !String(b.node?.text ?? '').trim()) continue;
       const f = freeFitSize(b, doc, false);
       if (!f) continue;
       // 測り直すたびに 0.01 だけ違う値になって行ったり来たりしないよう、ごく小さな差では書き換えない
