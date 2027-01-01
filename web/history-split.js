@@ -1,14 +1,14 @@
 // 編集履歴（undo/redo）・分割・統合・行複製・削除・マス目分割
 import { toUnit, parseBox, backgroundPadding } from '../src/core/units.js';
-import { regroup } from '../src/core/regroup.js';
+import { regroup, swapTargets } from '../src/core/regroup.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
 import { S, findBox, freeOnly, status, curSlide, $, h } from './state.js';
 import { saveLastUse, writePrefs } from './editor-prefs.js';
 import { rebuild } from './loader.js';
-import { setSel, applyView, isLeaf, selectionRect, overlaps } from './preview.js';
+import { setSel, applyView, isLeaf, selectionRect } from './preview.js';
 import { removeFree } from './canvas-ops.js';
 import { noteUse } from './last-style.js';
-import { renderProps, keepOneFlexible, commonAncestor, selectionUnit, writtenNode, stripIds } from './props.js';
+import { renderProps, keepOneFlexible, commonAncestor, writtenNode, stripIds } from './props.js';
 
 // ---------------------------------------------------------------- 編集
 
@@ -330,217 +330,164 @@ export function splitEntries(lca, selSet, opts = {}) {
   return { entries: out, i0, i1, gap, k, u };
 }
 
-// 左右（上下）に並ぶ部分が、どれも同じ位置で上下（左右）に分かれているとき、並びを組み替える。
-// 例：[CA の上下の組, PCA の上下の組, ZPCA の上下の組] を左右に並べたもの
-//   → [上段（CA・PCA・ZPCA を左右に）, 下段（下の空き 3 つを左右に）] を上下に並べたもの。見た目は変わらない
-// 組み替えられないときは null を返す
-// range（{ i0, i1 }）を渡すと、i0〜i1 番目の部分だけを 1 つの組にまとめて組み替え、ほかの部分はそのまま残す
-// 例：[見出しの左右の組, 画像の左右の組, 文章] の上 2 段だけを、[左の列（見出し・画像）, 右の列] にする
-function transposeSplit(lca, range = null) {
-  if (!lca || lca.kind !== 'split' || !lca.src) return null;
-  const D = lca.node.split;
-  const P = D === 'rows' ? 'cols' : 'rows';
-  const L = (b) => (P === 'rows' ? b.rect.h : b.rect.w);
-  const slide = curSlide();
-  const allKids = slide.boxes.filter((b) => b.parent === lca.path);
-  const N = allKids.length;
-  const { file, path, mode } = lca.src;
-  const doc = S.files[file].doc;
-  const written = mode === 'direct' ? getJS(doc, [...path, 'children']) : null;
-  const allNodes = Array.isArray(written) && written.length === N ? written : plain(lca.node.children || []);
-  if (allNodes.length !== N) return null;
-  const allRatio = Array.isArray(lca.node.ratio) && lca.node.ratio.length === N ? plain(lca.node.ratio) : null;
-  const sub = range && (range.i0 > 0 || range.i1 < N - 1);
-  if (sub && (range.i0 < 0 || range.i1 >= N || range.i1 - range.i0 < 1)) return null;
-  const kids = sub ? allKids.slice(range.i0, range.i1 + 1) : allKids;
-  const nodes = sub ? allNodes.slice(range.i0, range.i1 + 1) : allNodes;
-  const n = kids.length;
-  const ok = ['split', 'ratio', 'children', 'gap', 'id', 'split_below'];
-  const unit = S.layout.unit;
-  const plainSplit = (nd) => nd && typeof nd === 'object' && nd.split === P && Array.isArray(nd.children) && !Object.entries(nd).some(([x, v]) => v != null && !ok.includes(x));
-  // 部分 nd（ボックス b）の中身を、同じ向きの入れ子の組を開いて 1 列に並べる。[{ node, box, ratio }]。開けなければ null
-  // 例：[見出し, [見出し, 空き]] → [見出し, 見出し, 空き]（入れ子の比率は、この列の比率 1 あたりの長さで直す）
-  const flat = (nd, b, g0) => {
-    const sb = slide.boxes.filter((x) => x.parent === b.path);
-    if (sb.length !== nd.children.length) return null;
-    const sr = Array.isArray(nd.ratio) && nd.ratio.length === sb.length ? nd.ratio : Array(sb.length).fill(1);
-    let k = null;
-    sb.forEach((x, j) => {
-      if (k == null && typeof sr[j] === 'number' && sr[j] > 0) k = L(x) / sr[j];
-    });
-    const out = [];
-    for (let j = 0; j < sb.length; j++) {
-      const c = nd.children[j];
-      if (plainSplit(c) && Math.abs(toUnit(c.gap ?? 0, unit) - g0) <= 1e-6) {
-        const inner = flat(c, sb[j], g0);
-        if (!inner) return null;
-        for (const e of inner) out.push({ ...e, ratio: typeof e.ratio === 'string' ? e.ratio : k ? round4(L(e.box) / k) : `${round4(L(e.box))}${unit}` });
-      } else out.push({ node: c, box: sb[j], ratio: sr[j] });
+// ---- 見えているボックスの位置だけで決める操作（統合・削除・複製・行の入れ替え・コピー・貼り付け）。決まりは SPEC.md、計算は src/core/regroup.js
+const REGROUP_NG = {
+  frame: '選んだ範囲が、背景・枠線の付いた枠、またはテンプレートの境目をまたいでいるため、できません。',
+  rect: '選んだボックスが、1 つの長方形になっていないため、できません。',
+  shape: 'この操作をすると、ボックスを縦横の分割で並べられなくなるため、できません。',
+  all: '全部は削除できません。1 つ以上残してください',
+  none: '空きの下に、上へ詰めるボックスが無いため、消しても変わりません。',
+  room: '複製できません（下の空きが足りません）。',
+  row: '左右の端がそろう行に落としてください。',
+  fill: 'テンプレートの、ほかの所で中身を入れている名前付きのボックスが無くなるため、できません。',
+};
+// 中身 node の中の名前（id）
+function idsIn(node, out = new Set()) {
+  for (const c of [...(node?.children || []), ...(node?.items || [])]) {
+    if (c && typeof c === 'object') {
+      if (c.id != null) out.add(String(c.id));
+      idsIn(c, out);
     }
-    return out;
-  };
-  let gap0 = null;
-  const flats = [];
-  for (let i = 0; i < n; i++) {
-    const nd = nodes[i];
-    if (!plainSplit(nd)) return null;
-    const g = toUnit(nd.gap ?? 0, unit);
-    if (gap0 == null) gap0 = g;
-    if (Math.abs(g - gap0) > 1e-6) return null;
-    const f = flat(nd, kids[i], g);
-    if (!f) return null;
-    flats.push(f);
   }
-  const m = flats[0]?.length;
-  if (!m || m < 2 || flats.some((f) => f.length !== m)) return null;
-  // 分かれ目の位置がそろっていること
-  for (let i = 1; i < n; i++) for (let j = 0; j < m; j++) if (Math.abs(L(flats[i][j].box) - L(flats[0][j].box)) > 0.02) return null;
-  const opened = flats.some((f, i) => f.length !== nodes[i].children.length);
-  const r0 = opened ? flats[0].map((e) => e.ratio) : Array.isArray(nodes[0].ratio) && nodes[0].ratio.length === m ? nodes[0].ratio : null;
-  const bandRatio = sub ? (allRatio || Array(N).fill(1)).slice(range.i0, range.i1 + 1) : allRatio;
-  const bands = Array.from({ length: m }, (_, j) => ({
-    split: D,
-    ...(bandRatio ? { ratio: bandRatio } : {}),
-    ...(lca.node.gap != null ? { gap: lca.node.gap } : {}),
-    children: flats.map((f) => f[j].node),
-  }));
-  const content = { split: P, ...(r0 ? { ratio: r0 } : {}), ...(nodes[0].gap != null ? { gap: nodes[0].gap } : {}), children: bands };
-  if (sub) {
-    // 組み替えた組を、まとめた部分の位置に置く。組の長さは、まとめた部分の比率の和（長さで書いた部分があれば、いまの長さ）
-    const u = S.layout.unit;
-    const LD = (b) => (D === 'rows' ? b.rect.h : b.rect.w);
-    const gap = toUnit(lca.node.gap ?? 0, u);
-    const rr = allRatio || Array(N).fill(1);
-    const part = rr.slice(range.i0, range.i1 + 1);
-    const merged = part.every((x) => typeof x === 'number')
-      ? round4(part.reduce((a, x) => a + x, 0))
-      : `${round4(kids.reduce((a, b) => a + LD(b), 0) + gap * (n - 1))}${u}`;
-    const children = [...allNodes.slice(0, range.i0), content, ...allNodes.slice(range.i1 + 1)];
-    const ratio = [...rr.slice(0, range.i0), merged, ...rr.slice(range.i1 + 1)];
-    keepOneFlexible(ratio, range.i0);
-    setProp(doc, path, 'children', children);
-    setProp(doc, path, 'ratio', ratio);
-    return fileChanged(file);
-  }
-  if (mode === 'direct') {
-    const cur = getJS(doc, path) || {};
-    const keep = Object.fromEntries(Object.entries(cur).filter(([x]) => !CONTENT_KEYS.includes(x) && x !== 'gap'));
-    replaceNode(doc, path, { ...keep, ...content });
-  } else {
-    setProp(doc, path, 'ratio', null);
-    setProp(doc, path, 'gap', null);
-    for (const [x, v] of Object.entries(content)) setProp(doc, path, x, v);
-  }
-  return fileChanged(file);
+  return out;
 }
-
-// 分割 lca の部分のうち、lca と同じ向きの分割（名前・余白・背景などの付いていないもの）を開き、その中身を lca の部分として 1 段に並べる。
-// 見た目（各ボックスの位置と大きさ）は変えない。比率は、lca の比率 1 あたりの長さで直す（比率の部分が無ければ長さで書く）。開くものが無ければ null
-function flattenSameDir(lca) {
-  if (!lca || lca.kind !== 'split' || !lca.src) return null;
-  const D = lca.node.split;
-  const L = (b) => (D === 'rows' ? b.rect.h : b.rect.w);
-  const unit = S.layout.unit;
-  const slide = curSlide();
-  const kids = slide.boxes.filter((b) => b.parent === lca.path);
-  const N = kids.length;
-  const { file, path, mode } = lca.src;
-  const doc = S.files[file].doc;
-  const written = mode === 'direct' ? getJS(doc, [...path, 'children']) : null;
-  const nodes = Array.isArray(written) && written.length === N ? written : plain(lca.node.children || []);
-  if (nodes.length !== N) return null;
-  const ratio = Array.isArray(lca.node.ratio) && lca.node.ratio.length === N ? plain(lca.node.ratio) : Array(N).fill(1);
-  const gap0 = toUnit(lca.node.gap ?? 0, unit);
-  let k = null;
-  kids.forEach((b, i) => {
-    if (k == null && typeof ratio[i] === 'number' && ratio[i] > 0) k = L(b) / ratio[i];
-  });
-  const ok = ['split', 'ratio', 'children', 'gap', 'split_below'];
-  const conv = (b) => (k ? round4(L(b) / k) : `${round2(L(b))}${unit}`);
-  const list = [];
-  let opened = false;
-  for (let i = 0; i < N; i++) {
-    const nd = nodes[i];
-    const subs = slide.boxes.filter((b) => b.parent === kids[i].path);
-    const plainSame = nd && typeof nd === 'object' && nd.split === D && Array.isArray(nd.children) && nd.children.length === subs.length
-      && !Object.entries(nd).some(([x, v]) => v != null && !ok.includes(x)) && Math.abs(toUnit(nd.gap ?? 0, unit) - gap0) <= 1e-6;
-    if (!plainSame) {
-      list.push({ node: nd, ratio: ratio[i] });
-      continue;
-    }
-    opened = true;
-    const sr = Array.isArray(nd.ratio) && nd.ratio.length === subs.length ? nd.ratio : Array(subs.length).fill(1);
-    subs.forEach((b, j) => list.push({ node: nd.children[j], ratio: typeof sr[j] === 'string' ? sr[j] : conv(b) }));
-  }
-  if (!opened) return null;
-  return writeEntries(lca, list);
+// 組み直すと無くなる名前
+const lostIds = (scope, content) => {
+  const now = idsIn(content);
+  return [...idsIn(scope.node)].filter((id) => !now.has(id));
+};
+// 名前 ids のどれかに、fill で中身を入れている所があるか
+function filled(ids) {
+  const walk = (n) => !!n && typeof n === 'object' && ((n.fill && ids.some((id) => n.fill[id] != null)) || Object.values(n).some(walk));
+  return ids.length > 0 && Object.values(S.files).some((f) => f.doc && walk(f.doc.toJS()));
 }
-
-// 見えているボックスの位置だけから、選んだ範囲が 1 つの組になるように、分割（格子）lca の中を作り直す。見た目は変えない。
-// 元の入れ子の形は問わない。できたら書き換えの Promise、できなければ理由（'frame' | 'shape'）を返す
-function regroupSelection(lca) {
-  const slide = curSlide();
-  const unit = S.layout.unit;
-  const { file, path } = lca.src;
-  const doc = S.files[file].doc;
+const padIn = (box) => {
+  const p = box.node?.padding != null ? parseBox(box.node.padding, S.layout.unit) : { t: 0, r: 0, b: 0, l: 0 };
+  return { x: box.rect.x + p.l, y: box.rect.y + p.t, w: box.rect.w - p.l - p.r, h: box.rect.h - p.t - p.b };
+};
+// 枠 box の中身として YAML に書いてあるもの（並びが画面と合うときだけ）。テンプレートを使うスライドの側に書くときは、展開した中身
+function writtenKids(box, n) {
+  const key = box.kind === 'split' ? 'children' : 'items';
+  const { file, path, mode } = box.src;
+  const own = mode === 'direct' || mode === 'shared' ? getJS(S.files[file].doc, path) : null;
+  const list = own && typeof own === 'object' && own.use == null && Array.isArray(own[key]) ? own[key] : mode === 'direct' ? null : plain(box.node?.[key] || []);
+  return Array.isArray(list) && list.length === n ? list : null;
+}
+// 枠 top を、regroup に渡す木にする
+function boxTree(top) {
   const byParent = new Map();
-  for (const b of slide.boxes) {
+  for (const b of curSlide().boxes) {
     if (b.free || !b.parent) continue;
     if (!byParent.has(b.parent)) byParent.set(b.parent, []);
     byParent.get(b.parent).push(b);
   }
   const tree = (b, written) => {
     const look = b.node && typeof b.node === 'object' ? plain(b.node) : {};
-    const t = { key: b.path, rect: b.rect, node: written, look, empty: b.kind === 'empty', dir: null, kids: null };
+    const empty = (b.kind === 'empty' || (b.kind === 'text' && !String(look.text ?? '').trim() && !look.icon)) && look.background == null && look.border == null;
+    const t = { key: b.path, rect: b.rect, inner: b.rect, node: written, look, empty, dir: null, kids: null };
     const subs = byParent.get(b.path) || [];
-    const list = b.kind === 'split' ? written?.children : b.kind === 'grid' ? written?.items : null;
     if (!subs.length) return t;
-    // 書いてある中身と並びが合わないもの（テンプレートを呼ぶ枠・空のセルのある格子）は、中を開かない
-    const cells = b.kind === 'grid' ? (look.grid?.rows || 1) * (look.grid?.cols || 1) : subs.length;
-    const opens = Array.isArray(list) && list.length === subs.length && cells === subs.length;
-    t.kids = subs.map((c, i) => tree(c, opens ? list[i] : null));
-    if (!opens) return t;
+    const key = b.kind === 'split' ? 'children' : 'items';
+    // テンプレートを呼ぶ枠の中は、書き込み先が違うので開かない
+    const list = b === top ? writtenKids(b, subs.length) : written && typeof written === 'object' && written.use == null && Array.isArray(written[key]) && written[key].length === subs.length ? written[key] : null;
+    t.kids = subs.map((c, i) => tree(c, list ? list[i] : plain(c.node)));
+    if (!list) return t;
     t.dir = b.kind === 'grid' ? 'grid' : look.split;
-    t.gap = b.kind === 'split' ? toUnit(look.gap ?? 0, unit) : 0;
     t.fixed = Array.isArray(look.ratio) ? look.ratio.map((x) => typeof x === 'string') : [];
-    const p = look.padding != null ? parseBox(look.padding, unit) : { t: 0, r: 0, b: 0, l: 0 };
-    t.inner = { x: b.rect.x + p.l, y: b.rect.y + p.t, w: b.rect.w - p.l - p.r, h: b.rect.h - p.t - p.b };
+    t.inner = padIn(b);
     return t;
   };
-  const root = tree(lca, getJS(doc, path));
-  if (!root.dir) return 'frame';
-  // まず丸めの誤差だけを許し、だめなら、画面で見分けのつかないずれ（幅の 0.5% まで）も、そろっているとみなす
+  return tree(top, null);
+}
+const leavesIn = (box) => curSlide().boxes.filter((b) => isLeaf(b) && !b.free && within(b, box));
+const allSelected = (box) => leavesIn(box).every((l) => S.sel.includes(l.path));
+// 選んだボックスを全部含む、いちばん内側の枠（1 つだけなら、そのボックス）
+function selAncestor() {
+  const boxes = (S.sel || []).map(findBox).filter(Boolean);
+  if (!boxes.length || boxes.some((b) => b.free)) return null;
+  return boxes.length === 1 ? boxes[0] : commonAncestor(boxes);
+}
+// 操作で組み直す枠。選んだボックスを含み、背景・枠線・余白の付いた枠と、テンプレートの境目を越えない、いちばん外側の枠
+function opScope() {
+  let b = selAncestor();
+  if (!b) return null;
+  while (b && (isLeaf(b) || allSelected(b))) {
+    if (!b.parent) return b.src && !isLeaf(b) ? b : null;
+    b = findBox(b.parent);
+  }
+  if (!b?.src) return null;
+  for (;;) {
+    const n = b.node || {};
+    if (!b.parent || n.background != null || n.border != null || n.padding != null) return b;
+    const p = findBox(b.parent);
+    if (!p?.src || p.src.mode !== b.src.mode || p.src.file !== b.src.file || !writtenKids(p, curSlide().boxes.filter((x) => x.parent === p.path).length)) return b;
+    b = p;
+  }
+}
+// 枠 scope の中を、操作 op のとおりに組み直した中身。できなければ { reason }
+// まず丸めの誤差だけを許し、だめなら、画面で見分けのつかないずれ（幅の 0.5% まで）も、そろっているとみなす
+const tolerances = () => {
   const W = S.layout.width || 0;
+  return [Math.max(0.005, W * 0.0005), W * 0.002, W * 0.005];
+};
+function plan(scope, op) {
+  const tree = boxTree(scope);
+  if (!tree.dir) return { reason: 'frame' };
   let got = null;
-  for (const tol of [Math.max(0.005, W * 0.0005), W * 0.002, W * 0.005]) {
-    got = regroup(root, new Set(S.sel), { unit, tol });
+  for (const tol of tolerances()) {
+    got = regroup(tree, new Set(S.sel), op, { unit: S.layout.unit, tol });
     if (got.content) break;
   }
-  if (!got.content) return got.reason;
-  const cur = getJS(doc, path) || {};
-  const keep = Object.fromEntries(Object.entries(cur).filter(([x]) => !CONTENT_KEYS.includes(x) && x !== 'gap'));
-  replaceNode(doc, path, { ...keep, ...got.content });
+  // 型の定義を書き換えるとき：ほかのスライドが使っている名前は無くせない
+  if (got.content && scope.src.mode === 'shared' && filled(lostIds(scope, got.content))) return { reason: 'fill' };
+  return got;
+}
+// 組み直した中身を書き込む
+function writeContent(scope, content) {
+  const { file, path, mode } = scope.src;
+  const doc = S.files[file].doc;
+  const { padding: add, ...body } = content;
+  const extra = {};
+  if (add) {
+    const p = scope.node?.padding != null ? parseBox(scope.node.padding, S.layout.unit) : { t: 0, r: 0, b: 0, l: 0 };
+    extra.padding = [p.t, p.r, p.b, p.l].map((v, i) => round4(v + add[i]));
+  }
+  if (mode === 'direct') {
+    const cur = getJS(doc, path) || {};
+    const keep = Object.fromEntries(Object.entries(cur).filter(([x]) => !CONTENT_KEYS.includes(x) && x !== 'gap'));
+    replaceNode(doc, path, { ...keep, ...extra, ...body });
+  } else {
+    // テンプレートの値を打ち消すため、使わない種類の中身は null にする
+    for (const x of CONTENT_KEYS) setProp(doc, path, x, x in body ? body[x] : null);
+    if (body.gap != null || scope.node?.gap != null) setProp(doc, path, 'gap', body.gap ?? 0);
+    if (extra.padding) setProp(doc, path, 'padding', extra.padding);
+  }
+  dropFill(scope, lostIds(scope, content));
+  setSel([]);
   return fileChanged(file);
 }
+// テンプレートを使うスライドの側を書き換えたとき、無くなった名前の fill を消す（残すと、型に無い名前として読めなくなる）
+function dropFill(scope, ids) {
+  const { file, path, mode } = scope.src;
+  if (!ids.length || (mode !== 'override' && mode !== 'fill')) return;
+  const use = mode === 'fill' ? path.slice(0, path.lastIndexOf('fill')) : path;
+  const doc = S.files[file].doc;
+  for (const id of ids) if (doc.hasIn([...use, 'fill', id])) doc.deleteIn([...use, 'fill', id]);
+}
+// 操作を行う。できないときは理由を表示して null を返す
+function runOp(scope, op) {
+  const got = scope ? plan(scope, op) : { reason: 'all' };
+  if (got.content) return writeContent(scope, got.content);
+  status(REGROUP_NG[got.reason], true);
+  return null;
+}
 
-const REGROUP_NG = {
-  frame: '選んだ範囲が、背景・枠線・余白の付いた枠、またはテンプレートの境目をまたいでいるため、できません。',
-  shape: '選んだ範囲を 1 つにすると、残りのボックスを縦横の分割で並べられなくなるため、できません。',
-};
-let regrouping = false; // 作り直したあとのやり直しの中で、もう一度作り直さない
-
-// 選んだ範囲がそのままでは扱えないとき、並びを作り直してから、同じ範囲を選び直して fn をやり直す
+// 選んだ範囲を 1 つの組にまとめてから（見た目は変えない）、同じ範囲を選び直して fn を呼ぶ
 export function retryAfterTranspose(lca, fn) {
   const r = selectionRect();
-  if (!r || !lca?.src || lca.src.mode !== 'direct') return retryInTemplate(lca, fn);
-  if (regrouping) return null;
-  const done = regroupSelection(lca);
-  if (typeof done === 'string') {
-    status(REGROUP_NG[done], true);
-    return Promise.resolve();
-  }
+  const done = lca?.src ? runOp(lca, { type: 'group' }) : null;
+  if (!done) return Promise.resolve();
   return done.then(() => {
-    // 選び直す（位置の丸めに左右されないように、中心が範囲の中にあるボックスを選ぶ）
     const inside = curSlide().boxes.filter((b) => {
       const x = b.rect.x + b.rect.w / 2;
       const y = b.rect.y + b.rect.h / 2;
@@ -549,232 +496,85 @@ export function retryAfterTranspose(lca, fn) {
     setSel(inside.map((b) => b.path));
     applyView();
     renderProps();
-    // ⌘Z 1 回で、作り直す前まで戻す
-    S.mergeHist = true;
-    regrouping = true;
-    try {
-      const again = fn();
-      if (!again) S.mergeHist = false;
-      return again;
-    } finally {
-      regrouping = false;
-    }
-  });
-}
-
-// テンプレートの中の分割：書き込み先が型とスライドに分かれるので、決まった形だけを組み替える
-function retryInTemplate(lca, fn) {
-  const r = selectionRect();
-  // 全部の部分を組み替えられなければ、選んだ範囲にかかる部分だけを組み替える。
-  const hit = r && lca ? curSlide().boxes.filter((b) => b.parent === lca.path).map((b, i) => (overlaps(b.rect, r) ? i : -1)).filter((i) => i >= 0) : [];
-  const rng = hit.length >= 2 ? { i0: hit[0], i1: hit[hit.length - 1] } : null;
-  const done = transposeSplit(lca) || (rng ? transposeSplit(lca, rng) : null);
-  if (!done) {
-    // 組み替えられないとき：同じ向きの分割が入れ子になっていれば（上下に分けた中をさらに上下に分けたなど）、
-    // 1 段に平らにしてから（見た目は変わらない）、もう一度組み替える。⌘Z 1 回で全部戻る
-    const fl = r ? flattenSameDir(lca) : null;
-    if (!fl) return null;
-    return fl.then(() => {
-      const e = 0.02;
-      const inside = curSlide().boxes.filter((b) => isLeaf(b) && b.rect.x >= r.x - e && b.rect.y >= r.y - e && b.rect.x + b.rect.w <= r.x + r.w + e && b.rect.y + b.rect.h <= r.y + r.h + e);
-      setSel(inside.map((b) => b.path));
-      S.mergeHist = true;
-      const again = retryInTemplate(findBox(lca.path), fn);
-      if (!again) S.mergeHist = false;
-      return again || status('この範囲は、まとめられません。', true);
-    });
-  }
-  return done.then(() => {
-    const e = 0.02; // 組み替えで長さを丸めた分のずれを許す（transposeSplit の判定と同じ）
-    const inside = curSlide().boxes.filter((b) => isLeaf(b) && b.rect.x >= r.x - e && b.rect.y >= r.y - e && b.rect.x + b.rect.w <= r.x + r.w + e && b.rect.y + b.rect.h <= r.y + r.h + e);
-    setSel(inside.map((b) => b.path));
-    applyView();
-    renderProps();
     return fn();
   });
 }
 
-// ---- 複製して追加
-// 中身の無いボックス（空き）か
-function isEmptyNode(n) {
-  if (n == null) return true;
-  if (typeof n !== 'object' || Array.isArray(n)) return false;
-  return !['text', 'image', 'split', 'grid', 'children', 'items'].some((k) => n[k] != null);
+// 選んだボックスが、枠 a をちょうど占めているか（余白や、使っていないマスがあれば、占めていない）
+function fullySelected(a) {
+  const r = selectionRect();
+  return allSelected(a) && ['x', 'y', 'w', 'h'].every((k) => Math.abs(a.rect[k] - r[k]) <= tolerances()[0]);
 }
-
-// 選んだ範囲が、上下の並びの中の「横いっぱいの行」になっているかを調べ、複製の段取りを返す。
-// 複製した行の分だけ下のボックスを下にずらし、その分は、下のほうの空きのボックスを縮めて埋める。
-// 空きが足りない（スライドからはみ出す）ときや、行全体を選んでいないときは null
-// 選んだボックスが、上下の並びの中の「横いっぱいの行」になっているとき、その上下の並びを返す
-function rowSplitOf(boxes, selSet) {
-  const slide = curSlide();
-  const full = (b) => slide.boxes.filter((x) => isLeaf(x) && within(x, b)).every((l) => selSet.has(l.path));
-  const isRows = (b) => b && b.kind === 'split' && b.node?.split === 'rows' && b.src;
-  const a = boxes.length === 1 ? boxes[0] : commonAncestor(boxes);
+// 選んだボックスだけを、並びと大きさごと取り出した中身（コピーのため）。できなければ、理由を表示して null
+export function pickSelection() {
+  const a = selAncestor();
   if (!a) return null;
-  if (isRows(a) && !full(a)) return a;
-  let x = a;
-  for (;;) {
-    if (!full(x) || !x.parent) return null;
-    const p = findBox(x.parent);
-    if (isRows(p)) return p;
-    x = p;
+  if (isLeaf(a) || fullySelected(a)) return writtenNode(a);
+  const got = plan(a, { type: 'pick' });
+  if (got.content) return got.content;
+  status(REGROUP_NG[got.reason], true);
+  return null;
+}
+// 選んだ範囲を、中身 node の 1 つのボックスに置き換える（ほかのボックスの位置と大きさは変えない）
+export function replaceSelection(node) {
+  const a = selAncestor();
+  if (!a?.src) return null;
+  if (fullySelected(a)) {
+    const lost = lostIds(a, { children: [node] });
+    if (a.src.mode === 'shared' && filled(lost)) return void status(REGROUP_NG.fill, true);
+    dropFill(a, lost);
+    return writeEntries(a, [{ node }]);
   }
+  return runOp(a, { type: 'replace', node });
 }
 
-// ⌘ドラッグで行を入れ替える段取り：選んだ行（横いっぱい）と、その上下の並びの部分の一覧
+// ---- 行の入れ替え（複数選んだ中から ⌘ドラッグ）
+// 段取り：選んだ範囲と左右の端がそろう行の一覧。無ければ null
 export function rowSwapPlan() {
-  const sel = S.sel || [];
-  if (!sel.length) return null;
-  const boxes = sel.map(findBox).filter(Boolean);
-  const selSet = new Set(sel);
-  const R = rowSplitOf(boxes, selSet);
-  if (!R) return null;
-  const r = splitEntries(R, selSet);
-  return r ? { R, r } : null;
-}
-
-// 選んだ行と、t を含む行を入れ替える（行の高さも一緒に動く）
-export function swapRows(plan, t) {
-  const { R, r } = plan;
-  const { entries, i0, i1 } = r;
-  const j = entries.findIndex((e) => e.box && within(t, e.box));
-  if (j < 0) return status('この行とは入れ替えられません（同じ上下の並びの中の行に落としてください）。', true);
-  if (j >= i0 && j <= i1) return;
-  const block = entries.slice(i0, i1 + 1);
-  const list = j > i1
-    ? [...entries.slice(0, i0), entries[j], ...entries.slice(i1 + 1, j), ...block, ...entries.slice(j + 1)]
-    : [...entries.slice(0, j), ...block, ...entries.slice(j + 1, i0), entries[j], ...entries.slice(i1 + 1)];
-  return writeEntries(R, list).then(() => status('行を入れ替えました'));
-}
-
-// ドラッグ中、落とす先の行を示す
-export function rowDropTarget(plan, t) {
-  if (!t) return null;
-  const e = plan.r.entries.find((x) => x.box && within(t, x.box));
-  if (!e) return null;
-  const k = plan.r.entries.indexOf(e);
-  return k >= plan.r.i0 && k <= plan.r.i1 ? null : e.box;
-}
-
-export function dupPlan() {
-  const sel = S.sel || [];
-  const slide = curSlide();
-  if (!sel.length || !slide) return null;
-  const boxes = sel.map(findBox).filter(Boolean);
-  if (!boxes.length) return null;
-  const selSet = new Set(sel);
-  const full = (b) => slide.boxes.filter((x) => isLeaf(x) && within(x, b)).every((l) => selSet.has(l.path));
-  const isRows = (b) => b && b.kind === 'split' && b.node?.split === 'rows' && b.src;
-  const R = rowSplitOf(boxes, selSet);
-  // 空きが足りなければ、外側の上下の並びでも探す
-  for (let anc = R; isRows(anc); anc = anc.parent ? findBox(anc.parent) : null) {
-    const r = splitEntries(anc, selSet);
-    if (!r) break;
-    const part = r.entries.slice(r.i0, r.i1 + 1);
-    const D = part.reduce((s2, e) => s2 + e.len, 0) + r.gap * part.length;
-    const room = r.entries.slice(r.i1 + 1).filter((e) => isEmptyNode(e.node)).reduce((s2, e) => s2 + e.len, 0);
-    if (D <= room + 1e-6) return { anc, r, D };
-  }
-  return partDupPlan(boxes, selSet);
-}
-
-// 行の一部（左右に並ぶうちのいくつか）を選んだとき：選んだボックスを、同じ横の位置・幅・高さで、すぐ下に新しい行として足す。
-// 新しい行の、選んでいない場所は空きにする。足した高さの分は、下のほうの空きを縮めて埋める（外側の上下の並びでも探す）
-function partDupPlan(boxes, selSet) {
-  const slide = curSlide();
-  const u = selectionUnit();
-  if (!u) return null;
-  const target = u.kind === 'range' ? u.lca : u.box;
-  if (!target?.src) return null;
-  const unit = S.layout.unit;
-  const sr = selectionRect();
-  const D = sr.h;
-  const kidsOf = (b) => slide.boxes.filter((x) => x.parent === b.path);
-  const leavesOf = (b) => slide.boxes.filter((x) => isLeaf(x) && within(x, b)).map((x) => x.path);
-  const copyOf = (b) => {
-    let n = writtenNode(b);
-    if (typeof n === 'string') n = { text: n };
-    return stripIds(n);
-  };
-  // 左右の余白だけを残す（上下の余白は、新しい行の高さに入れない）
-  const sidePad = (b) => {
-    const p = parseBox(b.node?.padding, unit);
-    return p.l || p.r ? { padding: [0, round4(p.r), 0, round4(p.l)] } : {};
-  };
-  // b の中の、選んだ所だけを写した形（左右の並びは、ほかを空きにして位置と幅を保つ。上下の並びは、選んだ所を含む部分だけを残す）
-  const skel = (b) => {
-    if (b.path === target.path) {
-      if (u.kind === 'node') return copyOf(b);
-      const ks = kidsOf(b);
-      const n = b.node;
-      return {
-        split: n.split,
-        ...(Array.isArray(n.ratio) && n.ratio.length === ks.length ? { ratio: plain(n.ratio) } : {}),
-        ...(n.gap != null ? { gap: n.gap } : {}),
-        ...sidePad(b),
-        children: ks.map((k, i) => (i >= u.i0 && i <= u.i1 ? copyOf(k) : {})),
-      };
-    }
-    if (b.kind !== 'split') return null;
-    const ks = kidsOf(b);
-    const c = ks.find((k) => within(target, k));
-    if (!c) return null;
-    const inner = skel(c);
-    if (!inner) return null;
-    const n = b.node;
-    if (n.split === 'rows') {
-      const pad = sidePad(b);
-      return pad.padding ? { split: 'rows', ...pad, children: [inner] } : inner;
-    }
-    return {
-      split: 'cols',
-      ...(Array.isArray(n.ratio) && n.ratio.length === ks.length ? { ratio: plain(n.ratio) } : {}),
-      ...(n.gap != null ? { gap: n.gap } : {}),
-      ...sidePad(b),
-      children: ks.map((k) => (k === c ? inner : {})),
-    };
-  };
-  // 選んだ所を含む上下の並びを、内側から外側へ。下に十分な空きがあるところに足す
-  for (let anc = target.parent ? findBox(target.parent) : null; anc; anc = anc.parent ? findBox(anc.parent) : null) {
-    if (anc.kind !== 'split' || anc.node?.split !== 'rows' || !anc.src) continue;
-    const E = kidsOf(anc).find((k) => within(target, k));
-    if (!E) continue;
-    const r = splitEntries(anc, new Set(leavesOf(E)));
-    if (!r) continue;
-    const room = r.entries.slice(r.i1 + 1).filter((e) => isEmptyNode(e.node)).reduce((s2, e) => s2 + e.len, 0);
-    if (D + r.gap > room + 1e-6) continue;
-    const node = skel(E);
-    if (!node) return null;
-    return { anc, r, D: D + r.gap, copies: [{ node, ratio: `${round4(D)}${unit}`, len: D }] };
+  const scope = opScope();
+  if (!scope) return null;
+  const tree = boxTree(scope);
+  if (!tree.dir) return null;
+  for (const tol of tolerances()) {
+    const rows = swapTargets(tree, new Set(S.sel), { tol });
+    if (rows.length) return { scope, rows };
   }
   return null;
 }
+// ボックス t を含む行
+const rowAt = (p, t) => {
+  if (!t || t.free) return null;
+  const x = t.rect.x + t.rect.w / 2;
+  const y = t.rect.y + t.rect.h / 2;
+  return p.rows.find(({ rect: q }) => x > q.x && x < q.x + q.w && y > q.y && y < q.y + q.h) || null;
+};
+export function swapRows(p, t) {
+  if (t && S.sel.includes(t.path)) return;
+  const row = rowAt(p, t);
+  if (!row) return status(REGROUP_NG.row, true);
+  return runOp(p.scope, { type: 'swap', rect: row.rect })?.then(() => status('行を入れ替えました'));
+}
+// ドラッグ中、落とす先の行を示す
+export function rowDropTarget(p, t) {
+  return rowAt(p, t);
+}
 
+// ---- 複製して追加
+// 複製したあとの中身。できなければ null。ボタンを押せるかを描き直すたびに調べるので、同じ選択なら覚えておいたものを使う
+let dupCache = null;
+export function dupPlan() {
+  const key = (S.sel || []).join('\n');
+  if (!key || !curSlide() || S.layer === 'bg') return null;
+  if (dupCache && dupCache.layout === S.layout && dupCache.slide === S.slideId && dupCache.key === key) return dupCache.plan;
+  const scope = opScope();
+  const got = scope ? plan(scope, { type: 'copy', clean: stripIds }) : null;
+  dupCache = { layout: S.layout, slide: S.slideId, key, plan: got?.content ? { scope, content: got.content } : null };
+  return dupCache.plan;
+}
 export function duplicateRow() {
-  const plan = dupPlan();
-  if (!plan) return status('複製できません（下の空きが足りません）。', true);
-  const { anc, r, D } = plan;
-  const { entries, i0, i1, gap, k, u } = r;
-  // 複製は、元と同じ長さに固定する（中の名前は外す）
-  const copies = plan.copies || entries.slice(i0, i1 + 1).map((e) => ({ node: stripIds(structuredClone(e.node ?? {})), ratio: `${round2(e.len)}${u}`, len: e.len }));
-  const after = entries.slice(i1 + 1).map((e) => ({ ...e }));
-  // 下のほうの空きから縮める
-  let need = D;
-  for (let j = after.length - 1; j >= 0 && need > 1e-6; j--) {
-    const e = after[j];
-    if (!isEmptyNode(e.node)) continue;
-    if (e.len <= need + 1e-6) {
-      need -= e.len + gap;
-      e.drop = true;
-      continue;
-    }
-    if (typeof e.ratio === 'string' || !k) e.ratio = `${round2(e.len - need)}${u}`;
-    else e.ratio = round4(e.ratio - need / k);
-    need = 0;
-  }
-  const list = [...entries.slice(0, i1 + 1), ...copies, ...after.filter((e) => !e.drop)];
-  return writeEntries(anc, list).then(() => status('複製して追加しました'));
+  const p = dupPlan();
+  if (!p) return status(REGROUP_NG.room, true);
+  return writeContent(p.scope, p.content).then(() => status('複製して追加しました'));
 }
 
 // 並びを分割 lca に書き戻す。1 つだけになったら、分割をやめてその 1 つを lca の位置に置く
@@ -804,172 +604,48 @@ export function writeEntries(lca, list) {
   return fileChanged(file);
 }
 
-// 分割 lca の中の選んだ範囲を消し、消した場所を、すぐ下（右）のボックスが伸びて埋める（いちばん下なら、すぐ上が伸びる）。
-// ほかのボックスの大きさは変えない
-function removeInSplit(lca, selSet) {
-  const r = splitEntries(lca, selSet);
-  if (!r) {
-    const again = retryAfterTranspose(lca, () => {
-      S.confirmed = true;
-      try {
-        return removeSelection();
-      } finally {
-        S.confirmed = false;
-      }
-    });
-    return again || status('この範囲は削除できません。', true);
-  }
-  // 消す範囲が組（同じ向きの分割）のいちばん下・右で、その組の外側に、見た目ですぐ下・右のボックスがあるときは、
-  // 外側の並びで扱い、そのボックスを伸ばす（例：タイトルの下に分けた空きを消すと、さらに下のボックスが上に伸びる）
-  const { entries, i0, i1, gap, k, u } = r;
-  const rest = entries.filter((_, i) => i < i0 || i > i1);
-  if (!rest.length) return status('全部は削除できません。1 つ以上残してください', true);
-  if (i1 + 1 >= entries.length) {
-    // 外側へたどり、同じ向きの並びで、すぐ下（右）にボックスがあるところを探す。
-    // 見つかったら、消した分だけ途中の枠を縮め、そのボックスを伸ばす（途中の枠に余白などが付いていてもよい）
-    const dir = lca.node.split;
-    const chain = [];
-    let a = lca;
-    let found = null;
-    while (a.parent) {
-      const q = findBox(a.parent);
-      if (!q || q.kind !== 'split' || q.node.split !== dir || !q.src) break;
-      const sibs = curSlide().boxes.filter((b) => b.parent === q.path);
-      const ia = sibs.findIndex((b) => b.path === a.path);
-      chain.push({ q, sibs, ia });
-      if (ia + 1 < sibs.length) {
-        found = true;
-        break;
-      }
-      a = q;
-    }
-    if (found) {
-      const removed = entries.slice(i0, i1 + 1);
-      const freed = removed.reduce((x, e) => x + e.len, 0) + gap * removed.length;
-      const files = new Set();
-      chain.forEach(({ q, sibs, ia }, level) => {
-        const L = (b) => (dir === 'rows' ? b.rect.h : b.rect.w);
-        const n = sibs.length;
-        const ratio = Array.isArray(q.node.ratio) && q.node.ratio.length === n ? plain(q.node.ratio) : Array(n).fill(1);
-        let kq = null;
-        sibs.forEach((b, i) => {
-          if (kq == null && typeof ratio[i] === 'number' && ratio[i] > 0) kq = L(b) / ratio[i];
-        });
-        const change = (i, delta) => {
-          if (typeof ratio[i] === 'string' || !kq) ratio[i] = `${round2(L(sibs[i]) + delta)}${u}`;
-          else ratio[i] = round4(ratio[i] + delta / kq);
-        };
-        change(ia, -freed);
-        if (level === chain.length - 1) change(ia + 1, freed);
-        setProp(S.files[q.src.file].doc, q.src.path, 'ratio', ratio);
-        files.add(q.src.file);
-      });
-      // 消した範囲の中の部分は、比率をそのまま残す（枠が縮んだ分だけ、ちょうど収まる）
-      const list = rest.map((e) => ({ ...e }));
-      for (const f of files) if (f !== lca.src.file) fileChanged(f);
-      return writeEntries(lca, list);
-    }
-  }
-  const j = i1 + 1 < entries.length ? i1 + 1 : i0 - 1;
-  const nb = { ...entries[j] };
-  const removed = entries.slice(i0, i1 + 1);
-  const freed = removed.reduce((a, e) => a + e.len, 0) + gap * removed.length;
-  if (typeof nb.ratio === 'number' && k) {
-    // 比率 1 あたりの長さ（k）を変えずに、空いた長さの分だけ比率を足す
-    const fixedLen = removed.filter((e) => typeof e.ratio === 'string').reduce((a, e) => a + e.len, 0);
-    const num = removed.filter((e) => typeof e.ratio === 'number').reduce((a, e) => a + e.ratio, 0);
-    nb.ratio = round4(nb.ratio + num + (fixedLen + gap * removed.length) / k);
-  } else {
-    nb.ratio = `${round2(nb.len + freed)}${u}`;
-  }
-  const list = entries.map((e, i) => (i === j ? nb : e)).filter((_, i) => i < i0 || i > i1);
-  return writeEntries(lca, list);
-}
-
-function removeBox(box) {
-  if (!canRemove(box)) return;
-  if (box.free) return removeFree(box);
-  if (hasContent(box) && !confirm('このボックスと中身を消しますか？')) return;
-  const parent = findBox(box.parent);
-  if (parent.kind === 'split') return removeInSplit(parent, new Set(curSlide().boxes.filter((b) => isLeaf(b) && within(b, box)).map((b) => b.path)));
-  const sibs = curSlide().boxes.filter((b) => b.parent === parent.path);
-  const i = sibs.findIndex((b) => b.path === box.path);
-  return removeFromParent(parent, [i]);
-}
-
-// 選択中のボックスを消す（ドラッグで複数選んだときも）
+// 選択中のボックスを消し、真下のボックスを、大きさを変えずに上へ詰める（SPEC.md の「削除」）
 export function removeSelection() {
-  const u = selectionUnit();
-  if (!u) return;
-  if ((S.sel || []).length < 2) {
-    if (!canRemove(u.box)) return status('このボックスは削除できません（スライド全体のボックスは消せません）', true);
-    return removeBox(u.box);
-  }
-  const lca = u.kind === 'range' ? u.lca : u.box;
   const boxes = (S.sel || []).map(findBox).filter(Boolean);
-  if (boxes.some(hasContent) && !S.confirmed && !confirm('選んだボックスと中身を消しますか？')) return;
-  const sel = new Set(S.sel);
-  // 分割の中身を全部選んだときは、その分割ごと消す
-  const all = curSlide().boxes.filter((b) => isLeaf(b) && within(b, lca)).every((l) => sel.has(l.path));
-  if (all && canRemove(lca)) {
-    const parent = findBox(lca.parent);
-    if (parent.kind === 'split') return removeInSplit(parent, sel);
-    const sibs = curSlide().boxes.filter((b) => b.parent === parent.path);
-    return removeFromParent(parent, [sibs.findIndex((b) => b.path === lca.path)]);
+  if (!boxes.length || (boxes.length > 1 && boxes.some((b) => b.free))) return;
+  if (boxes.length === 1) {
+    if (!canRemove(boxes[0])) return status('このボックスは削除できません（スライド全体のボックスは消せません）', true);
+    if (boxes[0].free) return removeFree(boxes[0]);
   }
-  if (lca.kind === 'split' && lca.src) return removeInSplit(lca, sel);
-  const again = lca.kind === 'grid' && retryAfterTranspose(lca, () => {
-    S.confirmed = true;
-    try {
-      return removeSelection();
-    } finally {
-      S.confirmed = false;
-    }
-  });
-  return again || status('この範囲は削除できません。', true);
+  const scope = opScope();
+  // できないときは、確認を出す前に理由を表示する
+  const got = scope ? plan(scope, { type: 'remove' }) : { reason: 'all' };
+  if (!got.content) return status(REGROUP_NG[got.reason], true);
+  if (boxes.some(hasContent) && !confirm(boxes.length > 1 ? '選んだボックスと中身を消しますか？' : 'このボックスと中身を消しますか？')) return;
+  return writeContent(scope, got.content);
 }
 
-// ドラッグで選んだ範囲を 1 つのボックスにまとめる。選んでいないボックスは、そのまま残す。
-// 内容は、選んだ中でいちばん上か左にある、内容のあるボックスのものを使う（ほかの内容は確かめずに消す。⌘Z で戻せる）
+// 選んだ範囲を 1 つのボックスにまとめる（SPEC.md の「統合」）。
+// 内容は、選んだ中でいちばん上（同じ高さなら左）にある、内容のあるボックスのものを使う（ほかの内容は確かめずに消す。⌘Z で戻せる）
 export function mergeSelection() {
-  const u = selectionUnit();
-  if (!u || (S.sel || []).length < 2) return;
-  const slide = curSlide();
-  const order = (b) => slide.boxes.indexOf(b);
-  const leaves = (S.sel || []).map(findBox).filter(Boolean).sort((a, b) => order(a) - order(b));
-  const filled = leaves.filter((b) => b.kind === 'image' || b.kind === 'text');
-  let node = filled.length ? writtenNode(filled[0]) : S.bgEdit && leaves.length ? writtenNode(leaves[0]) : {};
-  if (typeof node === 'string') node = { text: node };
-  delete node.id;
-  const lca = u.kind === 'range' ? u.lca : u.box;
+  const lca = selAncestor();
+  if (!lca || (S.sel || []).length < 2) return;
   if (!lca.src) return status('このボックスは、まとめられません。', true);
-  if (lca.kind === 'split') {
-    const r = splitEntries(lca, new Set(S.sel));
-    if (!r) {
-      const again = retryAfterTranspose(lca, () => {
-        S.confirmed = true;
-        try {
-          return mergeSelection();
-        } finally {
-          S.confirmed = false;
-        }
-      });
-      return again || status('この範囲は、まとめられません。', true);
+  const leaves = S.sel.map(findBox).filter(Boolean);
+  const filled = leaves.filter((b) => b.kind === 'image' || (b.kind === 'text' && String(b.node?.text ?? (typeof b.node === 'string' ? b.node : '')).trim()));
+  const from = filled.length ? filled : S.bgEdit ? leaves : [];
+  let node = {};
+  if (from.length) {
+    const e = (S.layout.width || 0) * 0.005; // 画面で見分けのつかないずれは、同じ高さとみなす
+    const top = Math.min(...from.map((b) => b.rect.y));
+    const box = from.filter((b) => b.rect.y <= top + e).sort((a, b) => a.rect.x - b.rect.x)[0];
+    node = writtenNode(box);
+    if (typeof node === 'string') node = { text: node };
+    // 間の枠から受け継いでいた文字などの設定を、書いて残す
+    for (const k of ['align', 'valign', 'fit', 'font', 'line_height', 'para_space']) {
+      const v = box.inherited?.[k];
+      if (v == null || JSON.stringify(v) === JSON.stringify(lca.style?.[k])) continue;
+      if (k === 'font') node.font = { ...plain(v), ...(node.font || {}) };
+      else if (node[k] == null) node[k] = plain(v);
     }
-    const { entries, i0, i1, gap, u: unit } = r;
-    const part = entries.slice(i0, i1 + 1);
-    const ratio = part.every((e) => typeof e.ratio === 'number')
-      ? round4(part.reduce((a, e) => a + e.ratio, 0))
-      : `${round2(part.reduce((a, e) => a + e.len, 0) + gap * (part.length - 1))}${unit}`;
-    const list = [...entries.slice(0, i0), { node, ratio }, ...entries.slice(i1 + 1)];
-    return writeEntries(lca, list).then(() => status('まとめました'));
+    delete node.id;
   }
-  // 格子：全部のセルを選んだときは、そのまま 1 つにまとめる。一部のときは、分割に作り直してからまとめる
-  const kids = slide.boxes.filter((b) => b.parent === lca.path);
-  if (!kids.every((kb) => slide.boxes.filter((b) => isLeaf(b) && within(b, kb)).every((l) => S.sel.includes(l.path)))) {
-    return retryAfterTranspose(lca, mergeSelection) || status('格子の一部のセルは、まとめられません。', true);
-  }
-  return writeEntries(lca, [{ node }]).then(() => status('まとめました'));
+  return replaceSelection(node)?.then(() => status('まとめました'));
 }
 
 // 分割・格子 parent の idx 番目の部分を消す。分割の中が 1 つだけ残ったら、分割をやめて外側の位置に置く

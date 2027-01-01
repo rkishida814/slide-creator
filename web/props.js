@@ -24,7 +24,7 @@ import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, 
 import { fitBoxesToCrop, imageView } from './boxfit.js';
 import { setSplitBelowMany, imageHasGap, fitImagesBelow, splitOffEnd, fitImageBelow } from './autofit.js';
 import { arrowFields, groupMates, isFreeText, isEmptySpace } from './canvas-ops.js';
-import { edit, round2, fileChanged, splitEntries, round4, within, plain, retryAfterTranspose, writeEntries, setChildCount, editMany, withImageAlign } from './history-split.js';
+import { edit, round2, fileChanged, splitEntries, round4, within, plain, retryAfterTranspose, pickSelection, replaceSelection, writeEntries, setChildCount, editMany, withImageAlign } from './history-split.js';
 import { startInline } from './inline-support.js';
 import { markCopiedBoxes } from './copy-mark.js';
 import { resetAxis } from './graph-axis.js';
@@ -674,24 +674,10 @@ export function copySelection() {
   const frees = (S.sel || []).map(findBox).filter(Boolean);
   if (frees.length && frees.every((b) => b.free)) return copyFree(frees);
   if (frees.some((b) => b.free)) return status('自由な位置の要素と、ふつうのボックスを一緒にはコピーできません', true);
-  const u = selectionUnit();
-  if (!u) return;
   const r = selectionRect();
-  let node;
-  if (u.kind === 'node') {
-    node = writtenNode(u.box);
-    if (typeof node === 'string') node = { text: node };
-  } else {
-    const { lca, kids, i0, i1 } = u;
-    const n = kids.length;
-    const ratio = Array.isArray(lca.node.ratio) && lca.node.ratio.length === n ? lca.node.ratio : Array(n).fill(1);
-    node = {
-      split: lca.node.split,
-      ...(lca.node.gap != null ? { gap: lca.node.gap } : {}),
-      ratio: ratio.slice(i0, i1 + 1),
-      children: kids.slice(i0, i1 + 1).map((k) => writtenNode(k)),
-    };
-  }
+  let node = frees.length ? pickSelection() : null;
+  if (node == null) return;
+  if (typeof node === 'string') node = { text: node };
   // クリップボードにも中の文字を入れておく。空のボックスに書いている途中の ⌘V（文字の貼り付けになる）で、
   // クリップボードの文字がこれと同じなら、ボックスごと貼り付ける
   const texts = [];
@@ -712,67 +698,33 @@ export function copySelection() {
   markCopiedBoxes(S.sel);
 }
 
+// 選んだボックスだけを、コピーした中身に置き換える（SPEC.md の「コピー・貼り付け」）
 export function pasteSelection() {
   if (S.clip?.free) return pasteFree();
-  const u = selectionUnit();
-  if (!u || !S.clip) return;
+  const boxes = (S.sel || []).map(findBox).filter(Boolean);
+  if (!boxes.length || !S.clip) return;
   const r = selectionRect();
   const same = (a, b) => Math.abs(a - b) <= Math.max(a, b) * 0.005;
   const unit = S.layout.unit;
-  if (u.kind !== 'node' && (!same(r.w, S.clip.w) || !same(r.h, S.clip.h))) {
-    return status(`大きさが違うので貼り付けられません（コピーしたもの ${fmt(S.clip.w)} × ${fmt(S.clip.h)} ${unit}、選択中 ${fmt(r.w)} × ${fmt(r.h)} ${unit}）`, true);
+  const less = (a, b) => a < b && !same(a, b);
+  if (boxes.length > 1 && (less(r.w, S.clip.w) || less(r.h, S.clip.h))) {
+    return status(`選んだ範囲が小さいので貼り付けられません（コピーしたもの ${fmt(S.clip.w)} × ${fmt(S.clip.h)} ${unit}、選択中 ${fmt(r.w)} × ${fmt(r.h)} ${unit}）`, true);
   }
-  const node = structuredClone(S.clip.node);
-  if (u.kind === 'node') {
-    const box = u.box;
-    if (!box.src || box.src.mode !== 'direct') return status('テンプレートの一部には貼り付けられません。', true);
-    const doc = S.files[box.src.file].doc;
-    const cur = getJS(doc, box.src.path);
-    // 貼り付け先の id は残す（CLI やテンプレートの fill が使う名前のため）
-    if (cur && typeof cur === 'object' && cur.id) node.id = cur.id;
-    // 貼り付け先のほうが大きければ、コピーしたときの大きさで左上に置き、残り（右・下）は空のボックスにする
-    let put = node;
-    const id = put.id;
-    delete put.id;
-    if (S.clip.w < r.w && !same(r.w, S.clip.w)) put = { split: 'cols', ratio: [round4(S.clip.w), round4(r.w - S.clip.w)], children: [put, {}] };
-    if (S.clip.h < r.h && !same(r.h, S.clip.h)) put = { split: 'rows', ratio: [`${round2(S.clip.h)}${unit}`, 1], children: [put, {}] };
-    if (id) put = { id, ...put };
-    replaceNode(doc, box.src.path, put);
-    setSel([]);
-    return fileChanged(box.src.file).then(() => status('貼り付けました'));
-  }
-  const done = replaceRange(u.lca, u.kids, u.i0, u.i1, node);
-  if (done && done.then) done.then(() => status('貼り付けました'));
-}
-
-// 分割 lca の i0〜i1 番目を、1 つのノードに置き換える（外側での大きさは、置き換える部分の合計）
-function replaceRange(lca, kids, i0, i1, node) {
-  if (!lca.src) return status('この範囲には貼り付けられません。', true);
-  const doc = S.files[lca.src.file].doc;
-  const path = lca.src.path;
-  const n = kids.length;
-  // テンプレートから来た枠では、展開した中身を書き戻す
-  const children = lca.src.mode === 'direct' ? getJS(doc, [...path, 'children']) : plain(lca.node.children || []);
-  if (!Array.isArray(children) || children.length !== n) return status('この範囲には貼り付けられません。', true);
-  const ratio = Array.isArray(lca.node.ratio) && lca.node.ratio.length === n ? [...lca.node.ratio] : Array(n).fill(1);
-  const subR = ratio.slice(i0, i1 + 1);
-  const u = S.layout.unit;
-  const gap = toUnit(lca.node.gap ?? 0, u);
-  let outer;
-  if (subR.every((x) => typeof x === 'number')) outer = subR.reduce((a, x) => a + x, 0);
-  else if (subR.every((x) => typeof x === 'string')) outer = `${Math.round((subR.reduce((a, x) => a + toUnit(x, u), 0) + gap * (subR.length - 1)) * 1000) / 1000}${u}`;
-  else {
-    // 比率と長さが混ざっているときは、いま画面に出ている長さで置き換える
-    const a = kids[i0].rect, b = kids[i1].rect;
-    const len = lca.node.split === 'cols' ? b.x + b.w - a.x : b.y + b.h - a.y;
-    outer = `${Math.round(len * 1000) / 1000}${u}`;
-  }
-  children.splice(i0, subR.length, node);
-  ratio.splice(i0, subR.length, outer);
-  setProp(doc, path, 'children', children);
-  setProp(doc, path, 'ratio', ratio);
+  // 貼り付け先のほうが大きければ、コピーしたときの大きさで左上に置き、残り（右・下）は空のボックスにする
+  let put = structuredClone(S.clip.node);
+  delete put.id;
+  if (less(S.clip.w, r.w)) put = { split: 'cols', ratio: [round4(S.clip.w), round4(r.w - S.clip.w)], children: [put, {}] };
+  if (less(S.clip.h, r.h)) put = { split: 'rows', ratio: [`${round2(S.clip.h)}${unit}`, 1], children: [put, {}] };
+  if (boxes.length > 1) return replaceSelection(put)?.then(() => status('貼り付けました'));
+  const box = boxes[0];
+  if (!box.src || box.src.mode !== 'direct') return status('テンプレートの一部には貼り付けられません。', true);
+  const doc = S.files[box.src.file].doc;
+  const cur = getJS(doc, box.src.path);
+  // 貼り付け先の id は残す（CLI やテンプレートの fill が使う名前のため）
+  if (cur && typeof cur === 'object' && cur.id) put = { id: cur.id, ...put };
+  replaceNode(doc, box.src.path, put);
   setSel([]);
-  return fileChanged(lca.src.file);
+  return fileChanged(box.src.file).then(() => status('貼り付けました'));
 }
 
 function groupWithBackground(lca, kids, i0, i1, bg) {
