@@ -105,6 +105,18 @@ const sized = (it, s = 1) => {
   return { ...it.node, x, y, w, h };
 };
 
+// 組の下になる画像：いちばん大きい画像で、ほかの画像の中心が、全部その中にあるもの。無ければ（画像が横に並んでいるなど）null
+function baseImage(items) {
+  const images = items.filter((it) => it.node.image != null);
+  if (!images.length) return null;
+  const area = (it) => it.rect.w * it.rect.h;
+  const im = images.reduce((a, b) => (area(b) > area(a) ? b : a));
+  if (im.rotate || im.node.background != null) return null;
+  const { x, y, w, h } = im.rect;
+  const on = ({ rect: r }) => r.x + r.w / 2 >= x && r.x + r.w / 2 <= x + w && r.y + r.h / 2 >= y && r.y + r.h / 2 <= y + h;
+  return images.every(on) ? im : null;
+}
+
 /**
  * 1 組を、1 つのボックスの設定にする
  * @param box { rect, node, frame }：frame は、いまのボックスの objects の基準（重ねた要素も画像も無ければ、ボックス全体）
@@ -112,8 +124,7 @@ const sized = (it, s = 1) => {
  */
 export function translateGroup(items, box, unit) {
   const old = Array.isArray(box.node?.objects) ? structuredClone(box.node.objects) : [];
-  const images = items.filter((it) => it.node.image != null);
-  const im = images.length === 1 && !images[0].rotate && images[0].node.background == null ? images[0] : null;
+  const im = baseImage(items);
   if (im) {
     const n = im.node;
     const F = im.image?.rect || im.rect;
