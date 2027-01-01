@@ -236,6 +236,7 @@ function syncSplits() {
 }
 // 乗せたら開く。ほかのアイコンで開いていたものは折りたたむ
 function enter(p) {
+  if (p !== pg && picking()) return;
   clearTimeout(closing);
   if (p !== pg) closeList();
   for (const q of pops()) q.classList.toggle('open', q === p);
@@ -264,9 +265,12 @@ function openList() {
   const w = list.offsetWidth;
   const x = Math.max(M, Math.min(innerWidth - M - w, r.left));
   list.style.left = `${x - r.left - pg.clientLeft}px`;
+  const grid = list.querySelector('.pl-grid');
   const on = list.querySelector('.on');
-  if (on) list.scrollTop = on.offsetTop - (list.clientHeight - on.offsetHeight) / 2;
+  if (on) grid.scrollTop = on.offsetTop - (grid.clientHeight - on.offsetHeight) / 2;
 }
+// 一覧で削除するページを選択しているか。選択している間は、カーソルが離れても一覧を閉じない
+const picking = () => !!list?.picking();
 function closeList() {
   list?.remove();
   list = null;
@@ -293,12 +297,16 @@ export function hideZoomPop() {
 // 離れたら、すぐアイコンに折りたたむ（バーをドラッグしている間は、外に出ても開いたまま）
 function fold(p) {
   if (dragging) return;
+  if (picking()) {
+    folded = true;
+    return;
+  }
   folded = true;
   // 一覧を開いているときは、少し外れただけで閉じないように、待ってから折りたたむ
   if (p === pg && list) {
     clearTimeout(closing);
     closing = setTimeout(() => {
-      if (pg.matches(':hover')) return;
+      if (pg.matches(':hover') || picking()) return;
       closeList();
       fold(pg);
     }, CLOSE);
@@ -318,6 +326,7 @@ function near(x, y) {
 function hideSoon() {
   clearTimeout(closing);
   closing = setTimeout(() => {
+    if (picking()) return;
     folded = false;
     if (dragging || onPop() || (last && near(last.x, last.y))) return;
     hideZoomPop();
@@ -329,7 +338,14 @@ function arm() {
   clearTimeout(waiting);
   if (ready && last && cur) waiting = setTimeout(() => last && (show(cur, last.x, last.y) || arm()), WAIT); // 出せなければ、止まっているあいだ、出せるようになるのを待つ
 }
-function onKey() {
+function onKey(e) {
+  if (list && ['Meta', 'Control', 'Shift', 'Alt'].includes(e.key)) return; // ⌘クリック・Shift クリックで選択できるように
+  // ページを選択しているときの Delete と Esc は、一覧の操作にする（図のボックスには効かせない）
+  if (picking() && ['Delete', 'Backspace', 'Escape'].includes(e.key)) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.key !== 'Escape') return e.repeat ? undefined : list.removePicked();
+  }
   hideZoomPop();
   ready = false;
 }
@@ -449,6 +465,7 @@ export function installZoomPop(doc) {
   }, true);
   // ボタンを離した・ホイールを回し終えたあとは、カーソルを動かさなくても、また待つ
   const again = (e) => {
+    if (picking()) return;
     hideZoomPop();
     if (e.buttons) return;
     last = { x: e.clientX, y: e.clientY };

@@ -89,19 +89,34 @@ function addSlide(dup) {
   return fileChanged('layout.yaml').then(() => status(`${at + 1}ページ目に${dup ? '複製したページ' : '新規ページ'}を追加しました（⌘Z で元に戻せます）`));
 }
 
-// いまのページを消す（1 ページしか無いときは消さない）。消したら、すぐ前のページ（先頭なら次のページ）を開く
-function deleteSlide() {
+// いまのページを消す
+const deleteSlide = () => deletePages([S.slideId]);
+// ページをまとめて消す（すべてのページは消さない）。いまのページが残るならそのまま、消えるなら、その前の残ったページ（無ければ後ろ）を開く。消したら true
+export async function deletePages(ids) {
+  // 設定欄に入力の途中なら、書き込んでから消す
+  const ae = document.activeElement;
+  if (ae && ae !== document.body && ae !== $('#frame')) ae.blur();
   const doc = S.files['layout.yaml']?.doc;
-  const list = getJS(doc, ['slides']);
-  if (!Array.isArray(list)) return status('layout.yaml に slides がありません', true);
-  if (list.length <= 1) return status('最後の 1 ページは削除できません', true);
-  const i = list.findIndex((x) => String(x?.id) === S.slideId);
-  if (i < 0) return status('このページは layout.yaml の slides にないため削除できません', true);
-  if (!confirm(`${i + 1}ページ目を削除しますか？（⌘Z で元に戻せます）`)) return;
-  doc.getIn(['slides']).items.splice(i, 1);
-  S.slideId = String(list[i > 0 ? i - 1 : 1]?.id);
-  setSel([]);
-  return fileChanged('layout.yaml').then(() => status(`${i + 1}ページ目を削除しました（⌘Z で元に戻せます）`));
+  const idsOf = () => (getJS(S.files['layout.yaml']?.doc, ['slides']) || []).map((x) => String(x?.id));
+  if (!Array.isArray(getJS(doc, ['slides']))) return status('layout.yaml に slides がありません', true);
+  const all = idsOf();
+  const nums = all.flatMap((id, i) => (ids.includes(id) ? [i + 1] : []));
+  if (!nums.length || nums.length < ids.length) return status('layout.yaml の slides にないページは削除できません', true);
+  if (nums.length >= all.length) return status(all.length === 1 ? '最後の 1 ページは削除できません' : 'すべてのページは削除できません', true);
+  const what = nums.length === 1 ? `${nums[0]}ページ目` : `${nums.length}ページ（${nums.join('、')}ページ目）`;
+  if (!confirm(`${what}を削除しますか？（⌘Z で元に戻せます）`)) return;
+  setSel([]); // 書いている途中の文字は、ページがあるうちに書き込む
+  const now = idsOf();
+  const cur = now.indexOf(S.slideId);
+  if (ids.includes(S.slideId)) {
+    S.slideId = now.slice(0, cur).reverse().find((id) => !ids.includes(id)) || now.slice(cur).find((id) => !ids.includes(id));
+    S.bgEdit = null;
+  }
+  const items = S.files['layout.yaml'].doc.getIn(['slides']).items;
+  for (let i = now.length - 1; i >= 0; i--) if (ids.includes(now[i])) items.splice(i, 1);
+  await fileChanged('layout.yaml');
+  status(`${nums.length === 1 ? `${nums[0]}ページ目` : `${nums.length}ページ`}を削除しました（⌘Z で元に戻せます）`);
+  return true;
 }
 
 const FRAME_CSS = `

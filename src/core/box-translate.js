@@ -12,6 +12,13 @@ const plainOf = (t) => String(t ?? '').replace(/<[^>]*>/g, '').replace(/\u200b/g
 const inkColor = (c) => ({ '#000000': 'black', '#000': 'black', black: 'black', '#ffffff': 'white', '#fff': 'white', white: 'white' })[String(c ?? '#000000').toLowerCase()] || null;
 const quoted = (t) => `文字「${t.length > 12 ? `${t.slice(0, 12)}…` : t}」`;
 
+// 文字が 2 つ以上あるときの理由。どれか 1 つだけを挙げず、全部を並べる
+function manyTexts(words) {
+  const names = words.map((q) => plainOf(q.node.text));
+  const len = names.find((t) => parseLen(t));
+  return `ボックスに入れられる文字は 1 つですが、${names.length} つあります：${names.slice(0, 4).map((t) => quoted(t).slice(2)).join('')}${names.length > 4 ? 'など' : ''}${len ? `。「${len}」は、すぐ下の横線と一緒にコピーするとスケールバーになります` : ''}`;
+}
+
 // 固定ボックスの設定で表せない線・図形・空のボックスの名前（文字なら null）
 function shapeName(it) {
   const n = it.node;
@@ -36,7 +43,7 @@ export function translateText(items) {
   const words = items.filter((it) => plainOf(it.node.text));
   const bad = words.filter((q) => !q.text || textFault(q));
   for (const q of bad) fails.push(`${textFault(q)}${quoted(plainOf(q.node.text))}`);
-  if (!bad.length) for (const q of words.slice(1)) fails.push(`2 つ目以降の${quoted(plainOf(q.node.text))}`);
+  if (!bad.length && words.length > 1) fails.push(manyTexts(words));
   if (!fails.length && !words.length) fails.push('文字のない要素');
   if (fails.length) return { fails: [...new Set(fails)] };
   return { pairs: [...textPairs(words[0]), ['align', words[0].text.align], ['valign', words[0].text.valign]] };
@@ -130,7 +137,7 @@ export function translateFree(items, unit) {
   const words = texts.filter((q) => !used.has(q));
   const bad = words.filter((q) => q.rotate || !q.text || (q !== im && (q.node.border || q.node.background)));
   for (const q of bad) fails.push(`${q.rotate ? '回転した' : q.text ? '枠線・背景のある' : ''}${quoted(plainOf(q.node.text))}`);
-  if (!bad.length && words.length > 1) for (const q of words.slice(1)) fails.push(quoted(plainOf(q.node.text)));
+  if (!bad.length && words.length > 1) fails.push(manyTexts(words));
   if (fails.length) return { fails: [...new Set(fails)] };
   const res = done();
   const w = words[0];

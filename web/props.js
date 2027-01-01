@@ -742,7 +742,7 @@ function pasteIntoBox() {
   if (box.src?.mode !== 'direct') return stop('テンプレートの一部のボックス');
   const image = S.clip.free.some((n) => n.image != null);
   const tr = image ? translateFree(S.clip.items, S.layout.unit) : translateText(S.clip.items);
-  if (tr.fails) return stop(`ボックスの設定で表せない要素があります。${tr.fails.join('、')}`);
+  if (tr.fails) return stop(`ボックスの設定で表せない要素があります。${tr.fails.join('。')}`);
   if ((tr.text || !image) && String(box.node?.text ?? '').replace(/<[^>]*>/g, '').trim()) return stop('コピーした文字と、ボックスにすでにある文字が重なります');
   return image ? putTranslated(box, tr) : putText(box, tr);
 }
