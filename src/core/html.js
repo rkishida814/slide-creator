@@ -193,13 +193,14 @@ const r4 = (v) => +v.toFixed(4);
 export function arrowGeom(e) {
   return lineGeom(e);
 }
+// 線・図形・スケールバーの光彩（影を重ねた近似）
+const glowFilter = (e, L, def) => (e.glow ? `filter:${[0.25, 0.5, 1].map((k) => `drop-shadow(0 0 ${L(e.glowU * k)} ${rgba(e.glow.color, e.glow.opacity, def)})`).join(' ')};` : '');
 function arrowSVG(e, L) {
   const R = e.rect;
   const { segs, heads } = lineGeom(e);
   const grad = parseGrad(e.color);
   const col = color(e.color);
-  const g = e.glow;
-  const filt = g ? `filter:${[0.25, 0.5, 1].map((k) => `drop-shadow(0 0 ${L(e.glowU * k)} ${rgba(g.color, g.opacity, '#ffff00')})`).join(' ')};` : '';
+  const filt = glowFilter(e, L, '#ffff00');
   const pts = (t) => t.map((p) => p.map(r4).join(',')).join(' ');
   return `<svg data-path="${esc(e.path)}" class="arw" xmlns="http://www.w3.org/2000/svg" viewBox="${r4(R.x)} ${r4(R.y)} ${r4(R.w)} ${r4(R.h)}" style="position:absolute;${pos(R, L)};overflow:visible;pointer-events:none;${filt}">`
     + (grad ? svgLine(e.color, e) : (segs.length ? `<path d="${segsPath(segs, r4)}" fill="none" stroke="${col}" stroke-width="${r4(e.wu)}" stroke-linecap="butt" stroke-linejoin="round"${e.dashU ? ` stroke-dasharray="${dashArray(e.wu, e.dashU)}"` : ''}/>` : '')
@@ -210,7 +211,7 @@ function arrowSVG(e, L) {
 // スケールバー：横の線と、その上の中央に長さの文字。光彩は、線は drop-shadow、文字は text-shadow で付ける
 function scalebarHTML(e, L) {
   const g = e.glow;
-  const filt = g ? `filter:${[0.25, 0.5, 1].map((k) => `drop-shadow(0 0 ${L(e.glowU * k)} ${rgba(g.color, g.opacity, '#ffffff')})`).join(' ')};` : '';
+  const filt = glowFilter(e, L, '#ffffff');
   const x = Math.min(e.x1, e.x2);
   const w = Math.abs(e.x2 - e.x1);
   const lh = e.sizeU * 1.2;
@@ -249,7 +250,7 @@ function renderElement(e, L, opts) {
     const ring = parseGrad(e.border?.color) ? svgRing(e.border.color, e.pts, e.wu, e.dashU) : '';
     const bd = ring ? null : e.border;
     const fl = parseGrad(e.fill) ? svgFill(e.fill) : { defs: '', paint: e.fill ? color(e.fill) : 'none' };
-    return `<svg ${data} class="shp" xmlns="http://www.w3.org/2000/svg" viewBox="${r4(R.x)} ${r4(R.y)} ${r4(R.w)} ${r4(R.h)}" preserveAspectRatio="none" style="position:absolute;${pos(R, L)};overflow:visible;pointer-events:none">${fl.defs}<polygon points="${e.pts.map((p) => p.map(r4).join(',')).join(' ')}" fill="${fl.paint}"${bd ? ` stroke="${color(bd.color)}" stroke-width="${+e.wu.toFixed(5)}" stroke-linejoin="miter" stroke-miterlimit="8"${e.dashU ? ` stroke-dasharray="${dashArray(e.wu, e.dashU)}"` : ''}` : ''}/>${ring}</svg>`;
+    return `<svg ${data} class="shp" xmlns="http://www.w3.org/2000/svg" viewBox="${r4(R.x)} ${r4(R.y)} ${r4(R.w)} ${r4(R.h)}" preserveAspectRatio="none" style="position:absolute;${pos(R, L)};overflow:visible;pointer-events:none;${glowFilter(e, L, '#ffffff')}">${fl.defs}<polygon points="${e.pts.map((p) => p.map(r4).join(',')).join(' ')}" fill="${fl.paint}"${bd ? ` stroke="${color(bd.color)}" stroke-width="${+e.wu.toFixed(5)}" stroke-linejoin="miter" stroke-miterlimit="8"${e.dashU ? ` stroke-dasharray="${dashArray(e.wu, e.dashU)}"` : ''}` : ''}/>${ring}</svg>`;
   }
   if (e.type === 'scalebar') return scalebarHTML(e, L);
   if (e.type === 'missing') return `<div ${data} class="missing" style="${pos(e.rect, L)}"></div>`;

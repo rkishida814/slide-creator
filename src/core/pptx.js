@@ -110,6 +110,7 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
           line: e.border && !ringed ? { color: hex(e.border.color, '000000'), width: e.border.width } : { type: 'none' },
           objectName: name,
         });
+        if (e.glow) (pres.__shapeGlows ||= {})[name] = e.glow;
         if (ringed) ring(slide, e, e.pts, `${name} 枠線`);
         else if (e.border) (pres.__lineStyles ||= {})[name] = { width: e.border.width, dash: e.border.dash, miter: true };
         if (g.kind === 'arrow') {

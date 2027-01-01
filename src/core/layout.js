@@ -111,7 +111,7 @@ function layoutFree(f, k, inh, ctx) {
     Object.defineProperties(box, { node: { value: f }, inherited: { value: inh }, style: { value: inh } });
     ctx.boxes.push(box);
     const bd = borderEl(f.border, rect, path, 'box', ctx);
-    const el = { type: 'shape', path, rect, geom, pts: shapePts(rect, geom), fill: f.fill && f.fill !== 'none' ? f.fill : null, border: bd?.border ?? null, wu: bd?.wu ?? 0, dashU: bd?.dashU ?? 0 };
+    const el = { type: 'shape', path, rect, geom, pts: shapePts(rect, geom), fill: f.fill && f.fill !== 'none' ? f.fill : null, border: bd?.border ?? null, wu: bd?.wu ?? 0, dashU: bd?.dashU ?? 0, ...shapeGlow(f.glow, ctx) };
     if (deg) Object.assign(el, { rot: deg, rotC: { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 } });
     ctx.elements.push(el);
     return;
@@ -136,6 +136,13 @@ function layoutFree(f, k, inh, ctx) {
 // 点線の間隔（pt）。書いていない・0 以下は実線（null）
 export const dashOf = (v) => (Number(v) > 0 ? Number(v) : null);
 // 枠線（border・image_border）。r の端を中心に、太さの半分ずつ内と外に広がる。太さが 0 なら無し
+// 図形・画像上の四角の光彩（書かない項目は、白・6 pt・不透明）。無ければ {}
+function shapeGlow(v, ctx) {
+  if (!v) return {};
+  const g = v === true ? {} : v;
+  const size = Number(g.size ?? 6);
+  return size > 0 ? { glow: { color: g.color ?? '#ffffff', size, opacity: Number(g.opacity ?? 1) }, glowU: convert(size, 'pt', ctx.unit) } : {};
+}
 function borderEl(b, r, path, of, ctx) {
   if (!b || typeof b !== 'object') return null;
   const width = Number(b.width ?? 1);
@@ -391,7 +398,7 @@ function layoutImage(node, rect, style, path, ctx) {
     if (!(q.w > 0 && q.h > 0)) return;
     const geom = shapeGeom('rect', undefined, q, NaN, NaN);
     const be = borderEl(m.border, q, path, 'mark', ctx);
-    ctx.elements.push({ type: 'shape', path, mark: i, rect: q, geom, pts: shapePts(q, geom), fill: m.fill && m.fill !== 'none' ? m.fill : null, border: be?.border ?? null, wu: be?.wu ?? 0, dashU: be?.dashU ?? 0 });
+    ctx.elements.push({ type: 'shape', path, mark: i, rect: q, geom, pts: shapePts(q, geom), fill: m.fill && m.fill !== 'none' ? m.fill : null, border: be?.border ?? null, wu: be?.wu ?? 0, dashU: be?.dashU ?? 0, ...shapeGlow(m.glow, ctx) });
   });
   // スケールバー：元画像の画素の位置を、表示している画像の位置に直して描く
   const sb = node.scalebar;

@@ -390,6 +390,7 @@ class Builder {
     if (!f) return;
     const g = kid(pr, 'prstGeom')?.a.prst;
     if ((g && g !== 'rect') || kid(pr, 'custGeom')) this.note('画像の形（角丸など）を四角に変換');
+    if (this.glow(pr)) this.note('画像の光彩を削除');
     this.image(wrap(f), kid(e, 'blipFill'), ctx.part, this.line([kid(pr, 'ln')], kid(e, 'style', 'lnRef')));
   }
 
@@ -450,6 +451,7 @@ class Builder {
     const plainLine = !ln || ln.a >= 0.995;
     if (fill.type === 'blip') {
       if (prst !== 'rect') this.note('画像の形（角丸など）を四角に変換');
+      if (glow) this.note('画像の光彩を削除');
       this.image(f, fill.el, fill.part, ln);
       if (text) this.textItem(f, text, [0, 0, 0, 0]);
       return;
@@ -457,9 +459,10 @@ class Builder {
     const paint = fill.type === 'none' ? null : fill.type === 'grad' ? this.gradText.bind(this, fill) : () => fill.c;
     if (prst === 'rect' && opaque(fill) && plainLine) {
       const look = { ...(paint ? { fill: paint() } : {}), ...(ln ? { border: this.border(ln) } : {}) };
-      // 文字の向きが図形と違うとき（縦書きなど）は、図形と文字を別々に置く
-      if (text && (!text.turn || (!paint && !ln))) return this.textItem(f, text, [0, 0, 0, 0], { ...(look.fill ? { background: look.fill } : {}), ...(ln ? { border: look.border } : {}) });
-      if (paint || ln) this.free.push({ shape: 'rect', ...this.place(f), ...look });
+      const lit = glow && (paint || ln) ? { glow } : {};
+      // 文字の向きが図形と違うとき（縦書きなど）と、図形に光彩があるときは、図形と文字を別々に置く
+      if (text && !lit.glow && (!text.turn || (!paint && !ln))) return this.textItem(f, text, [0, 0, 0, 0], { ...(look.fill ? { background: look.fill } : {}), ...(ln ? { border: look.border } : {}) });
+      if (paint || ln) this.free.push({ shape: 'rect', ...this.place(f), ...look, ...lit });
       if (text) this.textItem(f, text, [0, 0, 0, 0]);
       return;
     }
@@ -473,7 +476,7 @@ class Builder {
         shape: 'arrow', ...this.place(f), dir,
         head: this.len(Math.min(L, ((av.adj2 ?? 50000) / 100000) * Math.min(f.w, f.h))),
         shaft: this.len(Math.min(1, (av.adj1 ?? 50000) / 100000) * T),
-        ...(paint ? { fill: paint() } : {}), ...(ln ? { border: this.border(ln) } : {}),
+        ...(paint ? { fill: paint() } : {}), ...(ln ? { border: this.border(ln) } : {}), ...(glow ? { glow } : {}),
       });
       return;
     }
@@ -488,8 +491,9 @@ class Builder {
       if (text) this.textItem(f, text, geom.inset);
       return;
     }
-    const m = ln ? ln.width / 2 : 0; // 線の太さの半分だけ、枠の外に出る
-    const src = this.fileKey(`svg${JSON.stringify([geom.d, fill, ln, w, h, f.fh, f.fv])}`, { svg: svgOf(geom.d, fill, ln, w, h, m, f.fh, f.fv) });
+    const gl = glow && { ...glow, size: glow.size / this.k }; // 絵の中の長さは、スライドの倍率を掛ける前の pt
+    const m = (ln ? ln.width / 2 : 0) + (gl ? gl.size : 0); // 線の太さの半分と光彩だけ、枠の外に出る
+    const src = this.fileKey(`svg${JSON.stringify([geom.d, fill, ln, w, h, f.fh, f.fv, gl])}`, { svg: svgOf(geom.d, fill, ln, w, h, m, f.fh, f.fv, gl) });
     const big = { ...f, w: f.w + 2 * m * EMU_PT, h: f.h + 2 * m * EMU_PT };
     const pic = { image: src, fit: 'stretch', image_padding: 0 };
     if (text && !text.turn) this.textItem(big, text, geom.inset.map((v) => v + m), pic);
@@ -840,8 +844,9 @@ function autoNum(n, type = 'arabicPeriod') {
   return `${/ParenBoth$/.test(type) ? `(${s})` : /ParenR$/.test(type) ? `${s})` : /Plain$/.test(type) ? s : `${s}.`} `;
 }
 
-// 図形の絵（SVG）。長さは pt。m：線の太さの分の余白
-function svgOf(paths, fill, ln, w, h, m, fh, fv) {
+// 図形の絵（SVG）。長さは pt。m：線の太さと光彩の分の余白。
+// 光彩は、薄い線を太さを変えて重ねて描く（SVG のぼかしは、PowerPoint では表示されないため）
+function svgOf(paths, fill, ln, w, h, m, fh, fv, glow) {
   const [W, H] = [w + 2 * m, h + 2 * m];
   const n = (v) => +v.toFixed(3);
   let defs = '';
@@ -857,7 +862,12 @@ function svgOf(paths, fill, ln, w, h, m, fh, fv) {
     paint = 'fill="url(#g)"';
   }
   const stroke = ln ? `stroke="${ln.c}" stroke-width="${n(ln.width)}" stroke-linejoin="round"${ln.a < 1 ? ` stroke-opacity="${n(ln.a)}"` : ''}${ln.dash ? ` stroke-dasharray="${n(ln.width * 3)} ${n(ln.dash)}"` : ''}` : '';
-  const body = paths.filter((p) => p.d).map((p) => `<path d="${p.d}" ${p.fill ? paint : 'fill="none"'} fill-rule="evenodd" ${p.stroke ? stroke : ''}/>`).join('');
+  const N = 10;
+  const each = glow ? 1 - (1 - Math.min(1, glow.opacity) * 0.9) ** (1 / N) : 0;
+  const halo = glow
+    ? Array.from({ length: N }, (_, i) => paths.filter((p) => p.d).map((p) => `<path d="${p.d}" fill="none" stroke="${glow.color}" stroke-opacity="${n(each)}" stroke-linejoin="round" stroke-width="${n((ln ? ln.width : 0) + (2 * glow.size * (N - i)) / N)}"/>`).join('')).join('')
+    : '';
+  const body = halo + paths.filter((p) => p.d).map((p) => `<path d="${p.d}" ${p.fill ? paint : 'fill="none"'} fill-rule="evenodd" ${p.stroke ? stroke : ''}/>`).join('');
   // 画像としての大きさは 300 dpi にする（表示の大きさに対して粗いという注意を出さないため）
   const px = (v) => Math.max(1, Math.round((v / 72) * 300));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${px(W)}" height="${px(H)}" viewBox="0 0 ${n(W)} ${n(H)}" preserveAspectRatio="none">${defs ? `<defs>${defs}</defs>` : ''}<g transform="translate(${n(fh ? m + w : m)} ${n(fv ? m + h : m)}) scale(${fh ? -1 : 1} ${fv ? -1 : 1})">${body}</g></svg>`;

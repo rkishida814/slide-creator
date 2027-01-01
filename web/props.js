@@ -160,7 +160,7 @@ function renderPropsInner() {
     return;
   }
   if (box.kind === 'shape') {
-    el.append(h('p', 'meta', SHAPE_LABEL[box.geom.kind]), freeSizeLine(box), h('p', 'note', '塗りと枠線は、図形の横の書式パネルで変更できます。'));
+    el.append(h('p', 'meta', SHAPE_LABEL[box.geom.kind]), freeSizeLine(box), glowLine(box.node?.glow, (v) => edit(box, 'glow', v)), h('p', 'note', '塗りと枠線は、図形の横の書式パネルで変更できます。'));
     return;
   }
   // ボックスの大きさ（幅・高さ）だけを 1 行で出す。文字・画像・余白などは、プレビューのボックスと書式パネルで変える
@@ -183,6 +183,15 @@ function renderPropsInner() {
   );
   el.append(line);
   if (Array.isArray(node.image_marks) && node.image_marks.length) el.append(markFields(box, node));
+}
+// 図形・画像上の四角の光彩を 1 行で（書かない項目は、白・6 pt・不透明）
+function glowLine(glow, write) {
+  const line = h('div', 'box-line');
+  const g = glow ? (glow === true ? {} : plain(glow)) : null;
+  const set = (o) => write({ color: '#ffffff', size: 6, opacity: 1, ...g, ...o });
+  line.append(checkEl(' 光彩', !!g, (on) => (on ? set({}) : write(undefined))));
+  if (g) line.append(numEl(g.size ?? 6, '', (v) => +v > 0 && set({ size: +v })), h('span', null, 'pt'), swatchEl(g.color ?? '#ffffff', (v) => set({ color: v || '#ffffff' })));
+  return line;
 }
 // テキストボックスの幅・高さを 1 行で
 function freeSizeLine(box) {
@@ -1453,7 +1462,7 @@ function markFields(box, node) {
   const wrap = h('div');
   const marks = Array.isArray(node.image_marks) ? plain(node.image_marks) : [];
   const write = (list) => editMany(box, [['image_marks', list.length ? list : undefined]]);
-  const set = (i, o) => write(marks.map((m, k) => (k === i ? { ...m, ...o } : m)));
+  const set = (i, o) => write(marks.map((m, k) => (k === i ? Object.fromEntries(Object.entries({ ...m, ...o }).filter(([, v]) => v !== undefined)) : m)));
   const num = (i, k) => numEl(Math.round(marks[i][k] * 1000) / 10, '', (v) => Number.isFinite(+v) && v !== '' && (k === 'x' || k === 'y' || +v > 0) && set(i, { [k]: Math.round(+v * 1000) / 1e5 }), 0.5);
   const line = (...parts) => {
     const d = h('div', 'box-line');
@@ -1467,6 +1476,7 @@ function markFields(box, node) {
       line('横', num(i, 'x'), '縦', num(i, 'y'), '%'),
       line('幅', num(i, 'w'), '高さ', num(i, 'h'), '%'),
       line('枠線', numEl(bd.width ?? (m.border ? 1 : 0), '', (v) => +v >= 0 && set(i, { border: { ...bd, width: +v } }), 0.5), 'pt', swatchEl(bd.color ?? '#000000', (v) => set(i, { border: { width: 1, ...bd, color: v || '#000000' } })), btn('四角を削除', () => write(marks.filter((_, k) => k !== i)))),
+      glowLine(m.glow, (v) => set(i, { glow: v })),
     );
   });
   return wrap;

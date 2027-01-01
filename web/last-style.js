@@ -4,7 +4,7 @@
 //   文字 … 文字も文字の設定も無いボックス（「T」で置いた直後のものも）に、初めて文字を書く・書式を変えるときに書く。
 //   枠線 … 枠線の無いものに、新しく付けるときに使う。
 //   スケールバー … スケールバーの無い画像に、新しく付けるときに使う（見た目と、画像のどの隅からどれだけ離れているか）。
-//   図形（ブロック矢印・四角）の塗りと枠線 … 新しく描く図形に書く。
+//   図形（ブロック矢印・四角）の塗り・枠線・光彩 … 新しく描く図形に書く。
 // すでに設定のあるものは書き換えない。layout.yaml の editor.last_use に書く（editor-prefs.js）。
 import { ARROW_DEFAULT, SHAPE_FILL, dashOf, hasBoxText } from '../src/core/layout.js';
 import { sbSpotOf, sbStyle } from '../src/core/scalebar.js';
@@ -52,7 +52,7 @@ export function noteUse(box, pairs) {
     return remember({ line });
   }
   if (box.kind === 'shape') {
-    if (keys.includes('fill') || keys.includes('border')) remember({ shape: { fill: node.fill, border: node.border } });
+    if (['fill', 'border', 'glow'].some((k) => keys.includes(k))) remember({ shape: { fill: node.fill, border: node.border, glow: node.glow } });
     return;
   }
   for (const k of BORDER_KEYS) {
@@ -86,8 +86,8 @@ export function lineNext(kind) {
 
 // 新しく描く図形に書く塗りと枠線
 export function shapeNext() {
-  const { fill, border } = S.lastUse?.shape || { fill: SHAPE_FILL };
-  return { ...(fill ? { fill } : {}), ...(border ? { border: plain(border) } : {}) };
+  const { fill, border, glow } = S.lastUse?.shape || { fill: SHAPE_FILL };
+  return { ...(fill ? { fill } : {}), ...(border ? { border: plain(border) } : {}), ...(glow ? { glow: plain(glow) } : {}) };
 }
 
 // 文字も文字の設定も無いボックスか

@@ -103,7 +103,9 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
       else if (k === 'image_marks') {
         // 位置とサイズは画像に対する割合なので、枠線の太さだけを変える
         for (const m of YAML.isSeq(v) ? v.items : []) {
-          const bd = YAML.isMap(m) ? m.get('border', true) : null;
+          if (!YAML.isMap(m)) continue;
+          glow(m);
+          const bd = m.get('border', true);
           if (!YAML.isMap(bd)) continue;
           pt(bd, 'width', 1);
           pt(bd, 'dash');
@@ -150,7 +152,7 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
       return;
     }
     if (place === 'free') {
-      if (js.shape != null) return;
+      if (js.shape != null) return void glow(node);
       if (js.w == null) setLen(node, 'w', r4(5 * unitK * kx));
       if (js.h == null) setLen(node, 'h', r4(2 * unitK * ky));
     }

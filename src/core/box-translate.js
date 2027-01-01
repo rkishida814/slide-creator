@@ -121,7 +121,7 @@ export function translateFree(items, unit) {
         continue;
       }
       const q = it.rect;
-      marks.push({ x: r5(X(q.x)), y: r5(Y(q.y)), w: r5((q.w / R.w) * (r - l)), h: r5((q.h / R.h) * (b - t)), ...(n.fill ? { fill: n.fill } : {}), ...(n.border ? { border: structuredClone(n.border) } : {}) });
+      marks.push({ x: r5(X(q.x)), y: r5(Y(q.y)), w: r5((q.w / R.w) * (r - l)), h: r5((q.h / R.h) * (b - t)), ...(n.fill ? { fill: n.fill } : {}), ...(n.border ? { border: structuredClone(n.border) } : {}), ...(n.glow ? { glow: structuredClone(n.glow) } : {}) });
     } else if (shapeName(it)) fails.push(shapeName(it));
   }
   if (marks.length) pairs.set('image_marks', marks);

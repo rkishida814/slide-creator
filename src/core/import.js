@@ -56,14 +56,15 @@ export function importLayout(sub, opts) {
   const used = new Set(opts.usedIds || []);
   const dropped = [];
 
+  const glowBy = (v) => {
+    const g = v === true ? {} : v;
+    return { ...g, size: r2((g.size ?? 6) * k) };
+  };
   const fontOf = (f) => {
     if (!f || typeof f !== 'object') return f;
     const o = { ...f };
     if (o.size != null) o.size = r2(o.size * k);
-    if (o.glow && k !== 1) {
-      const g = o.glow === true ? {} : o.glow;
-      o.glow = { ...g, size: r2((g.size ?? 6) * k) };
-    }
+    if (o.glow && k !== 1) o.glow = glowBy(o.glow);
     return o;
   };
   const bgOf = (bg) => {
@@ -95,7 +96,7 @@ export function importLayout(sub, opts) {
     if (o.background != null) o.background = bgOf(o.background);
     const lineOf = (b) => ({ ...b, width: r2((b.width ?? 1) * k), ...(b.dash ? { dash: r2(b.dash * k) } : {}) });
     for (const b of ['border', 'image_border']) if (o[b]) o[b] = lineOf(o[b]);
-    if (Array.isArray(o.image_marks)) o.image_marks = o.image_marks.map((m) => (m?.border ? { ...m, border: lineOf(m.border) } : m));
+    if (Array.isArray(o.image_marks)) o.image_marks = o.image_marks.map((m) => ({ ...m, ...(m?.border ? { border: lineOf(m.border) } : {}), ...(m?.glow ? { glow: glowBy(m.glow) } : {}) }));
     if (o.font) o.font = fontOf(o.font);
     if (o.para_space != null) o.para_space = r2(o.para_space * k);
     if (o.text_bg && typeof o.text_bg === 'object' && o.text_bg.margin != null) o.text_bg = { ...o.text_bg, margin: len(o.text_bg.margin) };
