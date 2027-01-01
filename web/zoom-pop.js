@@ -1,4 +1,4 @@
-// カーソルを図の上に 0.3 秒止めると、近くに薄い虫眼鏡を出す。乗せると小さなバーになり、ドラッグで図を拡大・縮小する。
+// カーソルをプレビューの上（スライドの外側の余白も含む）に 0.3 秒止めると、近くに薄い虫眼鏡を出す。乗せると小さなバーになり、ドラッグで図を拡大・縮小する。
 // 同時に、カーソルの左上にページのアイコンも出す。乗せると「前のページ」「次のページ」のボタンになり、続けて押せる。
 // その左の「▾」を押すと、サムネイル付きのページの一覧を開く。
 // 右上には道具のアイコンを出す。乗せると、矩形選択（乗せると、下に固定ボックスも選ぶもの）・テキストボックス・画像ボックス・線（乗せると、下に直線・矢印・曲線）・
@@ -334,7 +334,7 @@ function onKey() {
   ready = false;
 }
 
-// その場所で出してよいか：図の外・道具を使っている間・カーソルを入れて書いている文字の上・つかんで動かせるものの上では出さない
+// その場所で出してよいか（スライドの外側の余白でも出す）：道具を使っている間・カーソルを入れて書いている文字の上・つかんで動かせるものの上では出さない
 function allowed(doc, x, y) {
   if (S.tool || S.curveDraw || !S.view || document.querySelector('dialog[open]')) return false;
   const ae = doc.activeElement;
@@ -342,8 +342,7 @@ function allowed(doc, x, y) {
     const q = ae.getBoundingClientRect();
     if (x >= q.left && x <= q.right && y >= q.top && y <= q.bottom) return false;
   }
-  const r = doc.querySelector('section.slide')?.getBoundingClientRect();
-  if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+  if (!doc.querySelector('section.slide')) return false;
   const c = doc.body.classList;
   if (doc.body.style.cursor || ['axis-l', 'axis-b', 'axis-no'].some((k) => c.contains(k))) return false;
   const t = doc.elementFromPoint(x, y);
