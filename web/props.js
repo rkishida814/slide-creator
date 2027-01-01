@@ -698,9 +698,35 @@ export function copySelection() {
   markCopiedBoxes(S.sel);
 }
 
+// 自由配置の画像を固定ボックスに入れるときに、画像と一緒に写す設定。どれも画像そのものに付くもの
+// （位置・サイズ・rotate・余白・枠線・背景・文字は、ボックスのものなので写さない）
+const IMAGE_OWN_KEYS = ['image', 'crop', 'crop_rotate', 'scalebar', 'image_rotate', 'image_flip', 'image_cutout', 'image_brightness', 'image_contrast', 'image_transparency', 'graph_fixed', 'graph_fixed_plot', 'graph_fixed_plot_w', 'graph_fixed_margins', 'graph_fixed_out'];
+// コピーしたものが、自由配置の画像 1 つ（文字なし）なら、固定ボックスに書く [項目, 値] の並び。でなければ null。
+// 画像に付いていない設定は undefined にして、ボックスに前からある画像の設定を消す
+export function clipImagePairs(nodes) {
+  const n = nodes?.length === 1 ? nodes[0] : null;
+  if (!n || n.image == null || n.arrow || n.shape) return null;
+  if (String(n.text ?? '').replace(/<[^>]*>/g, '').trim()) return null;
+  return [...IMAGE_OWN_KEYS.map((k) => [k, n[k] != null ? structuredClone(n[k]) : undefined]), ['image_align', undefined], ['image_valign', undefined], ['image_keep_box', true]];
+}
+// 選んでいるのが固定ボックス 1 つのときだけ、コピーした画像をその中に入れる。入れる相手でなければ null
+function pasteImageInto() {
+  const box = !freeOnly() && (S.sel || []).length === 1 ? findBox(S.sel[0]) : null;
+  const pairs = box && !box.free && ['empty', 'text', 'image'].includes(box.kind) ? clipImagePairs(S.clip.free) : null;
+  if (!pairs) return null;
+  if (box.src?.mode !== 'direct') return status('テンプレートの一部には貼り付けられません。', true) || true;
+  return Promise.resolve(editMany(box, pairs)).then(() => {
+    if (findBox(box.path)) {
+      select(box.path);
+      startInline({ focus: false });
+    }
+    status('画像をボックスに貼り付けました（⌘Z で元に戻せます）');
+  });
+}
+
 // 選んだボックスだけを、コピーした中身に置き換える（SPEC.md の「コピー・貼り付け」）
 export function pasteSelection() {
-  if (S.clip?.free) return pasteFree();
+  if (S.clip?.free) return pasteImageInto() || pasteFree();
   const boxes = (S.sel || []).map(findBox).filter(Boolean);
   if (!boxes.length || !S.clip) return;
   const r = selectionRect();

@@ -16,7 +16,7 @@ import { isImageBox } from './free-layout.js';
 import { pref, setPref } from './editor-prefs.js';
 import { arrowEl, setLineKind, HEAD_OPTS, HEAD_SIZE_OPTS, isFreeText, rotField } from './canvas-ops.js';
 import { plain, redo, undo, edit, editOne, fileChanged, editMany } from './history-split.js';
-import { pickImageFile, pasteFree, pasteSelection, copySelection, pickBtn, setBoxImage, adjMenuContent, turnImage, padValue, setGraphFixed, INSET_LABEL, insetPairs } from './props.js';
+import { pickImageFile, pasteSelection, copySelection, pickBtn, setBoxImage, adjMenuContent, turnImage, padValue, setGraphFixed, INSET_LABEL, insetPairs } from './props.js';
 import { ALIGN_ICONS, textFormat } from './align.js';
 import { textNext, textNextPairs, isTextKey, borderNext } from './last-style.js';
 import { gradField, paintCSS } from './gradient-ui.js';
@@ -659,8 +659,10 @@ function textCtl(opts, onCommit) {
     // コピーした自由な位置のテキストボックスは、書く欄にカーソルがあっても、文字ではなくボックスとして貼る
     // （クリップボードの文字が、コピーしたときのものと同じとき。ほかで文字をコピーしたなら、ふつうの文字の貼り付け）
     if (S.clip?.free && (S.clip.plain == null || plainIn === S.clip.plain)) {
-      select(null);
-      return pasteFree();
+      const path = S.inline?.path;
+      select(null); // 書く欄を閉じてから貼る
+      if (path) setSel([path]); // 画像 1 つなら、このボックスの中に入れる
+      return pasteSelection();
     }
     // コピーしたボックスを、空のボックスに貼る（クリックで書く欄が開いているので、⌘V がここに来る）
     if (S.clip && S.inline && (S.clip.plain == null || plainIn === S.clip.plain) && !ed.textContent.replace(/[\u200b\s]/g, '')) {
