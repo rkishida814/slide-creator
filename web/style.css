@@ -700,3 +700,10 @@ label:has(> .hm) { display: inline-flex; align-items: center; gap: 4px; }
 .grad-tiles { position: fixed; z-index: 80; display: none; grid-template-columns: repeat(3, 40px); gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.2); }
 .grad-dir.open .grad-tiles { display: grid; }
 .grad-tiles .grad-tile { width: 40px; height: 30px; }
+
+/* 短い確認のダイアログ */
+.ask-dialog { width: 400px; max-width: calc(100vw - 32px); box-sizing: border-box; border: 0; border-radius: 10px; padding: 18px 20px; box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
+.ask-dialog h3 { margin: 0 0 10px; font-size: 16px; }
+.ask-dialog p { margin: 0 0 8px; font-size: 14px; line-height: 1.6; }
+.ask-dialog .ask-note { color: var(--muted); font-size: 12.5px; }
+.ask-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }

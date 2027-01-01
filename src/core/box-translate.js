@@ -1,5 +1,5 @@
 // 自由配置の要素の並び（画像 1 つと、その上の文字・線・四角）を、固定ボックスの変数だけで表す（SPEC.md の「コピー・貼り付け」）。
-//   画像 → image・crop など ／ 長さの文字と横線 → scalebar ／ 四角 → image_marks ／ ほかの文字 1 つ → text・font・align・valign・padding
+//   画像 → image・crop など ／ 長さの文字と横線 → scalebar（利用者が確認したときだけ）／ 四角 → image_marks ／ ほかの文字 1 つ → text・font・align・valign・padding
 // 表せないものが 1 つでもあれば、何も変えずに、その名前を返す。ファイルにも画面にも依存しない。
 import { parseLen, sbRelXY } from './scalebar.js';
 import { convert } from './units.js';
@@ -16,7 +16,7 @@ const quoted = (t) => `文字「${t.length > 12 ? `${t.slice(0, 12)}…` : t}」
 function manyTexts(words) {
   const names = words.map((q) => plainOf(q.node.text));
   const len = names.find((t) => parseLen(t));
-  return `ボックスに入れられる文字は 1 つですが、${names.length} つあります：${names.slice(0, 4).map((t) => quoted(t).slice(2)).join('')}${names.length > 4 ? 'など' : ''}${len ? `。「${len}」は、すぐ下の横線と一緒にコピーするとスケールバーになります` : ''}`;
+  return `ボックスに入れられる文字は 1 つですが、${names.length} つあります：${names.slice(0, 4).map((t) => quoted(t).slice(2)).join('')}${names.length > 4 ? 'など' : ''}${len ? `。「${len}」は、すぐ下の横線と一緒にコピーすると、スケールバーに変換できます` : ''}`;
 }
 
 // 固定ボックスの設定で表せない線・図形・空のボックスの名前（文字なら null）
@@ -58,7 +58,8 @@ function inkRect({ inner: q, align, valign, w, h }) {
 /**
  * @param items [{ node, image, text, line, rect, rotate }]：コピーしたときの設定（node）と、スライドの上の位置
  *   image: { rect, crop, natural }（表示している範囲）, text: { inner, align, valign, w, h, wrapped, size, line_height, para_space }, line: 点の列
- * @returns { pairs, text, over } か { fails: [名前, …] }
+ * @returns { pairs, text, over, bar } か { fails: [名前, …] }。bar：スケールバーの候補にした文字（無ければ null）。
+ *   bar があるときの pairs は、候補をスケールバーに変換した形。利用者に確かめてから使うこと
  */
 export function translateFree(items, unit) {
   const fails = [];
@@ -70,7 +71,8 @@ export function translateFree(items, unit) {
   const texts = items.filter((it) => plainOf(it.node.text));
   const G = im.image;
   const pairs = new Map(IMAGE_OWN_KEYS.map((k) => [k, n0[k] != null ? structuredClone(n0[k]) : undefined]));
-  const done = () => ({ pairs: [...pairs, ['image_align', undefined], ['image_valign', undefined], ['image_keep_box', undefined]], text: null, over: null });
+  const bars = []; // スケールバーの候補
+  const done = () => ({ pairs: [...pairs, ['image_align', undefined], ['image_valign', undefined], ['image_keep_box', undefined]], text: null, over: null, bar: bars.length ? plainOf(bars[0].lab.node.text) : null });
   if (!rest.length && !texts.length) return done();
   if (!G) return { fails: ['読み込めない画像'] };
   if (/\.ya?ml$/i.test(String(n0.image))) return { fails: ['グラフに重ねた要素'] };
@@ -82,9 +84,8 @@ export function translateFree(items, unit) {
   const tol = Math.max(R.w, R.h) * 0.01;
   const inside = (q) => q.x >= R.x - tol && q.y >= R.y - tol && q.x + q.w <= R.x + R.w + tol && q.y + q.h <= R.y + R.h + tol;
 
-  // スケールバー：矢じりの無い横線と、そのすぐ上の、長さを書いた文字
+  // スケールバーの候補：矢じりの無い横線と、そのすぐ上の、長さを書いた文字
   const used = new Set();
-  const bars = [];
   for (const it of rest) {
     const p = it.line;
     if (!p || p.length !== 2 || it.node.curve || it.node.head !== 'none' || it.node.dash) continue;

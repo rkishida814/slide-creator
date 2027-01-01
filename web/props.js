@@ -744,7 +744,41 @@ function pasteIntoBox() {
   const tr = image ? translateFree(S.clip.items, S.layout.unit) : translateText(S.clip.items);
   if (tr.fails) return stop(`ボックスの設定で表せない要素があります。${tr.fails.join('。')}`);
   if ((tr.text || !image) && String(box.node?.text ?? '').replace(/<[^>]*>/g, '').trim()) return stop('コピーした文字と、ボックスにすでにある文字が重なります');
-  return image ? putTranslated(box, tr) : putText(box, tr);
+  if (!image) return putText(box, tr);
+  if (!tr.bar) return putTranslated(box, tr);
+  // スケールバーかどうかは、利用者が決める
+  return askScalebar(tr.bar).then((ok) => {
+    const b = findBox(box.path);
+    if (ok && b) return putTranslated(b, tr);
+    status('貼り付けをキャンセルしました');
+    return true;
+  });
+}
+// 長さの文字と横線を、スケールバーに変換するかを確かめる。「変換」を押したときだけ true
+function askScalebar(label) {
+  return new Promise((done) => {
+    const d = h('dialog', 'ask-dialog');
+    const no = h('button', '', 'キャンセル');
+    const yes = h('button', 'primary', '変換');
+    no.type = yes.type = 'button';
+    const foot = h('div', 'ask-foot');
+    foot.append(no, yes);
+    d.append(
+      h('h3', '', 'スケールバーに変換'),
+      h('p', '', `「${label}」と横線を、画像のスケールバーに変換しますか？`),
+      h('p', 'ask-note', `変換すると、横線の長さを ${label} として、画像に縮尺を設定します。固定ボックスには線を入れられないため、変換しない場合は貼り付けを中止します。`),
+      foot,
+    );
+    no.addEventListener('click', () => d.close());
+    yes.addEventListener('click', () => d.close('ok'));
+    d.addEventListener('close', () => {
+      d.remove();
+      done(d.returnValue === 'ok');
+    });
+    document.body.append(d);
+    d.showModal();
+    no.focus();
+  });
 }
 async function putText(box, tr) {
   await editMany(box, tr.pairs);
