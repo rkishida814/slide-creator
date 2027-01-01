@@ -30,7 +30,7 @@ export function renderSlideTabs() {
   el.innerHTML = '';
   const slides = S.layout?.slides || [];
   if (!slides.length) return;
-  const sel = selectEl([...slides.map((s, i) => [s.id, `${i + 1}ページ`]), ['__add', '＋ 新しいページを追加'], ['__dup', '＋ このページを複製して追加'], ...(slides.length > 1 ? [['__del', '－ このページを削除']] : [])], S.slideId, (v) => {
+  const sel = selectEl([...slides.map((s, i) => [s.id, `${i + 1}ページ`]), ['__add', '＋ 新規ページを追加'], ['__dup', '＋ このページを複製して追加'], ...(slides.length > 1 ? [['__del', '－ このページを削除']] : [])], S.slideId, (v) => {
     if (v === '__add' || v === '__dup' || v === '__del') {
       sel.value = S.slideId;
       return v === '__del' ? deleteSlide() : addSlide(v === '__dup');
@@ -85,7 +85,7 @@ function addSlide(dup) {
   doc.getIn(['slides']).items.splice(at, 0, doc.createNode(slide));
   S.slideId = id;
   setSel([]);
-  return fileChanged('layout.yaml').then(() => status(`${at + 1}ページ目に${dup ? 'このページの複製' : '新しいページ'}を追加しました（⌘Z で戻せます）`));
+  return fileChanged('layout.yaml').then(() => status(`${at + 1}ページ目に${dup ? '複製したページ' : '新規ページ'}を追加しました（⌘Z で元に戻せます）`));
 }
 
 // いまのページを消す（1 ページしか無いときは消さない）。消したら、すぐ前のページ（先頭なら次のページ）を開く
@@ -93,14 +93,14 @@ function deleteSlide() {
   const doc = S.files['layout.yaml']?.doc;
   const list = getJS(doc, ['slides']);
   if (!Array.isArray(list)) return status('layout.yaml に slides がありません', true);
-  if (list.length <= 1) return status('ページが 1 つしか無いので削除できません', true);
+  if (list.length <= 1) return status('最後の 1 ページは削除できません', true);
   const i = list.findIndex((x) => String(x?.id) === S.slideId);
-  if (i < 0) return status('このページは layout.yaml の slides に無いので削除できません', true);
-  if (!confirm(`${i + 1}ページ目を削除しますか？（⌘Z で戻せます）`)) return;
+  if (i < 0) return status('このページは layout.yaml の slides にないため削除できません', true);
+  if (!confirm(`${i + 1}ページ目を削除しますか？（⌘Z で元に戻せます）`)) return;
   doc.getIn(['slides']).items.splice(i, 1);
   S.slideId = String(list[i > 0 ? i - 1 : 1]?.id);
   setSel([]);
-  return fileChanged('layout.yaml').then(() => status(`${i + 1}ページ目を削除しました（⌘Z で戻せます）`));
+  return fileChanged('layout.yaml').then(() => status(`${i + 1}ページ目を削除しました（⌘Z で元に戻せます）`));
 }
 
 const FRAME_CSS = `
@@ -764,7 +764,7 @@ function setupFrame() {
       for (const b of sl.shifted || []) shiftBox(b, 0, 0);
       if (!plan) {
         sl.d = 0;
-        return status(`${sl.axis === 'x' ? '左右' : '上下'}に動かせません：${slideWhyNot(S.sel, sl.axis === 'x' ? 'cols' : 'rows')}`, true);
+        return status(`${sl.axis === 'x' ? '左右' : '上下'}に移動できません：${slideWhyNot(S.sel, sl.axis === 'x' ? 'cols' : 'rows')}`, true);
       }
       const d = Math.max(-plan.maxNeg, Math.min(plan.maxPos, sl.axis === 'x' ? dx : dy));
       sl.d = d;
@@ -861,7 +861,7 @@ function setupFrame() {
       const sp = d.spin;
       return Promise.resolve(edit(sp.box, 'rotate', sp.deg || undefined)).then(() => {
         select(sp.box.path);
-        status(`${sp.deg}° に回しました（⌘Z で戻せます）`);
+        status(`${sp.deg}° 回転しました（⌘Z で元に戻せます）`);
       });
     }
     if (d.rotate) {
@@ -888,10 +888,10 @@ function setupFrame() {
       dragged = true;
       doc.body.style.cursor = 'crosshair';
       const dir = lineDir(d.p0, canvasPoint(e));
-      if (!dir) return status('横か縦にドラッグしてください（横に引くと上下に、縦に引くと左右に分けます）', true);
+      if (!dir) return status('横または縦にドラッグしてください（横方向で上下に分割、縦方向で左右に分割）', true);
       const at = lineCut(d.p0, canvasPoint(e), dir);
       const bs = lineBoxes(d.box, at, canvasPoint(e), dir);
-      if (!bs.length) return status('線が通る、分けられるボックスがありません', true);
+      if (!bs.length) return status('線の位置に分割できるボックスがありません', true);
       setTool(null); // ほかの道具と同じく、1 回分けたら終わる（分けられなかったときは続ける）
       return splitAtLines(bs, at, dir);
     }
@@ -1313,13 +1313,13 @@ export function alignFree(boxes, axis) {
     setProp(S.files[b.src.file].doc, b.src.path, axis, to);
     files.add(b.src.file);
   }
-  if (!files.size) return status(axis === 'x' ? '左端は、もう合っています' : '上端は、もう合っています');
+  if (!files.size) return status(axis === 'x' ? '左端は、すでに揃っています' : '上端は、すでに揃っています');
   const sel = S.sel;
   return Promise.all([...files].map((f) => fileChanged(f))).then(() => {
     setSel(sel.filter((p) => findBox(p)));
     applyView();
     renderProps();
-    status(`${axis === 'x' ? '左端' : '上端'}を合わせました（⌘Z で戻せます）`);
+    status(`${axis === 'x' ? '左端' : '上端'}を揃えました（⌘Z で元に戻せます）`);
   });
 }
 // rot（度）：回したテキストボックスの印は、ボックスの真ん中を中心に同じ角度で回す
@@ -1595,7 +1595,7 @@ export function applyView() {
     const showK = one0 && one0.src && (isFreeText(one0) || isShape(one0)) && S.layer === 'main' && !S.dragSel;
     placeIn(rk, showK ? one0.rect : null);
     if (showK) {
-      if (!rk.firstChild) rk.innerHTML = '<div class="rotk-bar"></div><div class="rotk-knob" title="ドラッグで回す（Shift を押しながらだと 15° ずつ）"></div>';
+      if (!rk.firstChild) rk.innerHTML = '<div class="rotk-bar"></div><div class="rotk-knob" title="ドラッグで回転（Shift で 15° 単位）"></div>';
       const bar = 22 / s;
       const kd = 12 / s;
       Object.assign(rk.style, { transformOrigin: 'center', transform: rot0 ? `rotate(${rot0}deg)` : '' });

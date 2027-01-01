@@ -90,8 +90,8 @@ export function findBox(path) {
 
 
 const KIND_LABEL = { empty: '空き', split: '分割', grid: '格子', image: '画像', text: 'テキスト', arrow: '矢印' };
-const KIND_OPTS = [['text', 'テキスト'], ['image', '画像'], ['layout', 'レイアウトを取り込む…']];
-export const FIT_OPTS = [['contain', '切らずに全体を収める'], ['cover', 'ボックスいっぱいに広げ、はみ出た部分を切る'], ['stretch', '縦横比を変えてボックスに合わせる']];
+const KIND_OPTS = [['text', 'テキスト'], ['image', '画像'], ['layout', 'レイアウトをインポート…']];
+export const FIT_OPTS = [['contain', '画像全体を表示'], ['cover', 'ボックス全体に表示（はみ出し部分を切り取り）'], ['stretch', '引き伸ばし（縦横比を変更）']];
 export const H_OPTS = [['left', '左'], ['center', '中央'], ['right', '右']];
 export const FONT_OPTS = FONTS.map((f) => [f, f]);
 export const JA_FONT_OPTS = JA_FONTS.map((f) => [f, f]);
@@ -291,7 +291,7 @@ export function anyColorBtn(value, onPick) {
   const c = document.createElement('input');
   c.type = 'color';
   c.value = value;
-  c.title = '色を選ぶ画面を開く';
+  c.title = 'カラーピッカーを開く';
   const chip = h('i');
   chip.style.background = value;
   c.oninput = () => (chip.style.background = c.value);

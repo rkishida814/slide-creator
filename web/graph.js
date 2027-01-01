@@ -44,7 +44,7 @@ window.addEventListener('message', (e) => {
   waiting.delete(m.id);
   clearTimeout(w.timer);
   if (m.ok) w.ok(m);
-  else w.ng(new Error(m.error || 'グラフを描けませんでした'));
+  else w.ng(new Error(m.error || 'グラフを描画できませんでした'));
 });
 
 function frameFor(page) {
@@ -57,7 +57,7 @@ function frameFor(page) {
       window.removeEventListener('message', onReady);
       frames.delete(page);
       f.remove();
-      ng(new Error('graph-app に接続できません（時間切れ）。しばらくしてからもう一度開いてください'));
+      ng(new Error('graph-app に接続できません（タイムアウト）。しばらくしてからもう一度開いてください'));
     }, READY_TIMEOUT);
     const onReady = (e) => {
       if (e.origin !== graphOrigin() || e.source !== f.contentWindow) return;
@@ -80,7 +80,7 @@ function frameFor(page) {
 const queues = new Map(); // ページ名 → 前の依頼の Promise
 function call(doc, opts) {
   const page = CHART_PAGE[doc?.chart];
-  if (!page) return Promise.reject(new Error(`chart が分かりません（${doc?.chart}）。scatter / bar / box / stacked のどれか`));
+  if (!page) return Promise.reject(new Error(`chart が不明です（${doc?.chart}）。scatter / bar / box / stacked のどれか`));
   const prev = queues.get(page) || Promise.resolve();
   const next = prev.catch(() => {}).then(() => callNow(page, doc, opts));
   queues.set(page, next);
@@ -92,7 +92,7 @@ async function callNow(page, doc, opts) {
   return new Promise((ok, ng) => {
     const timer = setTimeout(() => {
       waiting.delete(id);
-      ng(new Error('graph-app の応答がありません（時間切れ）'));
+      ng(new Error('graph-app の応答がありません（タイムアウト）'));
     }, CALL_TIMEOUT);
     waiting.set(id, { ok, ng, timer });
     f.contentWindow.postMessage({ type: 'graph-fit', id, doc, opts }, graphOrigin());
@@ -226,7 +226,7 @@ async function renderAll(all, busy, tell, fixedPeers = []) {
       const img = await new Promise((ok, ng) => {
         const im = new Image();
         im.onload = () => ok(im);
-        im.onerror = () => ng(new Error(`${it.src}: graph-app の画像を読めません`));
+        im.onerror = () => ng(new Error(`${it.src}: graph-app の画像を読み込めません`));
         im.src = URL.createObjectURL(blob);
       });
       imgCache.set(k, { blob, url: img.src, w: img.naturalWidth, h: img.naturalHeight, layout: r.layout });
@@ -252,11 +252,11 @@ async function renderAll(all, busy, tell, fixedPeers = []) {
 // plotAligned：ボックスにプロットの高さの記録（plot_height。「プロットの高さを揃える」で書いたもの）があるか
 export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixed = false, plotAligned = false } = {}) {
   const page = CHART_PAGE[doc?.chart];
-  if (!page) return Promise.reject(new Error(`chart が分かりません（${doc?.chart}）`));
+  if (!page) return Promise.reject(new Error(`chart が不明です（${doc?.chart}）`));
   return new Promise((resolve, reject) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'graph-edit';
-    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を開いています…（しばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）</span><button type="button" class="ge-crop" title="編集をやめて（直したところは保存しない）、トリミングの画面を開く">トリミングに切り替え</button><button type="button" class="ge-fitbox">ボックスいっぱいに合わせる</button><button type="button" class="ge-cancel">やめる</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><div class="ge-opts"><label class="ge-share" hidden><input type="checkbox" checked> <span></span></label><label class="ge-fix" title="入れておくと、「完了（YAML に保存）」を押したとき、直した内容で描いた図を PNG に保存し、スライドではその PNG を使う（graph-app で描き直さないので、すぐ表示される）"><input type="checkbox"> 図として固定</label></div><iframe class="ge-frame"></iframe>`;
+    dlg.innerHTML = `<div class="ge-head"><b>グラフを編集</b><span class="ge-title"></span><span class="ge-msg">graph-app を起動中…（しばらく使用していない場合、サーバーの起動に 1 分ほどかかります）</span><button type="button" class="ge-crop" title="編集を破棄してトリミング画面を開く">トリミングに切り替え</button><button type="button" class="ge-fitbox">ボックス全体に合わせる</button><button type="button" class="ge-cancel">キャンセル</button><button type="button" class="ge-ok primary" disabled>完了（YAML に保存）</button></div><div class="ge-opts"><label class="ge-share" hidden><input type="checkbox" checked> <span></span></label><label class="ge-fix" title="入れておくと、「完了（YAML に保存）」を押したとき、直した内容で描いた図を PNG に保存し、スライドではその PNG を使う（graph-app で再描画しないので、すぐ表示される）"><input type="checkbox"> 図として固定</label></div><iframe class="ge-frame"></iframe>`;
     dlg.querySelector('.ge-title').textContent = title || '';
     const fixChk = dlg.querySelector('.ge-fix input');
     fixChk.checked = !!fixed;
@@ -294,7 +294,7 @@ export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixe
           const r = await ask({ type: 'graph-edit-load', doc, opts: { width, height, ptPerPx } });
           const errs = (r.issues || []).filter((i) => i.level === 'error');
           if (errs.length) throw new Error(errs.map((i) => i.msg).join(' / '));
-          msg.textContent = '図の要素をクリックすると、右の欄で直せます';
+          msg.textContent = '図の要素をクリックすると、右のパネルで編集できます';
           ok.disabled = false;
         } catch (err) {
           finish(null, err);
@@ -304,7 +304,7 @@ export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixe
       if (m.type === 'graph-edit-result' && pending.has(m.id)) {
         const p = pending.get(m.id);
         pending.delete(m.id);
-        m.ok ? p.ok2(m) : p.ng(new Error(m.error || 'graph-app でエラーが起きました'));
+        m.ok ? p.ok2(m) : p.ng(new Error(m.error || 'graph-app でエラーが発生しました'));
       }
     };
     window.addEventListener('message', onMsg);
@@ -312,18 +312,18 @@ export function editGraph(doc, { width, height, ptPerPx, title, shareLabel, fixe
     dlg.querySelector('.ge-crop').onclick = () => finish({ switchTo: 'crop' });
     dlg.addEventListener('cancel', (e) => {
       e.preventDefault();
-      if (confirm('編集をやめますか？（直したところは保存しません）')) finish(null);
+      if (confirm('編集を終了しますか？（変更は保存されません）')) finish(null);
     });
     // 「ボックスいっぱいに合わせる」：「完了」と同じく保存し、プロットの高さ・幅の記録を消して、ボックスいっぱいに描く
     const fitBtn = dlg.querySelector('.ge-fitbox');
     fitBtn.disabled = !plotAligned;
     fitBtn.title = plotAligned
-      ? 'プロットの高さ・幅を揃えた記録をやめ、ボックスいっぱいに描く（直したところも保存する）'
-      : 'このグラフはプロットの高さ・幅を揃えていないので、もうボックスいっぱいに描いています';
+      ? 'プロットの高さ・幅の統一を解除し、ボックス全体に描画（変更も保存）'
+      : 'このグラフはプロットの高さ・幅を統一していないため、すでにボックス全体に描画しています';
     const save = async (fitBox) => {
       ok.disabled = true;
       fitBtn.disabled = true;
-      msg.textContent = '保存しています…';
+      msg.textContent = '保存中…';
       try {
         const r = await ask({ type: 'graph-edit-capture' });
         finish({ yaml: r.yaml, doc: r.doc, share: !!shareLabel && share.querySelector('input').checked, fix: fixChk.checked, fitBox });

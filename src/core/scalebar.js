@@ -153,8 +153,8 @@ export function sbSpotXY(spot, { w, h, len }) {
 // 差が 2% 未満なら同じとみなす（段の高さの、わずかな丸めの差があるため）
 export function sbPeerWhy(mine, peer) {
   const same = (a, b) => Math.abs(a - b) < 0.02 * Math.max(a, b);
-  if (!peer) return '同じ場所にバーがない';
-  if (!same(mine.w, peer.w) || !same(mine.h, peer.h)) return '画像の大きさが違う';
+  if (!peer) return '同じ場所にバーなし';
+  if (!same(mine.w, peer.w) || !same(mine.h, peer.h)) return '画像サイズが異なる';
   const x = sbPeerX(peer, mine.len);
   if (x < -0.02 * mine.w || x + mine.len > 1.02 * mine.w) return 'バーが画像からはみ出す';
   return null;

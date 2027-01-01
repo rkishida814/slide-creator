@@ -209,7 +209,7 @@ function textCtl(opts, onCommit) {
   sizeIn.min = '1';
   sizeIn.step = '1';
   sizeIn.className = 'rich-size';
-  sizeIn.title = '文字の大きさ（pt）。文字を選んでいれば、その部分だけを変える';
+  sizeIn.title = 'フォントサイズ（pt）。文字の選択時は、選択部分のみ変更';
   sizeIn.value = String(shownSize());
   sizeIn.onchange = () => {
     const n = +sizeIn.value;
@@ -279,7 +279,7 @@ function textCtl(opts, onCommit) {
     iconBtn('rich-bold', 'B', '太字', exec('bold')),
     iconBtn('rich-italic', 'I', '斜体', exec('italic')),
     // U：選んだ部分に一重線を付ける。選んだ部分がすでに全部下線なら外す
-    iconBtn('rich-under', 'U', '下線（もう一度押すと外す）', () => applyUnderline(allUnderlined() ? null : { type: 'single' })),
+    iconBtn('rich-under', 'U', '下線（再クリックで解除）', () => applyUnderline(allUnderlined() ? null : { type: 'single' })),
     dropMenu('下線の種類', (menu, close) => {
       const pickU = (u) => {
         restoreSel();
@@ -298,7 +298,7 @@ function textCtl(opts, onCommit) {
       w.oninput = () => (S.lastUnderW = +w.value > 0 ? +w.value : 2);
       wRow.append(h('span', null, '太さ'), w, h('span', null, 'pt'));
       menu.append(wRow);
-      menu.append(iconBtn('rich-item', 'Finder から選ぶ…', '', () => {
+      menu.append(iconBtn('rich-item', 'Finder から選択…', '', () => {
         const keep = saved;
         close();
         pickImageFile().then((path) => {
@@ -423,7 +423,7 @@ function textCtl(opts, onCommit) {
   const bulletIcon = '<svg viewBox="0 0 20 16" width="20" height="16"><g fill="currentColor"><circle cx="2.5" cy="3" r="1.6"/><circle cx="2.5" cy="8" r="1.6"/><circle cx="2.5" cy="13" r="1.6"/></g><g stroke="currentColor" stroke-width="1.6"><path d="M7 3h12M7 8h12M7 13h12"/></g></svg>';
   const grpPara = h('span', 'rich-group');
   grpPara.append(
-    iconBtn('rich-bullet', bulletIcon, '箇条書き（もう一度押すと外す）', () => toggleBullet()),
+    iconBtn('rich-bullet', bulletIcon, '箇条書き（再クリックで解除）', () => toggleBullet()),
     dropMenu('箇条書きの種類', (menu, close) => {
       const item = (html, type) => menu.append(iconBtn('rich-item', html, '', () => {
         restoreSel();
@@ -456,7 +456,7 @@ function textCtl(opts, onCommit) {
         x.removeAttribute('color');
       }
     });
-    if (!ok) status('色を変える文字を選んでください', true);
+    if (!ok) status('色を変更する文字を選択してください', true);
   };
   const applyColor = (value) => {
     if (!ed) return;
@@ -571,7 +571,7 @@ function textCtl(opts, onCommit) {
       tmp.innerHTML = underlineHTML(u, '', (src) => S.imageURLs.get(src) || '');
       return tmp.firstChild;
     } : null);
-    if (!ok) status('下線を付ける文字を選んでください', true);
+    if (!ok) status('下線を付ける文字を選択してください', true);
   };
 
   // 一部の文字の大きさ（pt）。ボックスの文字の大きさと同じなら、大きさの指定を外す
@@ -583,7 +583,7 @@ function textCtl(opts, onCommit) {
       sp.style.fontSize = `${n}pt`;
       return sp;
     }, true);
-    if (!ok) status('大きさを変える文字を選んでください', true);
+    if (!ok) status('サイズを変更する文字を選択してください', true);
   };
 
   // 段落の間隔を変える段落：選んだ範囲が複数の段落にまたがれば、その範囲の中の段落どうしの間（2 つ目以降の段落の前）。
@@ -1594,7 +1594,7 @@ function dashField({ value, width, target, onCommit }) {
   range.min = '0.5';
   range.max = String(Math.max(30, v || 0));
   range.step = '0.5';
-  range.title = '点線の間隔（ドラッグで変える）';
+  range.title = '点線の間隔（ドラッグで変更）';
   const val = h('span', 'pad-unit');
   const show = () => {
     range.disabled = !v;
@@ -1658,7 +1658,7 @@ function buildLineSupport(box) {
       target: () => previewEl(`svg.arw[data-path="${CSS.escape(path)}"] path`),
       onCommit: (v) => set('dash', v),
     })),
-    line(h('span', 'pad-title', '矢じり'), headSel, h('span', 'pad-title pad-gap', '大きさ'), sizeSel),
+    line(h('span', 'pad-title', '矢じり'), headSel, h('span', 'pad-title pad-gap', 'サイズ'), sizeSel),
   );
   linePanel(path, prevPos, `${LINE_LABEL[box.line] || '線'}の書式`, body);
 }
@@ -1679,7 +1679,7 @@ function colorRow(color, onPick) {
   const pick = document.createElement('input');
   pick.type = 'color';
   pick.className = 'rich-color';
-  pick.title = 'ほかの色';
+  pick.title = 'その他の色';
   pick.value = now || '#000000';
   pick.onchange = () => onPick(pick.value);
   return { sw, pick };
@@ -1691,7 +1691,7 @@ function linePanel(path, prevPos, title, body) {
   head.append(h('span', 'grip', '⋮⋮'), h('span', 'support-title', title));
   const pen = h('button', 'support-pen');
   pen.type = 'button';
-  pen.title = '書式（マウスを乗せると開く）';
+  pen.title = '書式（ホバーで展開）';
   pen.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
   pen.onmousedown = (e) => e.preventDefault();
   el.classList.add('collapsed');
@@ -1723,7 +1723,7 @@ function linePanel(path, prevPos, title, body) {
   // マウスが離れても開いたままにする（× で畳む）
   const close = h('button', 'support-close', '×');
   close.type = 'button';
-  close.title = '畳む（もう一度マウスを乗せると開く）';
+  close.title = '折りたたみ（再ホバーで展開）';
   close.onmousedown = (e) => e.preventDefault();
   close.onpointerdown = (e) => e.stopPropagation();
   close.onclick = () => {
@@ -1772,7 +1772,7 @@ function buildShapeSupport(box) {
     const b = cur();
     if (!b) return;
     if (v === undefined && !(k === 'fill' ? bdOf() : fillOf())) {
-      status(k === 'fill' ? '枠線が無いので、塗りは外せません（図形が見えなくなります）' : '塗りが無いので、枠線は外せません（図形が見えなくなります）', true);
+      status(k === 'fill' ? '枠線がないため、塗りは解除できません（図形が表示されなくなります）' : '塗りがないため、枠線は解除できません（図形が表示されなくなります）', true);
       return buildShapeSupport(b); // 欄の値を、今の設定に戻す
     }
     return edit(b, k, v);
@@ -1806,7 +1806,7 @@ function buildShapeSupport(box) {
   const width = numEl(bdOf()?.width ?? 0, '0', (v) => +v >= 0 && setBd({ width: +v }), 0.5);
   width.min = '0';
   width.className = 'support-num';
-  width.title = '枠線の太さ。0 にすると枠線を外す';
+  width.title = '枠線の太さ。0 で枠線なし';
   line(h('span', 'pad-title', '太さ'), width, h('span', 'pad-unit', 'pt'), rotField(box));
   line(dashField({
     value: bdOf()?.dash,
@@ -1886,7 +1886,7 @@ function buildSupport(box) {
       menu.append(line);
       if (n.icon) {
         const sz = h('div', 'rich-menu-row');
-        sz.append(h('span', null, '大きさ'), numEl(n.icon_size ?? font().size ?? DEFAULT_SIZE, '', (v) => +v > 0 && set('icon_size', +v)), h('span', null, 'pt'));
+        sz.append(h('span', null, 'サイズ'), numEl(n.icon_size ?? font().size ?? DEFAULT_SIZE, '', (v) => +v > 0 && set('icon_size', +v)), h('span', null, 'pt'));
         menu.append(sz);
       }
     },
@@ -1940,7 +1940,7 @@ function buildSupport(box) {
   const glowBtn = h('button', 'rich-btn rich-glow');
   glowBtn.type = 'button';
   glowBtn.innerHTML = '<span>A</span>';
-  glowBtn.title = '光彩（もう一度押すと外す）';
+  glowBtn.title = '光彩（再クリックで解除）';
   glowBtn.classList.toggle('on', !!shown().glow);
   glowBtn.onmousedown = (e) => {
     e.preventDefault();
@@ -1964,7 +1964,7 @@ function buildSupport(box) {
     pick.value = normColor(now) || '#ffffff';
     pick.onchange = () => use(pick.value);
     const line = h('div', 'rich-menu-row');
-    line.append(h('span', null, 'ほかの色'), pick);
+    line.append(h('span', null, 'その他の色'), pick);
     menu.append(sw, line);
     if (!grad) return;
     const gf = gradField({ ...grad, value: now, onResize: () => fitMenu(menu) });
@@ -1972,7 +1972,7 @@ function buildSupport(box) {
     menu.append(gf.panel);
   };
   const glowObj = () => (typeof shown().glow === 'object' ? plain(shown().glow) : {});
-  const glowDrop = ctl.dropMenu('光彩の色と大きさ', (menu, close) => {
+  const glowDrop = ctl.dropMenu('光彩の色とサイズ', (menu, close) => {
     swatchMenu(menu, '光彩の色', ['#FFFFFF', '#000000', '#FFFF00'], glowObj().color || '#ffffff', (c) => {
       close();
       glowBtn.classList.add('on');
@@ -1987,7 +1987,7 @@ function buildSupport(box) {
     sz.min = '0.5';
     sz.className = 'tb-alpha';
     const line = h('div', 'rich-menu-row');
-    line.append(h('span', null, '大きさ'), sz, h('span', null, 'pt'));
+    line.append(h('span', null, 'サイズ'), sz, h('span', null, 'pt'));
     menu.append(line);
   });
   glowDrop.prepend(glowBtn);
@@ -2002,7 +2002,7 @@ function buildSupport(box) {
     for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
     return set('text_bg', next);
   };
-  const hlBtn = ctl.iconBtn('rich-hl', '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M12 2.5l5.5 5.5-7.5 7.5H5.5V10.5z"/><path d="M5.5 10.5l5 5"/><path d="M3 18.5h5"/></svg><span class="bar"></span>', '下地（蛍光ペン。もう一度押すと外す）', () => {
+  const hlBtn = ctl.iconBtn('rich-hl', '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M12 2.5l5.5 5.5-7.5 7.5H5.5V10.5z"/><path d="M5.5 10.5l5 5"/><path d="M3 18.5h5"/></svg><span class="bar"></span>', '下地（蛍光ペン。再クリックで解除）', () => {
     if (tbCur()?.color) set('text_bg', undefined);
     else tbWrite({ color: S.lastTextBg || '#ffff00' });
     showHl(!tbCur()?.color, tbCur()?.color || S.lastTextBg || '#ffff00');
@@ -2029,7 +2029,7 @@ function buildSupport(box) {
     const line = h('div', 'rich-menu-row');
     line.append(h('span', null, '透明度'), t, h('span', null, '%'));
     menu.append(line);
-    if (cur0?.color) menu.append(ctl.iconBtn('rich-item', '下地を外す', '', () => {
+    if (cur0?.color) menu.append(ctl.iconBtn('rich-item', '下地なし', '', () => {
       close();
       showHl(false, cur0.color);
       set('text_bg', undefined);
@@ -2071,7 +2071,7 @@ function buildSupport(box) {
   const imgWrap = h('span', 'rich-drop');
   const imgBtn = h('button', 'rich-btn rich-image');
   imgBtn.type = 'button';
-  imgBtn.title = '画像（文字の裏に置く）';
+  imgBtn.title = '画像（文字の背面に配置）';
   imgBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="1.5"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3 3 3-4 5 6"/></svg><span class="arr">▾</span>';
   const imgMenu = h('div', 'rich-menu');
   imgMenu.hidden = true;
@@ -2097,7 +2097,7 @@ function buildSupport(box) {
       S.mergeHist = true;
       return editMany(b, [['image', p], ['image_keep_box', true], ['crop', on.crop != null ? plain(on.crop) : undefined], ['scalebar', on.scalebar != null ? plain(on.scalebar) : undefined], ['image_rotate', on.image_rotate ?? undefined], ['image_flip', on.image_flip ?? undefined], ['crop_rotate', on.crop_rotate ?? undefined], ['image_cutout', on.image_cutout != null ? plain(on.image_cutout) : undefined], ['image_align', on.image_align ?? undefined], ['image_valign', on.image_valign ?? undefined], ['graph_fixed', on.graph_fixed != null ? String(on.graph_fixed) : undefined]]).then(() => {
         S.mergeHist = false;
-        status(`${String(p).split('/').pop()} と ${mine.split('/').pop()} を、2 つのボックスで入れ換えました（⌘Z で戻せます）`);
+        status(`${String(p).split('/').pop()} と ${mine.split('/').pop()} を入れ替えました（⌘Z で元に戻せます）`);
       });
     }
     const pairs = [['image', p]];
@@ -2124,11 +2124,11 @@ function buildSupport(box) {
       imgMenu.append(b);
       return b;
     };
-    item('Finder から選ぶ…', () => {
+    item('Finder から選択…', () => {
       imgMenu.hidden = true;
       pickImageFile().then((p) => p && setImage(p));
     });
-    if (node().image != null) item('画像を外す', () => setImage(undefined));
+    if (node().image != null) item('画像を削除', () => setImage(undefined));
     const list = h('div', 'rich-imgs');
     imgMenu.append(list);
     // HEIC と未描画のグラフ YAML は、まだ画像化していないものは名前だけ出す（全部を変えると時間がかかる・YAML は <img> として読めないため）。画像化済みのものは縮小画像で出す
@@ -2187,7 +2187,7 @@ function buildSupport(box) {
       menu.innerHTML = '';
       const bx = cur();
       const ie = imgElOf();
-      menu.append(bx && ie ? adjMenuContent(kind, bx, ie, () => !menu.hidden && fill()) : h('div', 'note', '画像を読み込めていません'));
+      menu.append(bx && ie ? adjMenuContent(kind, bx, ie, () => !menu.hidden && fill()) : h('div', 'note', '画像が読み込まれていません'));
       fitMenu(menu);
     };
     b.onmousedown = (e) => {
@@ -2215,7 +2215,7 @@ function buildSupport(box) {
   };
   const ROT180 = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 16 0"/><path d="M16.8 9.2L20 12.4l3-3.2"/><text x="12" y="21" text-anchor="middle" font-size="8.5" font-family="Arial, sans-serif" font-weight="700" fill="currentColor" stroke="none">180°</text></svg>';
   const FLIP = '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3v18" fill="none" stroke-dasharray="2.5 2.2"/><path d="M9.5 6.5v11H2.5z" fill="none"/><path d="M14.5 6.5v11h7z" fill="currentColor"/></svg>';
-  const turnBtns = node().image != null && !isGraphSrc(node().image) ? [turnBtn('rotate', '画像を 180° 回転（もう一度押すと戻る）', ROT180), turnBtn('flip', '画像を左右反転（もう一度押すと戻る）', FLIP)] : [];
+  const turnBtns = node().image != null && !isGraphSrc(node().image) ? [turnBtn('rotate', '画像を 180° 回転（再クリックで元に戻す）', ROT180), turnBtn('flip', '画像を左右反転（再クリックで元に戻す）', FLIP)] : [];
   // 枠線：▾ のメニューで、対象（画像・ボックス）と、太さ・色・点線を選ぶ。画像とボックスの枠線は別々に付けられる
   let bdOf = node().image != null ? 'image' : 'box';
   const bdKey = () => (bdOf === 'image' ? 'image_border' : 'border');
@@ -2259,7 +2259,7 @@ function buildSupport(box) {
     }, 0.5);
     w.min = '0';
     w.className = 'tb-alpha';
-    w.title = '太さ。0 にすると枠線を外す';
+    w.title = '太さ。0 で枠線なし';
     line(h('span', null, '太さ'), w, h('span', null, 'pt'));
     swatchMenu(menu, '色', ['#000000', '#FFFFFF', '#FF0000', '#0070C0', '#FFC000', '#00B050'], bdCur()?.color || borderNext().color, (c) => bdWrite({ color: c }).then(again),
       { key: `${path}|${bdKey()}`, usage: 'ring', onCommit: (v) => {
@@ -2275,7 +2275,7 @@ function buildSupport(box) {
         bdWrite({ dash: v }).then(() => fresh && again());
       },
     }));
-    if (bdCur()) menu.append(ctl.iconBtn('rich-item', '枠線を外す', '', () => {
+    if (bdCur()) menu.append(ctl.iconBtn('rich-item', '枠線なし', '', () => {
       close();
       Promise.resolve(set(bdKey(), undefined)).then(bdMark);
     }));
@@ -2294,14 +2294,14 @@ function buildSupport(box) {
   const bgColor = () => (typeof bgNow() === 'string' ? bgNow() : bgIsColor() ? bgNow()?.color : null);
   const bgDrop = ctl.dropMenu('ボックスの背景色', (menu, close) => {
     if (!bgIsColor()) {
-      menu.append(h('div', 'rich-menu-label', '背景に画像か、分けた背景があります。「背景を編集」で変えてください'));
+      menu.append(h('div', 'rich-menu-label', '背景に画像または分割した背景があります。「背景を編集」で変更してください'));
       return;
     }
     swatchMenu(menu, 'ボックスの背景色', ['#FFFFFF', '#000000', '#F2F2F2', '#FFF2CC', '#DDEBF7', '#E2F0D9', '#FCE4D6'], bgColor() || '#ffffff', (c) => {
       close();
       set('background', c);
     }, { key: `${path}|background`, usage: 'fill', onCommit: (v) => set('background', v) });
-    if (bgNow() != null) menu.append(ctl.iconBtn('rich-item', '背景色を外す', '', () => {
+    if (bgNow() != null) menu.append(ctl.iconBtn('rich-item', '背景色なし', '', () => {
       close();
       set('background', undefined);
     }));
@@ -2334,7 +2334,7 @@ function buildSupport(box) {
     const wrapD = h('span', 'rich-drop');
     const btn = h('button', 'rich-btn rich-arrow', '▾');
     btn.type = 'button';
-    btn.title = '上・右・下・左を個別に設定する';
+    btn.title = '上・右・下・左を個別に設定';
     const menu = h('div', 'rich-menu');
     menu.hidden = true;
     padMenus.push(menu);
@@ -2421,7 +2421,7 @@ function buildSupport(box) {
     const on = node().background_padding === 'auto';
     lock.classList.toggle('on', on);
     lock.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9.5" rx="1.5" fill="${on ? 'currentColor' : 'none'}"/><path d="${on ? 'M8 11V7.5a4 4 0 0 1 8 0V11' : 'M8 11V7.5a4 4 0 0 1 7.7-1.5'}"/></svg>`;
-    lock.title = on ? '文字と画像の余白の小さいほうに合わせています（押すと、合わせるのをやめる）' : '押すと、文字と画像の余白の小さいほうに合わせる';
+    lock.title = on ? '文字と画像の余白の小さい方に自動調整中（クリックで解除）' : '文字と画像の余白の小さい方に自動調整';
   };
   grpPad.syncBg();
   // 並び：1 行目 文字の飾り・色・大きさ・箇条書き・揃え方 ／ 2 行目 下地・光彩・画像（補正・回転・反転）・枠線 ／ 3 行目 余白
@@ -2450,7 +2450,7 @@ function buildSupport(box) {
       const nb = cur();
       if (nb && S.support?.path === nb.path) syncGraphFixed(nb); // 固定できなかったときは、チェックを元に戻す
     });
-    fixChk.title = 'いま描けているグラフを PNG に保存して固定します（graph-app で描き直さないので、すぐ表示されます）';
+    fixChk.title = '現在のグラフを PNG に保存して固定します（再描画しないため、すぐに表示されます）';
     line4.append(fixChk, h('span', 'pad-unit', n00.graph_fixed != null ? String(n00.graph_fixed).split('/').pop() : ''));
     ctl.bar.append(line4);
   }
@@ -2509,7 +2509,7 @@ function buildSupport(box) {
     return editMany(b, pairs);
   });
   spaceIn.min = '0';
-  spaceIn.title = 'ドラッグで選んだ段落どうしの間隔（1 つの段落の中なら、その段落の前の間隔）';
+  spaceIn.title = '選択した段落間の間隔（1 つの段落内の場合は、その段落の前の間隔）';
   const lhIn = numEl(n0.line_height ?? i0.line_height ?? 1.2, '', (v) => +v > 0 && set('line_height', +v), 0.05);
   lhIn.min = '0.05';
   lhIn.className = spaceIn.className = 'support-num';
@@ -2542,7 +2542,7 @@ function buildSupport(box) {
       // 余白をどうするか：テキストは「削除して隣接するボックスを詰める」が既定（split_mode: box で別のボックスにする）。画像は従来どおり別のボックスにするが既定
       const isImgTgt = hasImg && n0.split_target === 'image';
       const curMode = isImgTgt ? (n0.split_mode === 'close' ? 'close' : 'box') : (n0.split_mode === 'box' ? 'box' : 'close');
-      const modeSel = selectEl([['close', '削除して隣接するボックスを詰める'], ['box', '別のボックスにする']], curMode, (v) => {
+      const modeSel = selectEl([['close', '削除して間隔を詰める'], ['box', '別のボックスに分割']], curMode, (v) => {
         const b = cur();
         if (!b) return;
         const imgT = b.node?.image != null && b.node?.split_target === 'image';
@@ -2550,7 +2550,7 @@ function buildSupport(box) {
         return setSplitSide(b, val, 'split_mode');
       });
       modeSel.className = 'support-side';
-      const tail = [h('span', 'chk-tail', 'に生じた余白を'), modeSel];
+      const tail = [h('span', 'chk-tail', 'の余白を'), modeSel];
       // 画像のあるボックスでは、テキストと画像のどちらの余白かも選ぶ（split_target: image。テキストは書かない）
       if (!hasImg) return lineOf(chk, sideSel, ...tail);
       const tgtSel = selectEl([['text', 'テキスト'], ['image', '画像']], n0.split_target === 'image' ? 'image' : 'text', (v) => {
@@ -2565,7 +2565,7 @@ function buildSupport(box) {
   // （開いているか畳んでいるかは、別のボックスを選んでも引き継ぐ）
   const pen = h('button', 'support-pen');
   pen.type = 'button';
-  pen.title = '書式（マウスを乗せると開く）';
+  pen.title = '書式（ホバーで展開）';
   pen.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
   pen.onmousedown = (e) => e.preventDefault();
   el.classList.add('collapsed');
@@ -2600,7 +2600,7 @@ function buildSupport(box) {
   // マウスが離れても開いたままにする（× で畳む）
   const close = h('button', 'support-close', '×');
   close.type = 'button';
-  close.title = '畳む（もう一度マウスを乗せると開く）';
+  close.title = '折りたたみ（再ホバーで展開）';
   close.onmousedown = (e) => e.preventDefault();
   close.onpointerdown = (e) => e.stopPropagation(); // つまみのドラッグにしない
   close.onclick = () => {

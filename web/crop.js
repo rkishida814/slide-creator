@@ -29,8 +29,8 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
   const syncRatio = () => {
     lock.disabled = boxSel.value !== 'none';
     boxSel.disabled = lock.checked;
-    lock.parentElement.title = lock.disabled ? '「ボックスの縦横比をトリミングに合わせる」を「変えない」にすると使えます' : '';
-    boxSel.parentElement.title = boxSel.disabled ? '「ボックスと同じ縦横比」を外すと使えます' : '';
+    lock.parentElement.title = lock.disabled ? '「ボックスの縦横比をトリミングに合わせる」を「変更なし」にすると使用できます' : '';
+    boxSel.parentElement.title = boxSel.disabled ? '「ボックスと同じ縦横比」を解除すると使用できます' : '';
   };
   syncRatio();
   boxSel.onchange = () => {
@@ -427,7 +427,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
   const showCalib = () => {
     calibInfo.replaceChildren();
     calibStopBtn.hidden = !calibView;
-    recalBtn.textContent = calibLocked && calib ? '較正をやり直す' : '較正する';
+    recalBtn.textContent = calibLocked && calib ? '再較正' : '較正';
     if (calibLocked && calib) {
       calibInfo.append(`較正：${calibPx(calib)} pixels = ${fmtLen(calib.len, calib.unit)}`);
       if (copiedCalib) {
@@ -451,12 +451,12 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
       } else if (dpx) {
         const hint = document.createElement('span');
         hint.className = 'sb-hint';
-        hint.textContent = '（下の欄に長さを入力して「較正を確定」を押してください）';
+        hint.textContent = '（下の欄に長さを入力して「較正を確定」をクリックしてください）';
         calibInfo.append(`較正（未確定）：${dpx} pixels`, hint);
       } else {
         const hint = document.createElement('span');
         hint.className = 'sb-hint';
-        hint.textContent = '画像上の基準バーに合わせて横にドラッグし、長さを入力して「較正を確定」を押してください';
+        hint.textContent = '画像上の基準バーに合わせて横方向にドラッグし、長さを入力して「較正を確定」をクリックしてください';
         calibInfo.append(hint);
       }
       calibOkBtn.hidden = false;
@@ -508,7 +508,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     const hit = document.createElement('div');
     const hh = Math.max(14, lw + 10);
     Object.assign(hit.style, { position: 'absolute', left: `${x}px`, top: `${y - hh / 2}px`, width: `${w}px`, height: `${hh}px`, cursor: 'move', pointerEvents: 'auto' });
-    hit.title = 'ドラッグして、線と文字を一緒に動かす';
+    hit.title = 'ドラッグで線と文字を移動';
     const grabBar = (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -524,7 +524,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
       const ew = 12;
       const ex = side === 'l' ? (w < 20 ? x - ew + 2 : x - ew / 2) : (w < 20 ? x + w - 2 : x + w - ew / 2);
       Object.assign(eh.style, { left: `${ex}px`, top: `${y - hh / 2}px`, width: `${ew}px`, height: `${hh}px` });
-      eh.title = calibLocked ? 'ドラッグしてスケールバーの長さを変更（数値と連動）' : 'ドラッグして較正する線の長さを調整';
+      eh.title = calibLocked ? 'ドラッグでスケールバーの長さを変更（数値と連動）' : 'ドラッグで較正線の長さを調整';
       eh.onpointerdown = (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -544,7 +544,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
       const t = document.createElement('div');
       t.className = 'sb-label';
       t.textContent = label;
-      t.title = 'ドラッグして、線と文字を一緒に動かす';
+      t.title = 'ドラッグで線と文字を移動';
       Object.assign(t.style, {
         position: 'absolute', left: `${x + w / 2 + st.dx * k}px`, pointerEvents: 'auto', cursor: 'move', userSelect: 'none', top: `${y - lw / 2 - st.gap * k - lh}px`, transform: 'translateX(-50%)', whiteSpace: 'nowrap',
         fontFamily: 'Arial, Helvetica, sans-serif', fontSize: `${st.size * k}px`, fontWeight: st.bold ? '700' : '400', lineHeight: `${lh}px`, color: st.color,
@@ -561,7 +561,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
         // 数値だけを動かすつまみ（数値の右上の角）
         const g = document.createElement('div');
         g.className = 'sb-grip';
-        g.title = 'ドラッグして、数値だけを動かす';
+        g.title = 'ドラッグで数値のみ移動';
         g.innerHTML = '<svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M5 1v8M1 5h8"/><path d="M3.5 2.5L5 1l1.5 1.5M3.5 7.5L5 9l1.5-1.5M2.5 3.5L1 5l1.5 1.5M7.5 3.5L9 5l-1.5 1.5"/></svg>';
         // 行の高さの上の空きを除いた、文字の上端の右に置く
         Object.assign(g.style, { left: `${tl + t.offsetWidth}px`, top: `${t.offsetTop + (lh - st.size * k) / 2 - 6}px` });
@@ -878,7 +878,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     const want = [mid[0] - w / 2, mid[1] - h / 2, mid[0] + w / 2, mid[1] + h / 2];
     // 画像の真ん中に置いても収まらない大きさなら、できない
     if (!covers([0.5 - w / 2, 0.5 - h / 2, 0.5 + w / 2, 0.5 + h / 2], natural, ang, 1e-4)) {
-      scaleMsg.textContent = 'その画像に合わせるには、画像全体を使っても足りません（そこまで縮小できない）';
+      scaleMsg.textContent = '画像全体を使用しても、その画像の縮尺まで縮小できません';
       return;
     }
     scaleMsg.textContent = '';
@@ -1124,7 +1124,7 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'hm-btn';
-    btn.textContent = '選ぶ… ▾';
+    btn.textContent = '選択… ▾';
     const list = document.createElement('div');
     list.className = 'hm-list';
     list.hidden = true;
@@ -1282,14 +1282,14 @@ export function openCrop({ src, url, rawURL = url, natural, crop, cellAspect, co
   angIn.onchange = () => {
     const want = angIn.value === '' ? 0 : normDeg(+angIn.value || 0);
     const got = setAng(want);
-    angMsg.textContent = got === want ? '' : `${want}° では欠けが出るので、いちばん近い ${got}° にしました`;
+    angMsg.textContent = got === want ? '' : `${want}° では余白が生じるため、最も近い有効な角度${got}° に補正しました`;
     angIn.value = String(got);
     setTarget('crop', false);
     draw();
   };
   $('#crop-angle-0').onclick = () => {
     const got = setAng(0);
-    angMsg.textContent = got ? `0° では欠けが出るので、いちばん近い ${got}° にしました` : '';
+    angMsg.textContent = got ? `0° では余白が生じるため、最も近い有効な角度${got}° に補正しました` : '';
     draw();
   };
   window.addEventListener('pointermove', onMove);

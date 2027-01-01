@@ -26,7 +26,7 @@ const extOf = (p) => p.slice(p.lastIndexOf('.') + 1).toLowerCase();
 const loadImg = (url) => new Promise((res, rej) => {
   const im = new Image();
   im.onload = () => res(im);
-  im.onerror = () => rej(new Error('画像を読めません'));
+  im.onerror = () => rej(new Error('画像を読み込めません'));
   im.src = url;
 });
 async function toPng(blob) {
@@ -113,7 +113,7 @@ async function openDialog(file) {
     status('');
   } catch (e) {
     // パスワード付きのファイルと古い形式（.ppt）は、zip ではない
-    return status(/zip/i.test(e.message) ? 'PPTX を開けません（パスワード付き・古い .ppt 形式・壊れたファイルは読めません）' : `PPTX を開けません: ${e.message}`, true);
+    return status(/zip/i.test(e.message) ? 'PPTX を開けません（パスワード付き・古い .ppt 形式・破損したファイルは非対応）' : `PPTX を開けません: ${e.message}`, true);
   }
   const cm = (v) => +(v / 360000).toFixed(4);
   const base = file.name.replace(/\.[^.]*$/, '').normalize('NFC').replace(/[\\/:*?"<>|#%\x00-\x1f]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '') || 'pptx';
@@ -155,7 +155,7 @@ async function openDialog(file) {
   toNew.checked = true;
   toAdd.disabled = !canAdd;
   $('#px-add-label').classList.toggle('off', !canAdd);
-  $('#px-add-label').title = canAdd ? 'スライドの大きさが違うときは、縦横比を保って、収まる大きさに拡大・縮小する' : 'スライドを開いているときに選べる';
+  $('#px-add-label').title = canAdd ? 'スライドサイズが異なる場合は、縦横比を維持して拡大・縮小' : 'スライドを開いている場合のみ選択可能';
   $('#pptx-dialog').showModal();
   for (const b of list.querySelectorAll('.px-thumb')) j.io.observe(b);
   count();
@@ -163,7 +163,7 @@ async function openDialog(file) {
 
 function count() {
   const n = job.checks.filter((c) => c.checked).length;
-  $('#px-count').textContent = `${job.checks.length} 枚のうち ${n} 枚を選択中`;
+  $('#px-count').textContent = `${job.checks.length} 枚中${n} 枚選択`;
   $('#px-ok').disabled = !n;
 }
 const checkAll = (v) => {
@@ -197,7 +197,7 @@ async function readSlides(j, picks, dst, opts) {
   const notes = [];
   let shapeNo = 0;
   for (const [n, i] of picks.entries()) {
-    message(`取り込み中… ${n + 1} / ${picks.length} 枚`);
+    message(`インポート中… ${n + 1} / ${picks.length} 枚`);
     const s = await j.deck.slide(i, opts);
     const own = new Map(s.notes);
     for (const f of s.files.values()) {
@@ -239,7 +239,7 @@ async function readSlides(j, picks, dst, opts) {
     // 読めなかった画像は、空の画像ボックス（文字があれば文字だけ）にする
     const drop = ({ image, crop, fit, image_padding, image_rotate, image_flip, image_brightness, image_contrast, image_transparency, image_border, ...rest }) => rest;
     const nLost = s.free.filter((f) => lost(f.image)).length + (lost(s.background?.image) ? 1 : 0);
-    if (nLost) own.set('画像を読めなかった', nLost);
+    if (nLost) own.set('画像を読み込めなかった', nLost);
     const ready = { ...s, free: s.free.map((f) => (lost(f.image) ? drop(f) : f)), background: lost(s.background?.image) ? '#FFFFFF' : s.background };
     slides.push({ root: {}, ...withFiles(ready, (k) => of(k).name, (k) => of(k).size) });
     notes.push(own);
@@ -256,7 +256,7 @@ async function importNew(j, picks) {
   await src.writeFile('layout.yaml', stringify(doc));
   await openSource(src);
   if (S.source !== src) return null; // 保存していない変更を捨てずにやめた
-  return { notes: got.notes, first: 1, msg: `${picks.length} 枚を取り込みました。「保存」を押すと、保存先のフォルダを選び、画像も一緒に書き出します` };
+  return { notes: got.notes, first: 1, msg: `${picks.length} 枚をインポートしました。「保存」で保存先のフォルダを選択すると、画像も保存されます` };
 }
 
 async function importAdd(j, picks) {
@@ -285,7 +285,7 @@ async function importAdd(j, picks) {
   S.assets = [...new Set([...(S.assets || []), ...got.files])];
   setSel([]);
   await fileChanged('layout.yaml');
-  return { notes: got.notes, first: at + 1, msg: `${at + 1}ページ目から ${picks.length} 枚を追加しました（⌘Z で戻せます）` };
+  return { notes: got.notes, first: at + 1, msg: `${at + 1}ページ目から ${picks.length} 枚を追加しました（⌘Z で元に戻せます）` };
 }
 
 $('#px-ok').onclick = async () => {
@@ -305,13 +305,13 @@ $('#px-ok').onclick = async () => {
     const box = $('#px-report');
     const ul = h('ul');
     for (const [p, ts] of lines) ul.append(h('li', '', `${p}ページ目：${ts.join('、')}`));
-    box.replaceChildren(h('p', '', `${r.msg}。次の物は、そのままの形では取り込めませんでした。`), ul);
+    box.replaceChildren(h('p', '', `${r.msg}。次の項目は、元の形式のままインポートできませんでした。`), ul);
     box.hidden = false;
     $('#px-pick').hidden = $('#px-ok').hidden = true;
     $('#px-cancel').textContent = '閉じる';
     message('');
   } catch (e) {
-    message(`取り込めません: ${e.message}`, true);
+    message(`インポートできません: ${e.message}`, true);
   } finally {
     busy = false;
     $('#px-ok').disabled = $('#px-cancel').disabled = false;

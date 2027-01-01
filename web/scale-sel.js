@@ -287,7 +287,7 @@ export async function applyScale(sp, f) {
   S.sel = (S.sel || []).filter((p) => findBox(p));
   applyView();
   renderProps();
-  status(`選んだ範囲を ${Math.round(f * 1000) / 10}% にしました（⌘Z で戻せます）`);
+  status(`選択した範囲を ${Math.round(f * 1000) / 10}% にしました（⌘Z で元に戻せます）`);
 }
 
 // 外周の線のドラッグを、縦横そろえた拡大・縮小として扱うか。扱うなら計画を返す
@@ -314,4 +314,4 @@ export function edgeFactor(sp, d) {
   sp.stuck = want > sp.fmax + 0.005 && sp.mode !== 'margin';
   return Math.max(sp.fmin, Math.min(sp.fmax, want));
 }
-export const stuckMsg = (sp) => `これ以上は広げられません（${sp.tight === 'cols' ? '左右' : '上下'}に使える余白がありません）`;
+export const stuckMsg = (sp) => `これ以上は拡大できません（${sp.tight === 'cols' ? '左右' : '上下'}に使用できる余白がありません）`;

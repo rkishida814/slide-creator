@@ -72,7 +72,7 @@ function resolveNode(node, templates, stack) {
     const name = node.use;
     if (stack.includes(name)) throw new Error(`テンプレートが循環している: ${[...stack, name].join(' → ')}`);
     const t = templates[name];
-    if (!t) throw new Error(`テンプレートが無い: ${name}`);
+    if (!t) throw new Error(`テンプレートがない: ${name}`);
     const useSrc = node.__src;
     let base = resolveNode(structuredClone(t), templates, [...stack, name]);
     const { use, fill, __src, ...override } = node;
@@ -85,7 +85,7 @@ function resolveNode(node, templates, stack) {
     }
     if (fill) {
       const missing = applyFill(base, fill);
-      if (missing.length) throw new Error(`テンプレート ${name} に id が無い: ${missing.join(', ')}`);
+      if (missing.length) throw new Error(`テンプレート ${name} に id がない: ${missing.join(', ')}`);
     }
     return resolveNode(base, templates, stack);
   }

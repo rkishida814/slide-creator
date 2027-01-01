@@ -363,8 +363,8 @@ export async function fitImagesBelow(paths, quiet = false) {
     if (cur - need < 0.01) return say('画像の上下に余白はありません。');
     let r = resizeSelectionCross(lca, 'rows', need - cur);
     if (r && r.then) r = await r;
-    if (!r) return say('この段の高さは変えられないため、画像の上下の余白を詰められません。', true);
-    return say('画像の上下の余白を詰めました');
+    if (!r) return say('この行の高さは変更できないため、画像の上下の余白を削除できません。', true);
+    return say('画像の上下の余白を削除しました');
   }
   // 縮められたものだけを数える（行×列のマス目の中の画像などは、ボックスの高さを変えられない）
   let done = 0;
@@ -378,8 +378,8 @@ export async function fitImagesBelow(paths, quiet = false) {
     if (r) done++;
   }
   if (!tried) return say('画像の上下に余白はありません。');
-  if (!done) return say('このボックスの高さは変えられないため、画像の上下の余白を詰められません（行×列のマス目の中など）。', true);
-  say(done < tried ? `画像の上下の余白を詰めました（${tried} 個のうち ${tried - done} 個は、高さを変えられないため詰めていません）` : '画像の上下の余白を詰めました');
+  if (!done) return say('このボックスの高さは変更できないため、画像の上下の余白を削除できません（格子内など）。', true);
+  say(done < tried ? `画像の上下の余白を削除しました（${tried} 個のうち ${tried - done} 個は、高さを変更できないため対象外）` : '画像の上下の余白を削除しました');
 }
 
 // 縮めたら真（か、真になる Promise）、縮められなければ null。quiet なら、縮められないときの表示を出さない
@@ -406,12 +406,12 @@ export function fitImageBelow(box, quiet = false, needTo = null, needs = null) {
   if (!r) {
     if (!quiet) {
       // 左右に並ぶ段の中で、段ごと縮めると、ほかのボックス（余りの無い画像・文字など）が切れる・小さくなるとき
-      if (fr === null) status('この画像は、左右に並ぶ段の中にあります。段の高さは並ぶボックスで共通なので、この画像だけは縮められません。段ごと縮めると、同じ段のほかのボックス（上下に余りの無い画像や文字）が小さくなるか切れるため、詰めていません。', true);
-      else status(inGrid ? 'この画像は行×列のマス目の中にあるため、ボックスの高さを変えられず、画像の上下の余白を詰められません。' : 'このボックスの高さは変えられないため、画像の上下の余白を詰められません。', true);
+      if (fr === null) status('この画像は、左右に並ぶ行の中にあります。行の高さは共通のため、この画像のみの縮小はできません。行全体を縮小すると、同じ行の他のボックス（上下に余白のない画像や文字）が縮小または切れるため、適用していません。', true);
+      else status(inGrid ? 'この画像は格子内にあるため、ボックスの高さを変更できず、画像の上下の余白を削除できません。' : 'このボックスの高さは変更できないため、画像の上下の余白を削除できません。', true);
     }
     return null;
   }
-  if (!quiet) Promise.resolve(r).then(() => status('画像の上下の余白を詰めました'));
+  if (!quiet) Promise.resolve(r).then(() => status('画像の上下の余白を削除しました'));
   return r;
 }
 

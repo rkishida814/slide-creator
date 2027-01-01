@@ -172,7 +172,7 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
         }
       } else if (e.type === 'missing') {
         slide.addShape(pres.ShapeType.rect, { ...box, fill: { color: 'FFDDDD' }, line: { color: 'FF0000', width: 1 } });
-        slide.addText(`画像が無い: ${e.src}`, { ...box, fontSize: 10, color: 'CC0000', align: 'center', valign: 'middle' });
+        slide.addText(`画像がない: ${e.src}`, { ...box, fontSize: 10, color: 'CC0000', align: 'center', valign: 'middle' });
       } else if (e.type === 'image') {
         // PowerPoint のトリミングは、裏返す前の画像の中の範囲
         const [l, t, r, b] = e.spin ? [0, 0, 1, 1] : turnCrop(e.crop, e.turn); // 回した画像は、切り抜きまで済んでいる

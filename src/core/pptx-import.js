@@ -48,7 +48,7 @@ export async function openPPTX(zip) {
   };
   const byType = (p, t) => [...(p?.rels.values() || [])].find((r) => r.type === t && r.target)?.target;
   const root = await part('ppt/presentation.xml');
-  if (!root) throw new Error('PowerPoint のファイル（.pptx）として読めません');
+  if (!root) throw new Error('PowerPoint のファイル（.pptx）として読み込めません');
   const sz = kid(root.xml, 'sldSz');
   const width = num(sz?.a.cx, 9144000);
   const height = num(sz?.a.cy, 6858000);
@@ -182,7 +182,7 @@ class Builder {
         const b = this.blipBox(fill.el, this.width, this.height);
         return { image: src, mode: 'stretch', ...(b.crop ? { crop: b.crop } : {}) };
       }
-      this.note('背景の画像の形式を表示できない');
+      this.note('背景画像の形式が非対応');
     }
     return '#FFFFFF';
   }
@@ -198,7 +198,7 @@ class Builder {
       return c ? { type: 'solid', ...c } : { type: 'none' };
     }
     if (e.n === 'pattFill') {
-      this.note('模様の塗りを、1 色の塗りにした');
+      this.note('模様の塗りを単色に変換');
       return { type: 'solid', ...(colorOf(kid(e, 'fgClr'), this.scheme, ph) || { c: '#808080', a: 1 }) };
     }
     if (e.n === 'blipFill') return { type: 'blip', el: e, part };
@@ -227,7 +227,7 @@ class Builder {
     for (const e of all) if ((fill = this.fill(e, null, ph))) break;
     if (!fill || fill.type === 'none' || fill.type === 'blip') return null;
     const col = fill.type === 'grad' ? fill.stops[0] : fill;
-    if (fill.type === 'grad') this.note('線のグラデーションを、1 色にした');
+    if (fill.type === 'grad') this.note('線のグラデーションを単色に変換');
     if (!(col.a > 0)) return null;
     const width = num(all.find((e) => e.a.w != null)?.a.w, 9525) / EMU_PT;
     if (!(width > 0)) return null;
@@ -244,7 +244,7 @@ class Builder {
   }
 
   gradText(f) {
-    if (f.stops.some((x) => x.a < 1)) this.note('グラデーションの透明度を外した');
+    if (f.stops.some((x) => x.a < 1)) this.note('グラデーションの透明度を削除');
     const dirs = ['right', 'right-down', 'down', 'left-down', 'left', 'left-up', 'up', 'right-up'];
     const dir = f.center ? 'center' : dirs[((Math.round(f.ang / 45) % 8) + 8) % 8];
     return `gradient(rgb, ${dir}, ${f.stops.map((x) => `${x.c} ${+(x.p * 100).toFixed(1)}%`).join(', ')})`;
@@ -309,7 +309,7 @@ class Builder {
   // 画像を 1 つ置く。置けなければ、同じ場所に空の画像ボックスを置く
   image(f, fillEl, part, ln, what = '画像') {
     const src = this.picture(fillEl, part);
-    if (!src) return this.blank(f, `${what}の形式を表示できないので、空の画像ボックスを置いた`);
+    if (!src) return this.blank(f, `${what}の形式が非対応のため、空の画像ボックスを配置`);
     const b = this.blipBox(fillEl, f.w, f.h);
     const blip = kid(fillEl, 'blip');
     const lum = kid(blip, 'lum');
@@ -365,7 +365,7 @@ class Builder {
         } else if (e.n === 'pic') this.pic(e, ctx, wrap, ph);
         else if (e.n === 'sp' || e.n === 'cxnSp') this.shape(e, ctx, wrap, ph, group);
         else if (e.n === 'graphicFrame') this.graphic(e, ctx, wrap);
-        else if (e.n === 'contentPart') this.note('手書きの線を取り込めなかった');
+        else if (e.n === 'contentPart') this.note('手書きの線は非対応');
       }
     }
   }
@@ -389,7 +389,7 @@ class Builder {
     const f = frameOf(kid(pr, 'xfrm')) || this.bases(ph).map((b) => frameOf(kid(b, 'spPr', 'xfrm'))).find(Boolean);
     if (!f) return;
     const g = kid(pr, 'prstGeom')?.a.prst;
-    if ((g && g !== 'rect') || kid(pr, 'custGeom')) this.note('画像の形（角丸など）を、四角にした');
+    if ((g && g !== 'rect') || kid(pr, 'custGeom')) this.note('画像の形（角丸など）を四角に変換');
     this.image(wrap(f), kid(e, 'blipFill'), ctx.part, this.line([kid(pr, 'ln')], kid(e, 'style', 'lnRef')));
   }
 
@@ -407,14 +407,14 @@ class Builder {
       const dr = this.drawings.get(id) || (this.drawings.size === 1 ? [...this.drawings.values()][0] : null);
       const tree = kid(dr?.xml, 'spTree');
       if (tree) {
-        this.note('SmartArt を、ばらばらの図形にした');
+        this.note('SmartArt を個別の図形に変換');
         return this.tree(tree, { part: dr }, (q) => wrap({ ...q, cx: q.cx + f0.cx - f0.w / 2, cy: q.cy + f0.cy - f0.h / 2 }));
       }
-      return this.blank(f, 'SmartArt を絵にできないので、空の画像ボックスを置いた');
+      return this.blank(f, 'SmartArt を画像に変換できないため、空の画像ボックスを配置');
     }
     const pic = find(data, 'pic');
-    if (pic) return this.image(f, kid(pic, 'blipFill'), ctx.part, null, '埋め込んだ物の絵');
-    this.blank(f, uri.includes('chart') ? 'グラフを絵にできないので、空の画像ボックスを置いた' : '埋め込んだ物を絵にできないので、空の画像ボックスを置いた');
+    if (pic) return this.image(f, kid(pic, 'blipFill'), ctx.part, null, '埋め込みオブジェクトの画像');
+    this.blank(f, uri.includes('chart') ? 'グラフを画像に変換できないため、空の画像ボックスを配置' : '埋め込みオブジェクトを画像に変換できないため、空の画像ボックスを配置');
   }
 
   shape(e, ctx, wrap, ph, group) {
@@ -449,7 +449,7 @@ class Builder {
     const opaque = (c) => c.type === 'none' || (c.type === 'solid' && c.a >= 0.995) || (c.type === 'grad' && c.stops.every((x) => x.a >= 0.995));
     const plainLine = !ln || ln.a >= 0.995;
     if (fill.type === 'blip') {
-      if (prst !== 'rect') this.note('画像の形（角丸など）を、四角にした');
+      if (prst !== 'rect') this.note('画像の形（角丸など）を四角に変換');
       this.image(f, fill.el, fill.part, ln);
       if (text) this.textItem(f, text, [0, 0, 0, 0]);
       return;
@@ -480,7 +480,7 @@ class Builder {
     // slide-creator に無い形・透けた塗り：SVG の絵にする
     let geom = cust || presetPath(prst, w, h, av);
     if (!geom) {
-      this.note('対応していない形の図形を、四角にした');
+      this.note('非対応の図形を四角に変換');
       geom = presetPath('rect', w, h, {});
     }
     const drawn = (paint || ln) && geom.d.some((x) => x.d) && w > 0 && h > 0;
@@ -509,7 +509,7 @@ class Builder {
       [dx, dy] = spin(dx, dy, f.rot);
       out.push(+((f.cx + dx) * this.unitPer + (this.ox || 0)).toFixed(4), +((f.cy + dy) * this.unitPer + (this.oy || 0)).toFixed(4));
     }
-    if (ln.a < 0.995) this.note('線の透明度を外した');
+    if (ln.a < 0.995) this.note('線の透明度を削除');
     this.free.push({
       arrow: out,
       ...(curve && pts.length > 2 ? { curve: true } : {}),
@@ -567,7 +567,7 @@ class Builder {
         else if (r.n === 'r' || r.n === 'fld') {
           const t = (kid(r, 't')?.t || '').replace(/_x000B_/gi, '\v');
           if (t) t.split(/[\v\n]/).forEach((x, i) => runs.push(...(i ? [{ br: true }] : []), ...(x ? [{ t: x, ...this.runProps([...defs, kid(r, 'rPr')].filter(Boolean), scale) }] : [])));
-        } else if (r.n === 'm' || r.n === 'AlternateContent') this.note('数式を取り込めなかった');
+        } else if (r.n === 'm' || r.n === 'AlternateContent') this.note('数式は非対応');
       }
       const end = this.runProps([...defs, kid(p, 'endParaRPr')].filter(Boolean), scale);
       const size = Math.max(...runs.filter((r) => !r.br).map((r) => r.size), 0) || end.size;
@@ -600,11 +600,11 @@ class Builder {
       size: top(runs, (r) => r.size), color: top(runs, (r) => r.color), bold: runs.every((r) => r.b), italic: runs.every((r) => r.i),
       family: top(runs, (r) => r.latin), ea: top(runs, (r) => r.ea), glow: top(runs, (r) => JSON.stringify(r.glow)),
     };
-    if (runs.some((r) => (r.latin !== base.family && /[!-~]/.test(r.t)) || (r.ea !== base.ea && JA.test(r.t)))) this.note('1 つのボックスの中の複数のフォントを、1 つにそろえた');
-    if (runs.some((r) => r.strike)) this.note('取り消し線を外した');
+    if (runs.some((r) => (r.latin !== base.family && /[!-~]/.test(r.t)) || (r.ea !== base.ea && JA.test(r.t)))) this.note('1 つのボックスの中の複数のフォントを 1 つに統一');
+    if (runs.some((r) => r.strike)) this.note('取り消し線を削除');
     const align = top(real, (p) => p.algn);
-    if (real.some((p) => p.algn !== align)) this.note('1 つのボックスの中の複数の揃え方を、1 つにそろえた');
-    if (real.some((p) => p.lvl > 0 && p.bullet && p.bullet.n !== 'buNone')) this.note('段の深い箇条書きを、1 段にした');
+    if (real.some((p) => p.algn !== align)) this.note('1 つのボックスの中の複数の揃え方を 1 つに統一');
+    if (real.some((p) => p.lvl > 0 && p.bullet && p.bullet.n !== 'buNone')) this.note('複数レベルの箇条書きを 1 レベルに変更');
     const count = {};
     const text = paras.map((p, i) => {
       const some = p.runs.some((r) => r.t);
@@ -622,7 +622,7 @@ class Builder {
 
     const vert = bp('vert') || cell?.vert;
     const turn = vert === 'vert270' ? 270 : vert && vert !== 'horz' ? 90 : 0;
-    if (vert && !['horz', 'vert', 'vert270'].includes(vert)) this.note('縦書きの文字を、横書きのまま 90 度回して置いた');
+    if (vert && !['horz', 'vert', 'vert270'].includes(vert)) this.note('縦書きの文字を、横書きのまま 90 度回転して配置');
     const ins = cell?.pad || ['tIns', 'rIns', 'bIns', 'lIns'].map((n) => num(bp(n), n === 'tIns' || n === 'bIns' ? 45720 : 91440) / EMU_PT);
     const wide = Math.max(...real.map((p) => {
       let w = 0;
@@ -800,7 +800,7 @@ class Builder {
       let bg = null;
       if (fill?.type === 'solid' && fill.a > 0) {
         bg = fill.c;
-        if (fill.a < 0.995) this.note('表のマスの塗りの透明度を外した');
+        if (fill.a < 0.995) this.note('表のセルの塗りの透明度を削除');
       } else if (fill?.type === 'grad') bg = this.gradText(fill);
       if (text && !text.turn) this.textItem(g, text, [0, 0, 0, 0], bg ? { background: bg } : {});
       else {

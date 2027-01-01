@@ -39,7 +39,7 @@ const INHERIT = ['align', 'valign', 'fit', 'font', 'line_height', 'para_space'];
 export function importLayout(sub, opts) {
   const slides = sub.slides || [];
   const s = opts.slide != null ? slides.find((x) => x.id === String(opts.slide)) : slides[0];
-  if (!s) throw new Error(`取り込むレイアウトにスライド ${opts.slide ?? ''} が無い`);
+  if (!s) throw new Error(`インポートするレイアウトにスライド ${opts.slide ?? ''} がない`);
   const su = sub.canvas?.unit || 'cm';
   const sw = toUnit(sub.canvas.width, su);
   const sh = toUnit(sub.canvas.height, su);

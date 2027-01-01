@@ -43,7 +43,7 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     const on = !!g;
     chip.style.background = on ? gradCSS(str(), 'bar') : 'linear-gradient(to right,#e5e7eb,#6b7280)';
     b.classList.toggle('on', on);
-    b.title = on ? 'グラデーションの設定を開く・閉じる' : 'グラデーションにする';
+    b.title = on ? 'グラデーションの設定の表示／非表示' : 'グラデーションを適用';
   };
   const commit = () => {
     showBtn();
@@ -64,7 +64,7 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     if (panel.hidden) return;
     picked = Math.max(0, Math.min(picked, g.stops.length - 1));
     const last = g.stops.length - 1;
-    const nameOf = (i) => (i === 0 ? '始点' : i === last ? '終点' : '途中の点');
+    const nameOf = (i) => (i === 0 ? '始点' : i === last ? '終点' : '中間点');
     // 色の帯と点
     const bar = h('div', 'grad-bar');
     const at = (e) => {
@@ -197,11 +197,11 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
           return x;
         };
         row1.append(p, h('span', null, '%'),
-          act('自動の色', '両どなりの点の、ちょうど中間の色に戻す', () => {
+          act('自動の色', '両隣の点の中間色に戻す', () => {
             s.c = null;
             commit();
           }, !s.c),
-          act('点を削除', 'この点だけを消す（グラデーションは残る）', () => {
+          act('点を削除', 'この点のみ削除（グラデーションは維持）', () => {
             g.stops.splice(picked, 1);
             picked = Math.max(0, picked - 1);
             commit();
@@ -213,8 +213,8 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
         g.mix = v;
         commit();
       });
-      mix.title = '点と点の間の色の決め方';
-      row2.append(h('span', null, '補間'), mix, h('span', null, usage === 'ring' ? '回り' : '方向'), dirPick());
+      mix.title = '点の間の色の補間方法';
+      row2.append(h('span', null, '補間'), mix, h('span', null, usage === 'ring' ? '回転方向' : '方向'), dirPick());
       rest.append(row1, row2);
     };
     drawRest();
@@ -346,7 +346,7 @@ export function gradField({ key, usage, value, onCommit, onResize }) {
     }
     const cur = dirTile(dirOf(g, usage));
     cur.classList.remove('on');
-    cur.title = `${DIR_LABEL[dirOf(g, usage)]}（乗せると一覧を出す）`;
+    cur.title = `${DIR_LABEL[dirOf(g, usage)]}（ホバーで一覧を表示）`;
     const pop = h('span', 'grad-tiles');
     pop.append(...TILES.map(dirTile));
     const show = () => {

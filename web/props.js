@@ -131,14 +131,14 @@ function renderPropsInner() {
   if (S.layer === 'bg') return renderBgProps(el);
   if (S.layer === 'block') return renderBlockProps(el);
   if (isMixSel()) {
-    el.append(h('h2', null, '選択中のもの'), h('p', 'meta', `ボックス・線 ${S.sel.length} 個、スケールバー ${sbSelList().length} 個`));
+    el.append(h('h2', null, '選択中の要素'), h('p', 'meta', `ボックス・線 ${S.sel.length} 個、スケールバー ${sbSelList().length} 個`));
     return;
   }
   if ((S.sel || []).length > 1) return renderMulti(el);
   const box = S.selected ? findBox(S.selected) : null;
   el.append(h('h2', null, '選択中のボックス'));
   if (!box) {
-    el.append(h('p', 'note', 'プレビューでボックスをクリックすると選択し、ここに設定が出ます。ドラッグすると、長方形になる範囲で複数のボックスを選択します。'));
+    el.append(h('p', 'note', 'プレビューでボックスをクリックすると選択し、ここに設定が表示されます。ドラッグすると、長方形の範囲で複数のボックスを選択します。'));
     return;
   }
   const node = box.node || {};
@@ -149,21 +149,21 @@ function renderPropsInner() {
   if (box.kind === 'arrow') el.append(h('p', 'meta', `${LINE_LABEL[box.line]}　${fmt(box.rect.w)} × ${fmt(box.rect.h)} ${u}`));
   if (!box.src) return;
   const mode = box.src.mode;
-  if (mode === 'shared') el.append(h('p', 'warn', 'このボックスは、複数のスライドで共通に使うボックスの組み合わせ（テンプレート）の一部です。変えると、このテンプレートを使う全てのスライドが変わります。'));
+  if (mode === 'shared') el.append(h('p', 'warn', 'このボックスはテンプレートの一部です。変更は、このテンプレートを使用するすべてのスライドに適用されます。'));
 
   if (box.kind === 'arrow') {
     el.append(arrowFields(box));
     return;
   }
   if (box.kind === 'shape') {
-    el.append(h('p', 'meta', SHAPE_LABEL[box.geom.kind]), freeSizeLine(box), h('p', 'note', '塗りと枠線は、図形のそばに出る書式パネルで変えられます。'));
+    el.append(h('p', 'meta', SHAPE_LABEL[box.geom.kind]), freeSizeLine(box), h('p', 'note', '塗りと枠線は、図形の横の書式パネルで変更できます。'));
     return;
   }
   // ボックスの大きさ（幅・高さ）だけを 1 行で出す。文字・画像・余白などは、プレビューのボックスと書式パネルで変える
   el.append(box.free ? freeSizeLine(box) : sizeFields(box, true));
   if (box.free && box.kind === 'text' && !node.image_box) {
-    const c = checkEl(' 大きさを文字に合わせる', !node.fixed_size, (v) => edit(box, 'fixed_size', v ? undefined : true));
-    c.title = '入れると、ボックスの幅と高さを、いつも文字に合わせる。切ると、文字を変えても、幅と高さを変えない';
+    const c = checkEl(' サイズを文字に合わせる', !node.fixed_size, (v) => edit(box, 'fixed_size', v ? undefined : true));
+    c.title = 'オン：ボックスの幅と高さを文字に合わせて自動調整。オフ：幅と高さを固定';
     el.append(c);
   }
   // 背景色と枠線（太さ・色）を 1 行で。色は色の見本から選ぶ
@@ -204,7 +204,7 @@ function swatchEl(value, onCommit) {
     c.value = normColor(solidOf(value));
     c.classList.add('sw-grad');
     c.style.backgroundImage = paintCSS(value);
-    c.title = 'グラデーション（書式パネルで変える）。ここで色を選ぶと 1 色になる';
+    c.title = 'グラデーション（書式パネルで変更）。ここで色を選択すると単色に変更';
   } else if (!norm) c.classList.add('sw-none');
   c.onchange = () => onCommit(c.value);
   wrap.append(c);
@@ -231,7 +231,7 @@ export function padValue(box, a) {
 }
 
 // ボックスの枠線を文字の余白の内側に引く（background_inset）。背景の余白を書いていない背景は、一緒に動かないように、今の余白を書いて残す
-export const INSET_LABEL = 'ボックスの枠線を文字の余白の内側に引く';
+export const INSET_LABEL = 'ボックスの枠線を文字の余白の内側に表示';
 export function insetPairs(b, on) {
   const pairs = [['background_inset', on || undefined]];
   if (b.node?.background != null && b.node.background_padding == null) {
@@ -262,7 +262,7 @@ export function paddingRow(box, node, targets) {
         files.add(t.src.file);
       }
     } catch (e) {
-      return status(`書き換えられません: ${e.message}`, true);
+      return status(`変更できません: ${e.message}`, true);
     }
     return Promise.all([...files].map((f) => fileChanged(f)));
   };
@@ -295,7 +295,7 @@ export function paddingRow(box, node, targets) {
   det.open = S.padOpen || v[0] !== v[2] || v[1] !== v[3];
   det.ontoggle = () => (S.padOpen = det.open);
   const sum = document.createElement('summary');
-  sum.textContent = '上・右・下・左を個別に設定する';
+  sum.textContent = '上・右・下・左を個別に設定';
   det.append(sum, four);
   const r = fullRow(pair);
   const rd = row('', det);
@@ -306,7 +306,7 @@ export function paddingRow(box, node, targets) {
       for (const t of list) if (t.src) for (const [k, y] of insetPairs(t, x)) setProp(S.files[t.src.file].doc, t.src.path, k, y);
       for (const f of new Set(list.filter((t) => t.src).map((t) => t.src.file))) await fileChanged(f);
     })
-    : checkEl('背景ごと余白を設ける', !!node.background_inset, (x) => writeAll('background_inset', () => x || undefined));
+    : checkEl('背景にも余白を適用', !!node.background_inset, (x) => writeAll('background_inset', () => x || undefined));
   const r2 = row('', inset);
   const both = h('div');
   // 背景の枠では、余白の分だけ背景が縮むので、「背景ごと余白を設ける」は出さない
@@ -324,10 +324,10 @@ export function renderMulti(el) {
   if (boxes.length > 1 && boxes.every(isFreeText)) {
     const base = boxes[0];
     const name = String(base.node?.text ?? '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 20) || '（文字なし）';
-    const fsA = fieldset('位置を合わせる');
-    fsA.append(h('p', 'meta', `最初に選んだボックス「${name}」に、ほかの ${boxes.length - 1} 個を合わせます（最初のボックスは動きません）`));
+    const fsA = fieldset('位置揃え');
+    fsA.append(h('p', 'meta', `最初に選択したボックス「${name}」に、他の${boxes.length - 1} 個を揃えます（最初のボックスは固定）`));
     const acts = h('div', 'actions');
-    acts.append(btn('左端を合わせる', () => alignFree(boxes, 'x')), btn('上端を合わせる', () => alignFree(boxes, 'y')));
+    acts.append(btn('左端揃え', () => alignFree(boxes, 'x')), btn('上端揃え', () => alignFree(boxes, 'y')));
     fsA.append(acts);
     el.append(fsA);
   }
@@ -336,7 +336,7 @@ export function renderMulti(el) {
   const kids = curSlide().boxes.filter((b) => b.parent === lca.path);
   const covered = kids.map((k, i) => [k, i]).filter(([k]) => overlaps(k.rect, r));
   const all = covered.length === kids.length;
-  if (lca.src.mode === 'shared') el.append(h('p', 'warn', 'このボックスは、複数のスライドで共通に使うボックスの組み合わせ（テンプレート）の一部です。変えると、このテンプレートを使う全てのスライドが変わります。'));
+  if (lca.src.mode === 'shared') el.append(h('p', 'warn', 'このボックスはテンプレートの一部です。変更は、このテンプレートを使用するすべてのスライドに適用されます。'));
   el.append(multiSizeFields(lca, r, all));
 
   // 選んだ部分どうしの比率。同じ向きに分けた組が入れ子になっていても、外側の並びに展開して、選んだ部分の数だけ出す
@@ -351,7 +351,7 @@ export function renderMulti(el) {
       if (i > i0) parts.push(h('span', 'ratio-sep', ':'));
       const t = textEl(String(ratio[i]), '1', (x) => {
         const pv = parseFloat(x);
-        if (!(pv > 0)) return status('比は 0 より大きい数で書いてください', true);
+        if (!(pv > 0)) return status('比は 0 より大きい数値で入力してください', true);
         ratio[i] = pv;
         setRatioEntries(lca, entries, ratio);
       });
@@ -366,17 +366,17 @@ export function renderMulti(el) {
   // テキストのボックスを選んでいれば、「テキストの下に生じた余白を別のボックスにする」を 1 つずつに設定する
   const texts = boxes.filter((b) => b.kind === 'text' && b.src);
   if (texts.length) {
-    const fsT = fieldset('テキスト（選んだボックスの 1 つずつ）');
+    const fsT = fieldset('テキスト（選択したボックスに個別適用）');
     const on = texts.every((b) => (b.node || {}).split_below !== false);
-    fsT.append(row('', checkEl('テキストの下に生じた余白を別のボックスにする', on, (x) => setSplitBelowMany(texts.map((b) => b.path), x))));
+    fsT.append(row('', checkEl('テキストの下の余白を別のボックスに分割', on, (x) => setSplitBelowMany(texts.map((b) => b.path), x))));
     el.append(fsT);
   }
   // 画像のボックスを選んでいて、上下に隙間のあるものがあれば、まとめて詰めるボタンを出す
   const gapImgs = boxes.filter((b) => b.kind === 'image' && b.src && imageHasGap(b));
   if (gapImgs.length) {
-    const fsI = fieldset('画像（選んだボックスの 1 つずつ）');
+    const fsI = fieldset('画像（選択したボックスに個別適用）');
     const acts = h('div', 'actions');
-    acts.append(btn('画像の上下の余白を詰める', () => fitImagesBelow(gapImgs.map((b) => b.path))));
+    acts.append(btn('画像の上下の余白を削除', () => fitImagesBelow(gapImgs.map((b) => b.path))));
     fsI.append(acts);
     el.append(fsI);
   }
@@ -394,7 +394,7 @@ export function renderMulti(el) {
       }
       for (const f of files) fileChanged(f);
     };
-    const fsP = fieldset('位置（選んだボックスの 1 つずつ）');
+    const fsP = fieldset('位置（選択したボックスに個別適用）');
     fsP.append(fullRow(pairLine(
       ['横の位置', selectEl(H_OPTS, cur('align'), (v) => setAll('align', v))],
       ['縦の位置', selectEl(V_OPTS, cur('valign'), (v) => setAll('valign', v))],
@@ -405,12 +405,12 @@ export function renderMulti(el) {
   const slideBoxes = curSlide().boxes;
   const leaves = boxes.filter((b) => b.src).sort((a, b) => slideBoxes.indexOf(a) - slideBoxes.indexOf(b));
   if (leaves.length) {
-    const fsPad = fieldset('余白（選んだボックスの 1 つずつ）');
+    const fsPad = fieldset('余白（選択したボックスに個別適用）');
     fsPad.append(paddingRow(leaves[0], leaves[0].node || {}, leaves));
     el.append(fsPad);
   }
   const outerPad = all && lca.node?.padding != null && JSON.stringify(lca.node.padding) !== '0';
-  const fsBg = fieldset(outerPad ? '外側の枠の余白・背景（選んだ範囲全体）' : '背景（選んだ範囲全体）');
+  const fsBg = fieldset(outerPad ? '外側の枠の余白・背景（選択範囲全体）' : '背景（選択範囲全体）');
   if (all) {
     // 外側の枠に余白が残っているときだけ、その余白も出す（クリックでは選べない枠のため）
     if (outerPad) fsBg.append(paddingRow(lca, lca.node || {}));
@@ -418,7 +418,7 @@ export function renderMulti(el) {
   } else if (lca.kind === 'split') {
     fsBg.append(...bgRows(undefined, (v) => v && groupWithBackground(lca, kids, covered[0][1], covered[covered.length - 1][1], v)));
   } else {
-    fsBg.append(h('p', 'note', '格子の一部のセルには、まとめた背景を付けられません。'));
+    fsBg.append(h('p', 'note', '格子の一部のセルには、共通の背景を設定できません。'));
   }
   el.append(fsBg);
 }
@@ -429,7 +429,7 @@ export function renderMulti(el) {
 export function multiSizeFields(lca, r, all) {
   const u = S.layout.unit;
   const r3 = (v) => Math.round(v * 1000) / 1000;
-  const fs = fieldset('ボックスの大きさ（選んだ範囲全体）');
+  const fs = fieldset('ボックスのサイズ（選択範囲全体）');
   const dimInput = (dir) => {
     const cur = dir === 'rows' ? r.h : r.w;
     if (lca.kind === 'split' && lca.node.split === dir && !all) {
@@ -475,12 +475,12 @@ export function resizeSelectionCross(lca, dir, delta) {
     seen.add(c.child.path);
     cs.push(c);
   }
-  if (!cs.length) return status('この範囲の大きさは変えられません。', true);
+  if (!cs.length) return status('この範囲のサイズは変更できません。', true);
   // 選んだボックスが、それぞれの部分の中で上下（左右）に分けた一部なら、部分ごとに伸ばす
   const inside = cs.every((c) => c.p.path !== lca.path && within(c.p, lca));
   if (!inside) {
     const c = sizeCtrl(lca, dir);
-    if (!c) return status('この範囲の大きさは変えられません。', true);
+    if (!c) return status('この範囲のサイズは変更できません。', true);
     return resizeAlong(c, dir, L(c.child) + delta);
   }
   const extra = [];
@@ -496,12 +496,12 @@ export function resizeSelectionCross(lca, dir, delta) {
 // 分割 lca の中の選んだ部分を、合計の長さが total になるように長さで固定する
 function setRangeLength(lca, total) {
   const r = splitEntries(lca, new Set(S.sel));
-  if (!r) return retryAfterTranspose(lca, () => status('並びを組み替えました。もう一度、長さを入れてください。')) || status('この範囲の大きさは変えられません。', true);
+  if (!r) return retryAfterTranspose(lca, () => status('配置を変更しました。長さを再入力してください。')) || status('この範囲のサイズは変更できません。', true);
   const { entries, i0, i1, gap, u } = r;
   const part = entries.slice(i0, i1 + 1);
   const sum = part.reduce((a, e) => a + e.len, 0);
   const inner = total - gap * (part.length - 1);
-  if (!(inner > 0) || !(sum > 0)) return status('この長さにはできません。', true);
+  if (!(inner > 0) || !(sum > 0)) return status('この長さには設定できません。', true);
   const list = entries.map((e, i) => (i >= i0 && i <= i1 ? { ...e, ratio: `${round2((e.len * inner) / sum)}${u}` } : { ...e }));
   // 全部が長さで固定になると、空いた長さを受け取る部分が無くなるので、選んでいない隣を比率に戻す
   if (list.every((e) => typeof e.ratio === 'string')) {
@@ -655,7 +655,7 @@ export async function pasteFree() {
   setSel(curSlide().boxes.filter((b) => b.free && b.src?.path?.[2] === 'free' && b.src.path[3] >= k0).map((b) => b.path));
   applyView();
   renderProps();
-  status(`${put.length} 個を貼り付けました（⌘Z で戻せます）`);
+  status(`${put.length} 個を貼り付けました（⌘Z で元に戻せます）`);
 }
 // 自由な位置の要素を d だけ右下にずらした写し
 function moveNode(n, d) {
@@ -670,10 +670,10 @@ function moveNode(n, d) {
 }
 
 export function copySelection() {
-  if (isMixSel()) return status('スケールバーを含めて選んでいるときは、コピーできません', true);
+  if (isMixSel()) return status('スケールバーを含めて選択しているときは、コピーできません', true);
   const frees = (S.sel || []).map(findBox).filter(Boolean);
   if (frees.length && frees.every((b) => b.free)) return copyFree(frees);
-  if (frees.some((b) => b.free)) return status('自由な位置の要素と、ふつうのボックスを一緒にはコピーできません', true);
+  if (frees.some((b) => b.free)) return status('自由配置の要素と通常のボックスは、同時にコピーできません', true);
   const r = selectionRect();
   let node = frees.length ? pickSelection() : null;
   if (node == null) return;
@@ -708,7 +708,7 @@ export function pasteSelection() {
   const unit = S.layout.unit;
   const less = (a, b) => a < b && !same(a, b);
   if (boxes.length > 1 && (less(r.w, S.clip.w) || less(r.h, S.clip.h))) {
-    return status(`選んだ範囲が小さいので貼り付けられません（コピーしたもの ${fmt(S.clip.w)} × ${fmt(S.clip.h)} ${unit}、選択中 ${fmt(r.w)} × ${fmt(r.h)} ${unit}）`, true);
+    return status(`選択した範囲が小さいので貼り付けられません（コピーしたもの ${fmt(S.clip.w)} × ${fmt(S.clip.h)} ${unit}、選択中 ${fmt(r.w)} × ${fmt(r.h)} ${unit}）`, true);
   }
   // 貼り付け先のほうが大きければ、コピーしたときの大きさで左上に置き、残り（右・下）は空のボックスにする
   let put = structuredClone(S.clip.node);
@@ -728,12 +728,12 @@ export function pasteSelection() {
 }
 
 function groupWithBackground(lca, kids, i0, i1, bg) {
-  if (lca.src.mode !== 'direct') return status('テンプレートの一部なので、この範囲にまとめた背景を付けられません。', true);
+  if (lca.src.mode !== 'direct') return status('テンプレートの一部なので、この範囲に共通の背景を設定できません。', true);
   const doc = S.files[lca.src.file].doc;
   const path = lca.src.path;
   const n = kids.length;
   const children = getJS(doc, [...path, 'children']);
-  if (!Array.isArray(children) || children.length !== n) return status('この範囲にはまとめた背景を付けられません。', true);
+  if (!Array.isArray(children) || children.length !== n) return status('この範囲には共通の背景を設定できません。', true);
   const ratio = Array.isArray(lca.node.ratio) && lca.node.ratio.length === n ? [...lca.node.ratio] : Array(n).fill(1);
   const sub = children.slice(i0, i1 + 1);
   const subR = ratio.slice(i0, i1 + 1);
@@ -742,7 +742,7 @@ function groupWithBackground(lca, kids, i0, i1, bg) {
   let outer;
   if (subR.every((x) => typeof x === 'number')) outer = subR.reduce((a, x) => a + x, 0);
   else if (subR.every((x) => typeof x === 'string')) outer = `${Math.round((subR.reduce((a, x) => a + toUnit(x, u), 0) + gap * (sub.length - 1)) * 1000) / 1000}${u}`;
-  else return status('比率と長さが混ざった範囲には、まとめた背景を付けられません。', true);
+  else return status('比率と長さが混ざった範囲には、共通の背景を設定できません。', true);
   const group = { split: lca.node.split, ...(lca.node.gap != null ? { gap: lca.node.gap } : {}), ratio: subR, children: sub, background: bg };
   children.splice(i0, sub.length, group);
   ratio.splice(i0, sub.length, outer);
@@ -816,7 +816,7 @@ function renderGlobal() {
       S.files[f].dirty = S.files[f].text !== S.saved?.[f];
     }
     await fileChanged('layout.yaml');
-    if (scaleContent && !pairs.some(([k]) => k === 'unit')) status(`図を ${Math.round(o.km * 1000) / 10}% にしました。テキストのフォントサイズは${scaleFont() ? '同じ割合で変えました' : 'そのままです'}（⌘Z で戻せます）`);
+    if (scaleContent && !pairs.some(([k]) => k === 'unit')) status(`図を ${Math.round(o.km * 1000) / 10}% にしました。テキストのフォントサイズは${scaleFont() ? '同じ比率で変更しました' : '変更なし'}（⌘Z で元に戻せます）`);
   };
 
   // 枠を編集しているあいだは折りたたむ。選ぶ枠が変わったときだけ開閉を決め直し、それ以外は利用者の開閉を保つ
@@ -863,15 +863,15 @@ function renderGlobal() {
     set([['height', r3(W / RATIOS[+v][1])]]);
   });
 
-  const lockIn = checkEl('縦横比を固定する', lockRatio(), (v) => setPref('lock_ratio', v));
+  const lockIn = checkEl('縦横比を固定', lockRatio(), (v) => setPref('lock_ratio', v));
 
-  const contentIn = checkEl('中身も拡大・縮小する', scaleContent, (v) => {
+  const contentIn = checkEl('内容も拡大・縮小', scaleContent, (v) => {
     scaleContent = v;
     fontIn.querySelector('input').disabled = !v;
   });
-  contentIn.title = '入：スライドの大きさを変えたとき、写真・余白・線の太さも同じ割合で変える。切：スライドの枠だけを変え、中身は変えない';
-  const fontIn = checkEl('テキストのフォントサイズをスケールする', scaleFont(), (v) => setPref('scale_font', v));
-  fontIn.title = '入：スライドの大きさを変えたとき、フォントサイズも写真と同じ割合で変える。切：フォントサイズ（pt）は変えない';
+  contentIn.title = 'オン：スライドサイズの変更時に、写真・余白・線の太さも同じ比率で変更。オフ：スライドの枠のみ変更';
+  const fontIn = checkEl('フォントサイズも拡大・縮小', scaleFont(), (v) => setPref('scale_font', v));
+  fontIn.title = 'オン：スライドサイズの変更時に、フォントサイズも写真と同じ比率で変更。オフ：フォントサイズ（pt）を固定';
   fontIn.querySelector('input').disabled = !scaleContent;
 
   const paperHit = PAPERS.findIndex(([, w, hh]) => Math.abs(w - toCm(W)) < 0.05 && Math.abs(hh - toCm(H)) < 0.05);
@@ -897,7 +897,7 @@ function renderGlobal() {
     fileChanged('layout.yaml');
   }));
   const acts = h('div', 'actions');
-  acts.append(btn('縦と横を入れ替える', () => set([['width', H], ['height', W]])));
+  acts.append(btn('縦横を入れ替え', () => set([['width', H], ['height', W]])));
   body.append(acts);
   for (const i of S.layout.issues || []) el.append(h('p', 'warn', i.msg));
 }
@@ -929,7 +929,7 @@ export function sizeFields(box, compact = false) {
   const u = S.layout.unit;
   const mode = S.sizeMode || 'len';
   const r3 = (v) => Math.round(v * 1000) / 1000;
-  const fs = fieldset(compact ? null : 'ボックスの大きさ');
+  const fs = fieldset(compact ? null : 'ボックスのサイズ');
   if (!compact) fs.append(row('サイズの指定', selectEl([['len', '長さで指定'], ['ratio', '比率で指定']], mode, (v) => {
     S.sizeMode = v;
     renderProps();
@@ -956,7 +956,7 @@ export function sizeFields(box, compact = false) {
       // 外側で分けられていない向き：縮めるときだけ書ける（ボックスを分けて、残りを空きのボックスにする）
       return numEl(r3(lenOf(box)), '', (v) => {
         if (!(+v > 0)) return;
-        if (+v >= lenOf(box) - 0.01) return status(dir === 'rows' ? 'このボックスは、これより高くできません（下に空きのボックスがありません）。' : 'このボックスは、これより広くできません（右に空きのボックスがありません）。', true);
+        if (+v >= lenOf(box) - 0.01) return status(dir === 'rows' ? 'このボックスの高さは、これ以上拡大できません（下に空きのボックスがありません）。' : 'このボックスの幅は、これ以上拡大できません（右に空きのボックスがありません）。', true);
         return splitOffEnd(box, dir, +v);
       });
     }
@@ -990,7 +990,7 @@ export function sizeFields(box, compact = false) {
     return line;
   }
   fs.append(fullRow(pairLine(['幅', dimInput('cols'), unitTxt], ['高さ', dimInput('rows'), unitTxt])));
-  if (shared) fs.append(h('p', 'warn', 'この大きさは、同じテンプレートを使う全てのスライドで共通です。'));
+  if (shared) fs.append(h('p', 'warn', 'このサイズは、同じテンプレートを使用するすべてのスライドで共通です。'));
   return fs;
 }
 
@@ -1080,7 +1080,7 @@ export function resizeAlong(c, dir, v, extra = [], dry = false) {
     x = q;
     q = q.parent ? findBox(q.parent) : null;
   }
-  if (!dry) status(dir === 'rows' ? '下に空きのボックスが足りないので、この高さにはできません。' : '右に空きのボックスが足りないので、この幅にはできません。', true);
+  if (!dry) status(dir === 'rows' ? '下に空きのボックスが不足しているので、この高さには設定できません。' : '右に空きのボックスが不足しているので、この幅には設定できません。', true);
   // 変えられなかった。null ではなく false にする（長さの欄は null のとき別の書き方をするため）
   return false;
 }
@@ -1094,13 +1094,13 @@ function splitFields(box, node) {
   const fs = fieldset('分割');
   const n = (node.children || []).length;
   fs.append(
-    row('向き', selectEl([['rows', '上下に並べる'], ['cols', '左右に並べる']], node.split, (v) => edit(box, 'split', v))),
-    row('分ける数', numEl(n, '', (v) => setChildCount(box, 'children', +v))),
+    row('向き', selectEl([['rows', '上下'], ['cols', '左右']], node.split, (v) => edit(box, 'split', v))),
+    row('分割数', numEl(n, '', (v) => setChildCount(box, 'children', +v))),
     row('長さの比', textEl(fmtRatio(box, node), Array(n).fill(1).join(', '), (v) => {
       const r = parseRatio(v, n);
-      if (r === null) return status(`比は 0 より大きい数を ${n} 個、「,」で区切って書いてください`, true);
+      if (r === null) return status(`比は 0 より大きい数値を ${n} 個、「,」区切りで入力してください`, true);
       return edit(box, 'ratio', r);
-    }), '部分ごとの長さの比を「,」で区切って書く（例：1, 2）'),
+    }), '各部分の長さの比（「,」区切り。例：1, 2）'),
     row('部分の間隔', textEl(node.gap ?? '', '0', (v) => edit(box, 'gap', parseLen(v)))),
   );
   return fs;
@@ -1113,14 +1113,14 @@ function gridFields(box, node) {
   const items = (node.items || []).length;
   fs.append(
     row('行 × 列', h2(numEl(g.rows || 1, '', (v) => edit(box, ['grid', 'rows'], Math.max(1, +v))), '×', numEl(g.cols || 1, '', (v) => edit(box, ['grid', 'cols'], Math.max(1, +v))))),
-    row('セルの間隔', textEl(fmtList(g.gap ?? node.gap), '0', (v) => edit(box, ['grid', 'gap'], parseList(v))), '1 つ書くと縦横共通。2 つ書くと、行の間, 列の間'),
-    row('並べる順', selectEl([['', '横に（行ごと）'], ['col', '縦に（列ごと）']], g.order || '', (v) => edit(box, ['grid', 'order'], v || undefined))),
+    row('セルの間隔', textEl(fmtList(g.gap ?? node.gap), '0', (v) => edit(box, ['grid', 'gap'], parseList(v))), '1 つの値で縦横共通、2 つの値で「行の間隔, 列の間隔」'),
+    row('配置順', selectEl([['', '行方向'], ['col', '列方向']], g.order || '', (v) => edit(box, ['grid', 'order'], v || undefined))),
   );
-  const info = h('div', 'note', `置いたもの ${items} 個／セル ${cells} 個`);
+  const info = h('div', 'note', `配置済み${items} 個／セル ${cells} 個`);
   fs.append(info);
   if (items !== cells) {
     const acts = h('div', 'actions');
-    acts.append(btn(`中身の数をセルの数（${cells}）に合わせる`, () => setChildCount(box, 'items', cells)));
+    acts.append(btn(`内容の数をセル数（${cells}）に合わせる`, () => setChildCount(box, 'items', cells)));
     fs.append(acts);
   }
   return fs;
@@ -1140,16 +1140,16 @@ export async function setGraphFixed(box, on) {
   if (!on) {
     S.graphFailSig = null; // 前に描けなかった図でも、もう一度描かせる
     await editMany(box, [['graph_fixed', undefined], ['graph_fixed_plot', undefined], ['graph_fixed_plot_w', undefined], ['graph_fixed_margins', undefined], ['graph_fixed_out', undefined]]);
-    return status('固定を外しました。graph-app で描き直します（保存した PNG のファイルは消していません）');
+    return status('固定を解除しました。graph-app で再描画します（保存した PNG のファイルは削除していません）');
   }
-  if (!S.source?.writable) return status('固定は、フォルダを開いているときだけできます（PNG のファイルを保存するため）', true);
+  if (!S.source?.writable) return status('固定は、フォルダを開いている場合のみ使用できます（PNG ファイルを保存するため）', true);
   const r = S.graphs.get(graphKey(src, box.path));
-  if (isGraphBusy(box.path)) return status('グラフを描いている途中なので、まだ固定できません。青い点線の枠が消えてから、もう一度押してください', true);
+  if (isGraphBusy(box.path)) return status('グラフを描画中なので、まだ固定できません。青い点線の枠が消えてから、再度クリックしてください', true);
   if (!r?.blob || r.fixed) {
     // 描けなかった図（graph-app に届かなかったときなど）：もう一度描かせる
     S.graphFailSig = null;
     rebuild();
-    return status('グラフを描けていなかったので、描き直しを始めました。青い点線の枠が消えてから、もう一度押してください', true);
+    return status('グラフを描画できていなかったので、再描画を開始しました。青い点線の枠が消えてから、再度クリックしてください', true);
   }
   // 名前：LP_XRD.yaml → LP_XRD.fixed.png。同じ YAML をほかのボックスで固定していれば、番号を付ける
   const used = new Set((S.layout?.slides || []).flatMap((sl) => sl.boxes).filter((b) => b.path !== box.path && b.node?.graph_fixed).map((b) => String(b.node.graph_fixed)));
@@ -1187,7 +1187,7 @@ export async function setGraphFixed(box, on) {
     ['graph_fixed_margins', fm],
     ['graph_fixed_out', out.l > 0 || out.b > 0 ? [out.l, out.b].map((v) => `${round2(v)}${S.layout.unit}`) : undefined],
   ]);
-  status(`グラフを固定しました（${name.split('/').pop()} に保存）。graph-app に描かせないので、すぐ表示されます。ボックスの大きさを変えても描き直さず、同じ組の軸の位置合わせもしません`);
+  status(`グラフを固定しました（${name.split('/').pop()} に保存）。再描画しないため、すぐに表示されます。ボックスのサイズを変更しても再描画せず、同じグループの軸の位置揃えも行いません`);
 }
 
 // PNG に文字を入れる（iTXt。圧縮なし、UTF-8）。IHDR のすぐ後ろに置く
@@ -1239,7 +1239,7 @@ export async function openGraphEdit(box) {
   const src = String(box.node?.image || '');
   if (!S.source?.writable) {
     // 書き戻せないときは、トリミングの画面を開く
-    status('グラフの編集は、フォルダを開いているときだけできます（YAML のファイルに書き戻すため）。トリミングの画面を開きます', true);
+    status('グラフの編集は、フォルダを開いている場合のみ使用できます（YAML ファイルに保存するため）。トリミング画面を開きます', true);
     const el = curSlide().elements.find((x) => x.path === box.path && x.type === 'image');
     return cropDialog(box, box.node, el);
   }
@@ -1247,7 +1247,7 @@ export async function openGraphEdit(box) {
   try {
     doc = YAML.parse(await S.source.readText(src));
   } catch (e) {
-    return status(`${src} を読めません：${e.message}`, true);
+    return status(`${src} を読み込めません：${e.message}`, true);
   }
   // 編集画面の図の幅は YAML の図の幅（fig-width）のまま。graph-app は図の幅によらず同じ大きさで画面に出すので、
   // 幅を変えると文字の大きさ・線の太さの数値の見え方が変わってしまう。高さだけボックスの形に合わせる
@@ -1265,7 +1265,7 @@ export async function openGraphEdit(box) {
   const peerSrcs = g ? [...new Set((curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map((b) => String(b.node?.image || '')).filter((x) => x && x !== src))] : [];
   let r;
   try {
-    r = await editGraph(doc, { width: fw, height: fh, ptPerPx, title: src, fixed: box.node?.graph_fixed != null, plotAligned: box.node?.plot_height != null || box.node?.plot_width != null, shareLabel: peerSrcs.length ? '同じ組のほかのグラフにも、文字・線の設定を写す' : '' });
+    r = await editGraph(doc, { width: fw, height: fh, ptPerPx, title: src, fixed: box.node?.graph_fixed != null, plotAligned: box.node?.plot_height != null || box.node?.plot_width != null, shareLabel: peerSrcs.length ? '同じグループの他のグラフにも、文字・線の設定を適用' : '' });
   } catch (e) {
     return status(`グラフを編集できません：${e.message}`, true);
   }
@@ -1277,7 +1277,7 @@ export async function openGraphEdit(box) {
   try {
     await S.source.writeFile(src, r.yaml);
   } catch (e) {
-    return status(`${src} に書き込めません：${e.message}`, true);
+    return status(`${src} に保存できません：${e.message}`, true);
   }
   const copied = [], failed = [];
   if (r.share && peerSrcs.length) {
@@ -1307,7 +1307,7 @@ export async function openGraphEdit(box) {
     if (b2) await setGraphFixed(b2, true);
     return;
   }
-  status(`${src} を保存しました${copied.length ? `。${copied.join('、')} にも文字・線の設定を写しました` : ''}${failed.length ? `。写せなかったもの：${failed.join('、')}` : ''}${others ? `。同じ YAML を使っているほかの ${others} 個のボックスも変わります` : ''}。YAML の書き換えは ⌘Z では戻りません`, failed.length > 0);
+  status(`${src} を保存しました${copied.length ? `。${copied.join('、')} にも文字・線の設定を適用しました` : ''}${failed.length ? `。適用できなかったグラフ：${failed.join('、')}` : ''}${others ? `。同じ YAML を使用する他の${others} 個のボックスも変更されます` : ''}。YAML の変更は ⌘Z では元に戻せません`, failed.length > 0);
 }
 
 // 同じ組のグラフで共通にする設定（文字・線・図の幅）。図の幅も同じにすると、倍率が同じになり文字の大きさがそろう。
@@ -1344,18 +1344,18 @@ function graphGroupRow(box, node) {
   const cur = node.graph_group != null ? String(node.graph_group) : '';
   const names = [...new Set((curSlide()?.boxes || []).map((b) => b.node?.graph_group).filter((g) => g != null && String(g) !== 'none').map(String))].sort();
   const fresh = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').find((c) => !names.includes(c)) || `G${names.length + 1}`;
-  const opts = [['', '自動（同じ列・同じ段のグラフ）'], ['none', 'なし（このグラフだけで決める）'], ...names.map((g) => [g, `組 ${g}`]), ['__new', `新しい組（組 ${fresh}）`]];
+  const opts = [['', '自動（同じ列・行のグラフ）'], ['none', 'なし（このグラフのみ）'], ...names.map((g) => [g, `グループ${g}`]), ['__new', `新規グループ（グループ${fresh}）`]];
   const sel = selectEl(opts, cur, (v) => edit(box, 'graph_group', v === '' ? undefined : v === '__new' ? fresh : v));
   // いま同じ組になっているほかのグラフ
   const g = S.graphGroupOf?.get(box.path);
   const label = (b) => String(b.node?.image || b.path).split('/').pop();
   const peers = g ? (curSlide()?.boxes || []).filter((b) => b.path !== box.path && S.graphGroupOf.get(b.path) === g).map(label) : [];
-  const note = cur === 'none' ? 'ほかのグラフとはそろえません' : peers.length ? `同じ組のグラフ：${peers.join('、')}` : '同じ組のほかのグラフはありません';
+  const note = cur === 'none' ? '他のグラフとは揃えません' : peers.length ? `同じグループのグラフ：${peers.join('、')}` : '同じグループの他のグラフはありません';
   const wrap = h('div');
   const fixed = node.graph_fixed != null;
   wrap.append(checkEl('図として固定', fixed, (x) => setGraphFixed(box, x)));
-  if (fixed) wrap.append(h('div', 'note', `図（${String(node.graph_fixed).split('/').pop()}）を使っています。graph-app で描き直さないので、すぐ表示されます。ボックスの大きさを変えても描き直さず、軸の位置合わせもしません`));
-  wrap.append(row('そろえる組', sel, note));
+  if (fixed) wrap.append(h('div', 'note', `図（${String(node.graph_fixed).split('/').pop()}）を使用しています。再描画しないため、すぐに表示されます。ボックスのサイズを変更しても再描画せず、軸の位置揃えも行いません`));
+  wrap.append(row('軸を揃えるグループ', sel, note));
   const acts = h('div', 'actions');
   acts.append(btn('graph-app で編集…', () => openGraphEdit(box)));
   if (node.graph_axis && !fixed) acts.append(btn('軸の位置を自動に戻す', () => resetAxis(box)));
@@ -1386,14 +1386,14 @@ function imageFields(box, node, inh) {
   const el = S.layout && curSlide().elements.find((e) => e.path === box.path && e.type === 'image');
   fs.append(
     row('画像', srcIn),
-    row('収め方', selectEl(FIT_OPTS, node.fit ?? inh.fit ?? 'contain', (v) => edit(box, 'fit', v))),
+    row('画像の表示方法', selectEl(FIT_OPTS, node.fit ?? inh.fit ?? 'contain', (v) => edit(box, 'fit', v))),
     row('横の位置', selectEl(H_OPTS, alignNow(box.kind, node, inh, 'align'), (v) => edit(box, 'align', v))),
     row('縦の位置', selectEl(V_OPTS, alignNow(box.kind, node, inh, 'valign'), (v) => edit(box, 'valign', v))),
   );
   if (isGraphSrc(node.image)) fs.append(graphGroupRow(box, node));
   const acts = h('div', 'actions');
   // 画像の上下に隙間があるときだけ、詰めるボタンを出す
-  if (el && imageHasGap(box)) acts.append(btn('画像の上下の余白を詰める', () => trimImageBox(box)));
+  if (el && imageHasGap(box)) acts.append(btn('画像の上下の余白を削除', () => trimImageBox(box)));
   fs.append(acts);
   return fs;
 }
@@ -1482,7 +1482,7 @@ export function adjMenuContent(kind, box, el, onDone = () => {}) {
   const grid = h('div', 'adj-grid');
   if (kind === 'lum') {
     // 横に明るさ、縦にコントラスト（PowerPoint と同じ並び）
-    wrap.append(h('div', 'rich-menu-label', `明るさ/コントラスト（いま：明るさ ${pct(B)}・コントラスト ${pct(C)}）`));
+    wrap.append(h('div', 'rich-menu-label', `明るさ/コントラスト（現在：明るさ ${pct(B)}・コントラスト ${pct(C)}）`));
     grid.style.gridTemplateColumns = `repeat(${LUM_STEPS.length}, auto)`;
     for (const c of LUM_STEPS) for (const b of LUM_STEPS) grid.append(cell(`明るさ: ${pct(b)}  コントラスト: ${pct(c)}`, b === B && c === C, () => setLum(b, c), b, c, A));
     wrap.append(grid,
@@ -1494,7 +1494,7 @@ export function adjMenuContent(kind, box, el, onDone = () => {}) {
       wrap.append(acts);
     }
   } else {
-    wrap.append(h('div', 'rich-menu-label', `透明度（いま：${A}%）`));
+    wrap.append(h('div', 'rich-menu-label', `透明度（現在：${A}%）`));
     grid.style.gridTemplateColumns = `repeat(${ALPHA_STEPS.length}, auto)`;
     for (const a of ALPHA_STEPS) grid.append(cell(`透明度: ${a}%`, a === A, () => setOne('image_transparency', a, 0, 100), B, C, a));
     wrap.append(grid, row('透明度', numEl(A, '0', (v) => setOne('image_transparency', v, 0, 100), 1), '0〜100 %（0 で不透明）'));
@@ -1518,11 +1518,11 @@ export async function readSubLayout(file) {
 }
 
 function importFields(box) {
-  const fs = fieldset('レイアウトを取り込む');
+  const fs = fieldset('レイアウトをインポート');
   if (!S.layoutFiles.length) {
-    fs.append(h('p', 'note', 'このフォルダの中のサブフォルダに、取り込める layout.yaml がありません（例：fig_intro/layout.yaml）。'));
+    fs.append(h('p', 'note', 'サブフォルダに、インポートできる layout.yaml がありません（例：fig_intro/layout.yaml）。'));
     const acts0 = h('div', 'actions');
-    acts0.append(btn('やめる', () => { S.importFor = null; renderProps(); }));
+    acts0.append(btn('キャンセル', () => { S.importFor = null; renderProps(); }));
     fs.append(acts0);
     return fs;
   }
@@ -1541,23 +1541,23 @@ function importFields(box) {
         pageRow.append(row('ページ', selectEl(ids.map((id, i) => [id, `${i + 1}ページ（${id}）`]), page, (v) => { page = v; })));
       }
     } catch (e) {
-      pageRow.append(h('p', 'warn', `読めません: ${e.message}`));
+      pageRow.append(h('p', 'warn', `読み込めません: ${e.message}`));
     }
   };
   fs.append(
     row('レイアウト', selectEl(opts, file, (v) => { file = v; loadPages(); })),
     pageRow,
-    h('p', 'note', 'そのレイアウトのボックスの組み合わせ（分割・比率・文字・画像）を、このボックスの中身として写します。写した後は、このスライドの普通のボックスとして直せます（元のファイルとはつながりません）。'),
+    h('p', 'note', 'レイアウトの内容（分割・比率・文字・画像）を、このボックスに複製します。複製後は通常のボックスとして編集できます（元のファイルとは連動しません）。'),
   );
   const acts = h('div', 'actions');
-  acts.append(btn('取り込む', () => doImport(box, file, page)), btn('やめる', () => { S.importFor = null; renderProps(); }));
+  acts.append(btn('インポート', () => doImport(box, file, page)), btn('キャンセル', () => { S.importFor = null; renderProps(); }));
   fs.append(acts);
   loadPages();
   return fs;
 }
 
 async function doImport(box, file, page) {
-  if (!box.src || box.src.mode !== 'direct') return status('取り込めるのは、layout.yaml に直接書いたボックスだけです（テンプレートの中は不可）', true);
+  if (!box.src || box.src.mode !== 'direct') return status('インポート先は、layout.yaml に直接記述したボックスのみです（テンプレート内は不可）', true);
   try {
     const sub = await readSubLayout(file);
     const node = box.node && typeof box.node === 'object' ? box.node : {};
@@ -1571,11 +1571,11 @@ async function doImport(box, file, page) {
     replaceNode(S.files[box.src.file].doc, box.src.path, placeImported(target, imported));
     S.importFor = null;
     await fileChanged(box.src.file);
-    const msg = [`${file} を取り込みました（倍率 ${+(scale * 100).toFixed(1)}%）`];
-    if (dropped.length) msg.push(`このスライドですでに使っている id を外しました: ${dropped.join(', ')}`);
+    const msg = [`${file} をインポートしました（倍率 ${+(scale * 100).toFixed(1)}%）`];
+    if (dropped.length) msg.push(`このスライドで重複する id を削除しました: ${dropped.join(', ')}`);
     status(msg.join('。'));
   } catch (e) {
-    status(`取り込めません: ${e.message}`, true);
+    status(`インポートできません: ${e.message}`, true);
   }
 }
 
@@ -1625,7 +1625,7 @@ async function turnedURL(url, turn) {
 
 export async function cropDialog(box, node, el) {
   const nat = S.imageSizes.get(String(node.image));
-  if (!nat) return status(`画像を読めません：${S.imageErrors.get(String(node.image)) || '理由は分かりません'}`, true);
+  if (!nat) return status(`画像を読み込めません：${S.imageErrors.get(String(node.image)) || '原因不明'}`, true);
   const cell = el?.cell || box.rect;
   const sbc = scalebarCtx(box);
   const turn = imageTurnOf(node);
@@ -1736,7 +1736,7 @@ export async function cropDialog(box, node, el) {
   if (views?.get(box.path)) views.get(box.path).mul = result.boxScale || 1;
   await editMany(box, pairs);
   if (result.scalebar && !curSlide().elements.some((e) => e.type === 'scalebar' && e.path === box.path)) {
-    status('スケールバーがトリミングの範囲の外にあるので、スライドには表示しません（表示するには、トリミング画面でバーを範囲の中へ動かしてください）');
+    status('スケールバーがトリミング範囲外のため、スライドに表示されません（表示するには、トリミング画面でバーを範囲内に移動してください）');
   }
   if (!result.boxFit || result.boxFit === 'none') {
     await keepCroppedInPlace(cropPaths, before);
@@ -1751,11 +1751,11 @@ export async function cropDialog(box, node, el) {
   // 合わせられなかった画像は、トリミングだけを当てたときと同じ扱いにする
   await keepCroppedInPlace(failed.filter((p) => cropPaths.includes(p)), before);
   if (!failed.length) {
-    if (reduced) status('そのままの大きさではスライドに入らないので、スライドに入る大きさに縮めました');
+    if (reduced) status('スライドに収まるサイズに縮小しました');
     return;
   }
   const side = { w: '高さ', h: '幅', wh: '幅・高さ' }[result.boxFit];
-  status(`トリミングは適用しましたが、${total > 1 ? `${total} 個のうち ${failed.length} 個の` : ''}ボックスは${side}をトリミングに合わせられませんでした（広げるのに使える空きのボックスが足りないか、行×列のマス目の中にあります）。`, true);
+  status(`トリミングは適用しましたが、${total > 1 ? `${total} 個のうち ${failed.length} 個の` : ''}ボックスは${side}をトリミングに合わせられませんでした（拡大に必要な空きボックスが不足しているか、格子内にあります）。`, true);
 }
 
 // 並ぶ画像の大きさがわずかに違うとき、「ボックスいっぱいに広げる（cover）」の画像のボックスを、隣の（cover でない）画像に合わせる。
@@ -2037,7 +2037,7 @@ function textBgRows(box, node, edit) {
 
 // 「ファイルから選ぶ…」：Finder で画像を選び、layout.yaml と同じフォルダに写してから使う
 export function pickBtn(onPicked) {
-  const b = btn('ファイルから選ぶ…', async () => {
+  const b = btn('ファイルから選択…', async () => {
     const path = await pickImageFile();
     if (!path) return;
     await onPicked(path);
@@ -2049,7 +2049,7 @@ export function pickBtn(onPicked) {
 
 export async function pickImageFile() {
   if (!S.source?.writable) {
-    status('画像は、フォルダを開いているときだけ追加できます', true);
+    status('画像は、フォルダを開いている場合のみ追加できます', true);
     return null;
   }
   const input = document.createElement('input');
@@ -2081,7 +2081,7 @@ async function importImageFile(file) {
   try {
     await S.source.writeFile(path, file);
   } catch (e) {
-    status(`画像をフォルダに入れられません: ${e.message}`, true);
+    status(`画像をフォルダに追加できません: ${e.message}`, true);
     return null;
   }
   // 上書きした画像は、読み込み直す（古い中身の大きさ・表示を使わない）
@@ -2097,7 +2097,7 @@ async function importImageFile(file) {
   if (HEIC_RE.test(path)) {
     if (!S.heics.includes(path)) S.heics.push(path);
   } else if (!S.assets.includes(path)) S.assets.push(path);
-  S.pickMsg = existed ? `フォルダの画像 ${path} を上書きしました（この画像を使っているほかのボックスも変わります）` : `画像 ${path} をフォルダに入れました`;
+  S.pickMsg = existed ? `フォルダの画像 ${path} を上書きしました（この画像を使用している他のボックスも変更されます）` : `画像 ${path} をフォルダに追加しました`;
   return path;
 }
 
@@ -2144,10 +2144,10 @@ export function imageDropTarget(e) {
 }
 
 export async function dropImage(box, files) {
-  if (!box) return status(freeOnly() ? 'フリーレイアウトモードでは、画像は、画像ボックスかテキストボックスの上で離してください' : S.layer === 'main' ? '画像は、空・文字・画像のボックスの上で離してください' : '画像のドラッグは、ふつうの編集の画面でだけ使えます', true);
+  if (!box) return status(freeOnly() ? 'フリーレイアウトモードでは、画像は、画像ボックスまたはテキストボックス上にドロップしてください' : S.layer === 'main' ? '画像は、空・文字・画像のボックス上にドロップしてください' : '画像のドラッグは、通常の編集画面でのみ使用できます', true);
   const file = files.find((f) => f.type.startsWith('image/') || CONV_RE.test(f.name) || isGraphSrc(f.name));
-  if (!file) return status('画像のファイルではありません（png・jpeg・gif・svg・webp・heic・tiff と、graph-app のグラフの YAML を置けます）', true);
-  if (!S.source?.writable) return status('画像は、フォルダを開いているときだけ追加できます', true);
+  if (!file) return status('画像ファイルではありません（png・jpeg・gif・svg・webp・heic・tiff と、graph-app のグラフの YAML に対応）', true);
+  if (!S.source?.writable) return status('画像は、フォルダを開いている場合のみ追加できます', true);
   const path = await importImageFile(file);
   if (!path) return;
   const pairs = [['image', path]];
@@ -2155,14 +2155,14 @@ export async function dropImage(box, files) {
   try {
     await setBoxImage(box, pairs);
   } catch (e) {
-    return status(`画像を置けません: ${e.message}`, true);
+    return status(`画像を配置できません: ${e.message}`, true);
   }
   // 画像を置いたボックスを選ぶ（続けてトリミング・余白などを変えられるように）
   if (S.layer === 'main' && findBox(box.path)) {
     select(box.path);
     startInline({ focus: false });
   }
-  status(S.pickMsg || `画像 ${path} を置きました`);
+  status(S.pickMsg || `画像 ${path} を配置しました`);
 }
 
 // プレビューの外に落としたファイルを、ブラウザがそのまま開いて編集中の画面から離れないようにする
@@ -2173,7 +2173,7 @@ window.addEventListener('drop', (e) => hasFiles(e) && e.preventDefault());
 // 背景の欄。値は "#RRGGBB"（色）か { image, mode: stretch | cover, color }
 // 画像の背景は、既定では縦横比を変えてボックスいっぱいに広げる
 const BG_OPTS = [['', 'なし'], ['color', '色'], ['image', '画像']];
-const BG_MODE_OPTS = [['stretch', '縦横比を変えて、ボックスいっぱいに広げる'], ['cover', '縦横比を保って広げ、はみ出た部分を切る']];
+const BG_MODE_OPTS = [['stretch', '引き伸ばし（縦横比を変更）'], ['cover', 'ボックス全体に表示（はみ出し部分を切り取り）']];
 // opts.rect：背景を敷く枠（トリミングの画面で、枠の縦横比に合わせるため）
 function bgRows(cur, write, opts = {}) {
   const kind = !cur ? '' : typeof cur !== 'object' ? 'color' : cur.image ? 'image' : cur.color ? 'color' : '';
@@ -2191,7 +2191,7 @@ function bgRows(cur, write, opts = {}) {
   if (kind === 'image') {
     const opts = imageOpts(cur.image);
     rows.push(row('画像', h2(selectEl(opts, cur.image, (v) => withImage(v, (p) => write({ ...cur, image: p }))), pickBtn((path) => write({ ...cur, image: path })))));
-    rows.push(row('広げ方', selectEl(BG_MODE_OPTS, cur.mode === 'cover' ? 'cover' : 'stretch', (v) => {
+    rows.push(row('表示方法', selectEl(BG_MODE_OPTS, cur.mode === 'cover' ? 'cover' : 'stretch', (v) => {
       const { mode: _m, tile: _t, ...rest } = cur;
       write(v === 'cover' ? { ...rest, mode: v } : rest);
     })));
@@ -2203,9 +2203,9 @@ function bgRows(cur, write, opts = {}) {
       return write(c ? { ...rest, crop: c } : rest);
     };
     const acts = h('div', 'actions');
-    acts.append(btn('画像を見ながらトリミング…', async () => {
+    acts.append(btn('トリミング…', async () => {
       const nat = S.imageSizes.get(String(base.image));
-      if (!nat) return status(`画像を読めません：${S.imageErrors.get(String(base.image)) || '理由は分かりません'}`, true);
+      if (!nat) return status(`画像を読み込めません：${S.imageErrors.get(String(base.image)) || '原因不明'}`, true);
       const r = opts.rect;
       const result = await openCrop({
         src: String(base.image),
@@ -2226,7 +2226,7 @@ function bgRows(cur, write, opts = {}) {
       }
       return write(result.crop === 'clear' ? next : { ...next, crop: result.crop });
     }));
-    if (base.crop) acts.append(btn('トリミングを外す', () => setCrop(null)));
+    if (base.crop) acts.append(btn('トリミングを解除', () => setCrop(null)));
     rows.push(acts);
   }
   return rows;

@@ -172,7 +172,7 @@ export async function sbNudge(dx, dy) {
       n.dx = 0;
       n.dy = 0;
       if (Math.abs(ddx) < 1e-9 && Math.abs(ddy) < 1e-9) {
-        status('画像の端です。これより先には動かせません');
+        status('これ以上移動できません（画像の端に到達）');
         break;
       }
       if (Date.now() - n.t < 1000) S.mergeHist = true;
@@ -340,7 +340,7 @@ export function buildSbSupport(paths, key) {
   const bold = chk(st.bold, (on) => sbSetAll([['bold', on]]));
   const hideBtn = h('button', `sb-toggle${st.hideText ? ' on' : ''}`, 'テキストを非表示');
   hideBtn.type = 'button';
-  hideBtn.title = '押すとスケールバーのテキスト（数値と単位）の表示／非表示を切り替える';
+  hideBtn.title = 'スケールバーのテキスト（数値と単位）の表示／非表示';
   hideBtn.onclick = () => {
     const next = !hideBtn.classList.contains('on');
     hideBtn.classList.toggle('on', next);
@@ -358,15 +358,15 @@ export function buildSbSupport(paths, key) {
     line(len, unit, color, hideBtn),
     line(lab('光彩'), glow, glowSizeBox),
     line(lab('文字'), size, h('span', 'pad-unit', 'pt'), lab('太字', 'pad-gap'), bold),
-    line(lab('バーの太さ'), width, h('span', 'pad-unit', 'pt'), lab('数値とバーの間', 'pad-gap'), gap, h('span', 'pad-unit', 'pt')),
+    line(lab('バーの太さ'), width, h('span', 'pad-unit', 'pt'), lab('数値–バー間距離', 'pad-gap'), gap, h('span', 'pad-unit', 'pt')),
   );
   // 別のページと同じ位置にする（1 回だけ写す。連動はしない）。使えないページは、理由を添えてグレーにする
   const pages = sbPageMatches();
   if (pages.length) {
-    const sel = selectEl([['', '選ぶ…'], ...pages.map((m) => [m.page, `${m.page}ページ${!m.moves.length ? `（${m.whys}）` : m.moves.length < m.total ? `（${m.total} 個中 ${m.moves.length} 個）` : ''}`])], '', (v) => v && sbMatchPage(+v));
+    const sel = selectEl([['', '選択…'], ...pages.map((m) => [m.page, `${m.page}ページ${!m.moves.length ? `（${m.whys}）` : m.moves.length < m.total ? `（${m.total} 個中 ${m.moves.length} 個）` : ''}`])], '', (v) => v && sbMatchPage(+v));
     pages.forEach((m, i) => (sel.options[i + 1].disabled = !m.moves.length));
-    sel.title = '選んだページの、同じ場所にある画像のスケールバーと同じ位置に動かす（1 回だけ。バーの長さが違うときは、画像の右側にあるバーは右端を、左側にあるバーは左端を合わせる。画像の大きさが同じときだけ使える）';
-    body.append(line(lab('同じ位置にするページ'), sel));
+    sel.title = '選択したページの同じ場所にある画像と、スケールバーの位置を揃える（1 回のみ適用。バーの長さが異なる場合、画像の右側のバーは右端、左側のバーは左端を基準に配置。画像サイズが同じ場合のみ使用可能）';
+    body.append(line(lab('位置の参照ページ'), sel));
   }
   mountSupport(el, head, body, key, prevPos, () => sbUnionRect());
 }
@@ -374,7 +374,7 @@ export function buildSbSupport(paths, key) {
 function mountSupport(el, head, body, key, prevPos, rectFn) {
   const pen = h('button', 'support-pen');
   pen.type = 'button';
-  pen.title = '書式（マウスを乗せると開く）';
+  pen.title = '書式（ホバーで展開）';
   pen.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
   pen.onmousedown = (e) => e.preventDefault();
   el.classList.add('collapsed');
@@ -408,7 +408,7 @@ function mountSupport(el, head, body, key, prevPos, rectFn) {
   // マウスが離れても開いたままにする（× で畳む）
   const close = h('button', 'support-close', '×');
   close.type = 'button';
-  close.title = '畳む（もう一度マウスを乗せると開く）';
+  close.title = '折りたたみ（再ホバーで展開）';
   close.onmousedown = (e) => e.preventDefault();
   close.onpointerdown = (e) => e.stopPropagation();
   close.onclick = () => {
@@ -519,7 +519,7 @@ function sbFormatPlan() {
       const now = barPx(sb);
       const next = barPx({ ...sb, len: a.len, unit: a.unit });
       const w = L && now > 0 ? (L.w * next) / now : 0;
-      if (!metersPerPx(a.calib) || !metersPerPx(sb.calib)) skip.push('較正していない');
+      if (!metersPerPx(a.calib) || !metersPerPx(sb.calib)) skip.push('未較正');
       else if (!im || !L || w > im.rect.w) skip.push('バーが画像からはみ出す');
       else {
         const I = im.rect;
@@ -535,7 +535,7 @@ function sbFormatPlan() {
 }
 export function sbFormatState() {
   const { items, skip } = sbFormatPlan();
-  return items.length ? { ok: true } : { ok: false, why: skip.length ? `長さをそろえられません（${[...new Set(skip)].join('、')}）` : '設定はもう揃っています' };
+  return items.length ? { ok: true } : { ok: false, why: skip.length ? `長さを揃えられません（${[...new Set(skip)].join('、')}）` : '設定はすでに揃っています' };
 }
 export async function runSbFormat() {
   const { items, skip } = sbFormatPlan();
@@ -546,7 +546,7 @@ export async function runSbFormat() {
     files.add(b.src.file);
   }
   await sbWriteFiles(files);
-  status(`スケールバー ${items.length} 個の設定を、最初に選んだバーと同じにしました（⌘Z で戻せます）${skip.length ? `。長さは ${skip.length} 個そろえていません（${[...new Set(skip)].join('、')}）` : ''}`);
+  status(`スケールバー ${items.length} 個の設定を、最初に選択したバーに統一しました（⌘Z で元に戻せます）${skip.length ? `。長さは ${skip.length} 個揃えていません（${[...new Set(skip)].join('、')}）` : ''}`);
 }
 
 // 別のページの、同じ場所の画像のバーと位置を合わせる：ページごとに、選んだバーそれぞれの動く量と、動かせない理由を求める
@@ -560,7 +560,7 @@ function sbPageMatches() {
       if (why) return { path: m.path, why };
       const dx = m.I.x + sbPeerX(peer, m.L.w) - m.L.x;
       const dy = m.I.y + peer.y - (m.L.y + m.L.h / 2);
-      if (Math.abs(dx) < 1e-3 && Math.abs(dy) < 1e-3) why = 'もう同じ位置';
+      if (Math.abs(dx) < 1e-3 && Math.abs(dy) < 1e-3) why = 'すでに同じ位置';
       else if (dx < m.rg.lx - 1e-3 || dx > m.rg.hx + 1e-3 || dy < m.rg.ly - 1e-3 || dy > m.rg.hy + 1e-3) why = '文字が画像からはみ出す';
       return { path: m.path, dx, dy, why };
     });
@@ -574,7 +574,7 @@ async function sbMatchPage(page) {
   if (!m || !m.moves.length) return;
   await sbMoveWrite(m.moves);
   const rest = m.total - m.moves.length;
-  status(`スケールバー ${m.moves.length} 個を、${page}ページと同じ位置にしました（⌘Z で戻せます）${rest ? `。${rest} 個は動かしていません（${m.whys}）` : ''}`);
+  status(`スケールバー ${m.moves.length} 個を、${page}ページと同じ位置に揃えました（⌘Z で元に戻せます）${rest ? `。${rest} 個は移動していません（${m.whys}）` : ''}`);
 }
 
 // パネルの中の名前の列の幅を、いちばん長い名前に合わせる

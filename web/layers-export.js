@@ -156,8 +156,8 @@ export async function setLayer(v) {
   }
   renderPreview();
   renderProps();
-  if (v === 'bg') status('ボックスをクリックすると、そのボックスの背景を選びます。');
-  else if (v === 'block') status(blockRoots().length ? '取り込んだレイアウトをクリックすると、塊ごと選びます。' : 'このスライドには、取り込んだレイアウトが見つかりません。');
+  if (v === 'bg') status('ボックスをクリックすると、背景を選択します。');
+  else if (v === 'block') status(blockRoots().length ? 'インポートしたレイアウトをクリックすると、全体を選択します。' : 'このスライドには、インポートしたレイアウトがありません。');
   else status('');
 }
 
@@ -166,7 +166,7 @@ export function renderBlockProps(el) {
   const blk = boxes.length ? blockOf(boxes[0]) : null;
   if (!blk) {
     el.append(h('h2', null, '既存レイアウト'));
-    el.append(h('p', 'note', '取り込んだレイアウトをクリックすると、その塊ごと選びます。⌘ドラッグで、別の塊と入れ替えます。'));
+    el.append(h('p', 'note', 'インポートしたレイアウトをクリックすると、全体を選択します。⌘ + ドラッグで別のレイアウトと入れ替えます。'));
     return;
   }
   // 塊の中のボックスを全部選んだのと同じ欄を出し、取り込み元を書き添える
@@ -181,7 +181,7 @@ export function renderBlockProps(el) {
     }
   }
   const meta = el.querySelector('p.meta');
-  const src = h('p', 'meta', `取り込み元：${blockFile(blk)}`);
+  const src = h('p', 'meta', `インポート元：${blockFile(blk)}`);
   if (meta) meta.after(src);
   else el.prepend(src);
 }
@@ -199,7 +199,7 @@ function bgEditBtn(box) {
   // テンプレートの中のボックスは、背景を分けられない（書き先が 1 つに決まらないため）
   if (box.src?.mode !== 'direct') {
     b.disabled = true;
-    b.title = 'テンプレートの一部のボックスでは使えません';
+    b.title = 'テンプレートの一部のボックスでは使用できません';
   }
   return b;
 }
@@ -207,7 +207,7 @@ function bgEditBtn(box) {
 // box の背景を開く（選択対象を「背景」にする）
 async function enterBgHost(box) {
   if (box.src?.mode !== 'direct') {
-    status('テンプレートの一部のボックスは、背景を分けられません。', true);
+    status('テンプレートの一部のボックスは、背景を分割できません。', true);
     return false;
   }
   const bg = (box.node || {}).background;
@@ -217,7 +217,7 @@ async function enterBgHost(box) {
   // 1 つの背景（や背景なし）は、分けていない木（葉 1 つ）に書き直してから編集する。見た目は変わらない
   if (!isBgTree(bg)) await edit(box, 'background', bg == null ? {} : { background: plain(bg) });
   else await rebuild();
-  status('背景を選んでいます。分割・統合・削除をすると、背景の枠を分けたり、まとめたり、消したりします。中身のボックスは変わりません。');
+  status('背景を選択中。分割・統合・削除は背景の枠に適用され、内容のボックスは変更されません。');
   return true;
 }
 
@@ -250,7 +250,7 @@ export async function exitBgEdit() {
 export async function switchBgHost(box, pt) {
   box = bgOwnerOf(box);
   const path = box.path;
-  if (box.src?.mode !== 'direct') return status('テンプレートの一部のボックスは、背景を分けられません。', true);
+  if (box.src?.mode !== 'direct') return status('テンプレートの一部のボックスは、背景を分割できません。', true);
   if (S.bgEdit) await leaveBgHost('bg', []);
   const host = findReal(path);
   if (!host || !(await enterBgHost(host))) return;
@@ -262,18 +262,18 @@ export async function switchBgHost(box, pt) {
 export function renderBgProps(el) {
   const host = hostBox();
   el.append(h('h2', null, '背景を編集中'));
-  el.append(h('p', 'note', 'このボックスの背景だけを分けています。中身のボックスの分割とは別です。上の「分割」「統合」「削除」を押すと、背景の枠を分けたり、まとめたり、消したりします。'));
+  el.append(h('p', 'note', 'このボックスの背景のみを編集中。「分割」「統合」「削除」は背景の枠に適用され、内容のボックスは変更されません。'));
   const done = h('div', 'actions');
-  done.append(btn('背景の編集を終える', () => exitBgEdit()));
+  done.append(btn('背景の編集を終了', () => exitBgEdit()));
   el.append(done);
   if (!host) {
-    el.append(h('p', 'note', 'プレビューでボックスをクリックすると、そのボックスの背景を選びます。'));
+    el.append(h('p', 'note', 'プレビューでボックスをクリックすると、背景を選択します。'));
     return;
   }
   const boxes = (S.sel || []).map(findBox).filter(Boolean);
   const u = S.layout.unit;
   if (!boxes.length) {
-    el.append(h('p', 'note', 'プレビューで背景の枠をクリックすると選択し、ここに設定が出ます。'));
+    el.append(h('p', 'note', 'プレビューで背景の枠をクリックすると選択し、ここに設定が表示されます。'));
     return;
   }
   if (boxes.length === 1) {
@@ -294,10 +294,10 @@ export function renderBgProps(el) {
   // 背景は、選んだ枠の 1 つずつに同じ値を設定する（値は、いちばん上か左の枠のものを出す）
   const first = boxes[0];
   // 余白：その分だけ、背景を枠の内側に縮める
-  const fsPad = fieldset(boxes.length > 1 ? '余白（選んだ枠の 1 つずつ）' : '余白');
+  const fsPad = fieldset(boxes.length > 1 ? '余白（選択した枠に個別適用）' : '余白');
   fsPad.append(paddingRow(first, first.node || {}, boxes));
   el.append(fsPad);
-  const fsBg = fieldset(boxes.length > 1 ? '背景（選んだ枠の 1 つずつ）' : '背景');
+  const fsBg = fieldset(boxes.length > 1 ? '背景（選択した枠に個別適用）' : '背景');
   fsBg.append(...bgRows((first.node || {}).background, (v) => {
     const files = new Set();
     for (const b of boxes) {
@@ -331,7 +331,7 @@ export async function save() {
       S.saved = { ...(S.saved || {}), [name]: f.text };
     }
     $('#btn-save').disabled = true;
-    status(S.source.writable ? '保存しました' : '見本はフォルダに保存できないため、ファイルをダウンロードしました');
+    status(S.source.writable ? '保存しました' : 'サンプルはフォルダに保存できないため、ファイルをダウンロードしました');
   } catch (e) {
     status(`保存できません: ${e.message}`, true);
   }
@@ -397,7 +397,7 @@ async function bakedImageURL(src, e) {
 export async function exportPPTX() {
   if (!S.layout) return;
   // 進み具合：文字の測定 0〜5%、画像の読み込み 5〜70%、ファイルの組み立て・圧縮 70〜100%
-  const L = 'PPTX を書き出し中';
+  const L = 'PPTX をエクスポート中';
   const busy = $('#btn-export');
   busy.disabled = true;
   try {
@@ -421,13 +421,13 @@ export async function exportPPTX() {
     showLoad(1, '保存中', L);
     if (S.source.writable && !S.source.memory) {
       await S.source.writeFile(`out/${name}`, blob);
-      status(`out/${name} に書き出しました`);
+      status(`out/${name} にエクスポートしました`);
     } else {
       download(blob, name);
       status('ダウンロードしました');
     }
   } catch (e) {
-    status(`PPTX を作れません: ${e.message}`, true);
+    status(`PPTX を作成できません: ${e.message}`, true);
   } finally {
     showLoad(null);
     busy.disabled = !S.layout;
@@ -442,7 +442,7 @@ const PNG_DPI = 300;
 const PNG_MAX = 10000;
 export async function exportPNG() {
   if (!S.layout) return;
-  const L = 'PNG を書き出し中';
+  const L = 'PNG をエクスポート中';
   const busy = $('#btn-export');
   busy.disabled = true;
   try {
@@ -494,13 +494,13 @@ export async function exportPNG() {
     showLoad(0.97, '保存中', L);
     if (S.source.writable && !S.source.memory) {
       for (const [name, blob] of files) await S.source.writeFile(`out/${name}`, blob);
-      status(`out/ に ${files.map((f) => f[0]).join(', ')} を書き出しました`);
+      status(`out/ に ${files.map((f) => f[0]).join(', ')} をエクスポートしました`);
     } else {
       for (const [name, blob] of files) download(blob, name);
       status(`${files.map((f) => f[0]).join(', ')} をダウンロードしました`);
     }
   } catch (e) {
-    status(`PNG を作れません: ${e.message}`, true);
+    status(`PNG を作成できません: ${e.message}`, true);
   } finally {
     showLoad(null);
     busy.disabled = !S.layout;
@@ -637,7 +637,7 @@ window.addEventListener('beforeprint', () => {
 export async function exportPDF() {
   if (!S.layout) return;
   const { root, links, cleanup } = mountPrint();
-  status('印刷画面で「PDFに保存」を選んでください');
+  status('印刷画面で「PDFに保存」を選択してください');
   // 進み具合：フォント 0〜30%、画像 30〜100%（読み込み終えたら印刷画面を出す）
   const L = 'PDF を準備中';
   try {
@@ -656,7 +656,7 @@ export async function exportPDF() {
   } catch (e) {
     showLoad(null);
     cleanup();
-    status(`PDF を作れません: ${e.message}`, true);
+    status(`PDF を作成できません: ${e.message}`, true);
   }
 }
 

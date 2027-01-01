@@ -214,7 +214,7 @@ export async function applyAxis(d) {
   }
   await writeAll(files);
   const fixed = d.infos.filter((x) => x.b.node?.graph_fixed != null);
-  if (fixed.length) status(`そろっているグラフのうち ${fixed.length} 個は固定しているので、今は動きません。固定を外すと、同じ位置にそろいます`);
+  if (fixed.length) status(`揃っているグラフのうち${fixed.length} 個は固定中のため移動しません。固定を解除すると、同じ位置に揃います`);
 }
 
 // 手で動かした位置を消し、自動でそろえた位置に戻す（同じ線にそろっているグラフ全部）

@@ -7,7 +7,7 @@ function readIFD(dv, le) {
   const u16 = (o) => dv.getUint16(o, le);
   const u32 = (o) => dv.getUint32(o, le);
   const magic = u16(2);
-  if (magic !== 42) throw new Error('TIFF ではありません（BigTIFF は読めません）');
+  if (magic !== 42) throw new Error('TIFF ではありません（BigTIFF は読み込めません）');
   const off = u32(4);
   const n = u16(off);
   const tags = {};
@@ -96,7 +96,7 @@ async function decompress(comp, src) {
   if (comp === 5) return lzw(src);
   if (comp === 32773) return packbits(src);
   if (comp === 8 || comp === 32946) return inflate(src);
-  throw new Error(`この圧縮の TIFF は読めません（圧縮の番号 ${comp}）`);
+  throw new Error(`この圧縮の TIFF は読み込めません（圧縮の番号 ${comp}）`);
 }
 
 export async function tiffToPng(blob) {
@@ -117,9 +117,9 @@ export async function tiffToPng(blob) {
   const predictor = one(317, 1);
   const fmt = one(339, 1);
   const extra = t[338] || [];
-  if (planar !== 1 && spp > 1) throw new Error('色ごとに分けて入れた TIFF は読めません');
-  if (![1, 8, 16].includes(bps) || fmt === 3) throw new Error(`${bps} ビットの TIFF は読めません`);
-  if (![0, 1, 2, 3].includes(photo)) throw new Error('この色の形式の TIFF は読めません（CMYK など）');
+  if (planar !== 1 && spp > 1) throw new Error('色成分を分離した形式の TIFF は読み込めません');
+  if (![1, 8, 16].includes(bps) || fmt === 3) throw new Error(`${bps} ビットの TIFF は読み込めません`);
+  if (![0, 1, 2, 3].includes(photo)) throw new Error('この色の形式の TIFF は読み込めません（CMYK など）');
 
   // ストリップかタイルかで、切れ端の大きさと位置を決める
   const tiled = !!t[322];
@@ -212,5 +212,5 @@ export async function tiffToPng(blob) {
     }
   });
   ctx.putImageData(img, 0, 0);
-  return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('PNG にできません'))), 'image/png'));
+  return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('PNG に変換できません'))), 'image/png'));
 }

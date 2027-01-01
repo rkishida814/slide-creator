@@ -38,42 +38,42 @@
 <header>
   <strong class="brand">slide-creator</strong>
   <span id="version"></span>
-  <span class="open-menu"><button id="btn-open" title="layout.yaml と画像を入れたフォルダを開く">フォルダを開く</button><span class="open-drop"><button id="btn-new" title="フォルダを選ばずに新しく作る（保存するときに保存先のフォルダを選ぶ）">新規作成</button><button id="btn-import-pptx" title="PowerPoint のファイル（.pptx）を選び、取り込むスライドを選ぶ">PPTX からインポート…</button></span></span>
+  <span class="open-menu"><button id="btn-open" title="layout.yaml と画像のあるフォルダを開く">フォルダを開く</button><span class="open-drop"><button id="btn-new" title="新規作成（保存先のフォルダは保存時に選択）">新規作成</button><button id="btn-import-pptx" title="PowerPoint ファイル（.pptx）のスライドを選択してインポート">PPTX からインポート…</button></span></span>
   <input type="file" id="pptx-file" accept=".pptx,.pptm,.ppsx,.potx" hidden>
   <button id="btn-reopen" hidden></button>
   <span class="sep"></span>
   <button id="btn-save" disabled title="⌘S">保存</button>
   <span class="sep"></span>
-  <select id="export-kind" title="書き出す形式">
+  <select id="export-kind" title="エクスポート形式">
     <option value="pptx" data-short="PPTX" data-full="PPTX">PPTX</option>
     <option value="pdf" data-short="PDF" data-full="PDF（印刷画面で「PDFに保存」）">PDF（印刷画面で「PDFに保存」）</option>
     <option value="png" data-short="PNG" data-full="PNG（スライドごと・余白なし：fig1.png, fig2.png …）">PNG（スライドごと・余白なし：fig1.png, fig2.png …）</option>
   </select>
-  <button id="btn-export" disabled>書き出す</button>
+  <button id="btn-export" disabled>エクスポート</button>
   <span class="sep"></span>
   <label class="chk"><input type="checkbox" id="chk-outline" checked> ボックスの線を表示</label>
   <span id="project-name"></span>
 </header>
 <main>
   <aside class="collapsed">
-    <button id="btn-aside" class="aside-toggle" title="設定欄を開く">»</button>
+    <button id="btn-aside" class="aside-toggle" title="設定パネルを表示">»</button>
     <section id="global"></section>
     <section id="node"></section>
   </aside>
   <div class="stage">
     <div class="bar">
       <div id="slide-tabs"></div>
-      <button id="btn-split" disabled title="選択中のボックスを、マス目で選んだ「行 × 列」に分割">分割 ▾</button>
-      <button id="btn-split-line" class="tool" title="押してから、プレビューで分けたいボックスの上を横か縦にドラッグすると、その位置で 2 つに分ける">線で分割</button>
-      <button id="btn-merge" disabled title="ドラッグで選んだボックスを 1 つにまとめる">統合</button>
-      <button id="btn-dup" disabled title="選んだボックスを、すぐ下に同じ大きさで複製する（真下のボックスを下へずらす。真下に空きが足りないときは押せない）">複製して追加</button>
-      <button id="btn-align-x" hidden title="最初に選んだテキストボックスの左端に、ほかの選んだテキストボックスの左端を合わせる（最初のボックスは動かない）">左端を合わせる</button>
-      <button id="btn-align-y" hidden title="最初に選んだテキストボックスの上端に、ほかの選んだテキストボックスの上端を合わせる（最初のボックスは動かない）">上端を合わせる</button>
-      <button id="btn-delete" class="icon" disabled title="選択中のボックスを削除（真下のボックスを上へ詰める）"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>
-      <button id="btn-add-text" class="tool" title="押してから、図の上のカーソルの位置で、そのまま文字を打つ（クリックすると位置を止める。分割の枠とは別の、自由な位置）">テキストボックス</button>
-      <span class="line-tool"><button id="btn-add-arrow" class="tool" title="押してから、プレビューで線を引く（右で、直線・矢印・曲線を選ぶ）">線を引く</button><select id="line-kind" class="page-select" title="引く線の種類。選ぶと、その線を引く道具になる"><option value="line" selected>直線</option><option value="arrow">矢印</option><option value="curve">曲線</option><option value="blockArrow">ブロック矢印</option><option value="rect">四角</option></select></span>
-      <span class="zoom"><button id="btn-zoom-fit" class="icon" disabled title="選択中のボックスを左上に寄せ、画面いっぱいまで拡大"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button><input type="range" id="zoom" title="拡大（プレビューの上で option を押しながらホイールを回すか、⌘＋・⌘− でも変えられる）" min="100" max="800" step="10" value="100"><span id="zoom-val">100%</span></span>
-      <select id="layer" class="page-select" title="プレビューでクリックして選ぶもの">
+      <button id="btn-split" disabled title="選択中のボックスを「行 × 列」に分割">分割 ▾</button>
+      <button id="btn-split-line" class="tool" title="ボックス上を横または縦にドラッグした位置で 2 分割">線で分割</button>
+      <button id="btn-merge" disabled title="選択中のボックスを統合">統合</button>
+      <button id="btn-dup" disabled title="選択中のボックスを真下に同じサイズで複製（下のボックスは下へ移動。下に十分な空きがない場合は使用不可）">複製して追加</button>
+      <button id="btn-align-x" hidden title="最初に選択したテキストボックスの左端に揃える">左端揃え</button>
+      <button id="btn-align-y" hidden title="最初に選択したテキストボックスの上端に揃える">上端揃え</button>
+      <button id="btn-delete" class="icon" disabled title="選択中のボックスを削除（下のボックスは上へ移動）"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>
+      <button id="btn-add-text" class="tool" title="カーソル位置にテキストを入力（クリックで位置を確定。分割とは独立した自由配置）">テキストボックス</button>
+      <span class="line-tool"><button id="btn-add-arrow" class="tool" title="プレビュー上のドラッグで線を描画（種類は右のメニューで選択）">線の描画</button><select id="line-kind" class="page-select" title="線の種類"><option value="line" selected>直線</option><option value="arrow">矢印</option><option value="curve">曲線</option><option value="blockArrow">ブロック矢印</option><option value="rect">四角</option></select></span>
+      <span class="zoom"><button id="btn-zoom-fit" class="icon" disabled title="選択中のボックスを画面全体に拡大"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button><input type="range" id="zoom" title="拡大率（option + ホイール、⌘＋・⌘− でも変更可能）" min="100" max="800" step="10" value="100"><span id="zoom-val">100%</span></span>
+      <select id="layer" class="page-select" title="クリック時の選択対象">
         <option value="main">主レイヤー</option>
         <option value="bg">背景</option>
         <option value="block">既存レイアウト</option>
@@ -83,7 +83,7 @@
       <iframe id="frame" title="プレビュー"></iframe>
       <div id="toast" hidden></div>
       <div id="empty" class="empty">
-        <p>「フォルダを開く」で、スライドの設定ファイル <code>layout.yaml</code> と画像を入れたフォルダを選んでください。<code>layout.yaml</code> が無いフォルダを選ぶと、新しく作ります。フォルダを選ばずに始めるときは、「フォルダを開く」にマウスを乗せると下に出る「新規作成」（PowerPoint のファイルから始めるなら「PPTX からインポート」）を押し、保存するときに保存先のフォルダを選んでください。</p>
+        <p>「フォルダを開く」で、スライドの設定ファイル <code>layout.yaml</code> と画像のあるフォルダを選択してください。<code>layout.yaml</code> がないフォルダを選択すると、新規作成します。フォルダを選択せずに開始する場合は、「フォルダを開く」にカーソルを合わせて「新規作成」（PowerPoint ファイルの場合は「PPTX からインポート」）をクリックし、保存時に保存先のフォルダを選択してください。</p>
       </div>
     </div>
   </div>
@@ -93,34 +93,34 @@
     <h3>背景の削除 <small id="cut-src"></small></h3>
     <div class="cut-bar">
       <span class="cut-modes"><button type="button" data-cut="remove"><i style="background:#e11d48"></i>削除</button><button type="button" data-cut="keep"><i style="background:#16a34a"></i>保持</button><button type="button" data-cut="edge"><i style="background:#facc15"></i>境界線</button></span>
-      <label>筆の太さ <input id="cut-width" type="range" min="2" max="80" value="8"> <span id="cut-width-v"></span></label>
-      <label title="大きいほど、色の違う所まで選ぶ。0 なら、なぞった所だけ。直前になぞった所にも、その場で効く">色のしきい値 <input id="cut-spread" type="range" min="0" max="100" value="15"> <span id="cut-spread-v"></span></label>
+      <label>ブラシサイズ <input id="cut-width" type="range" min="2" max="80" value="8"> <span id="cut-width-v"></span></label>
+      <label title="値が大きいほど、選択する色の範囲が拡大。0 の場合はドラッグした範囲のみ。直前の選択にも適用">色のしきい値 <input id="cut-spread" type="range" min="0" max="100" value="15"> <span id="cut-spread-v"></span></label>
     </div>
     <div id="cut-view"><div id="cut-stage"><canvas id="cut-base"></canvas><canvas id="cut-ink"></canvas><div id="cut-ring" hidden></div></div></div>
     <p id="cut-hint"></p>
     <div class="cut-bar">
       <button type="button" id="cut-undo" title="⌘Z">元に戻す</button>
       <button type="button" id="cut-redo" title="⇧⌘Z">やり直す</button>
-      <button type="button" id="cut-clear" title="削除・保持・境界線の印をすべて外し、元の画像に戻す">すべて外す</button>
-      <label class="chk"><input type="checkbox" id="cut-result"> 仕上がりを表示</label>
-      <label title="option（Alt）を押しながらホイールか、画像の上でカーソルを止めると出る虫眼鏡でも変えられる">拡大 <input id="cut-zoom" type="range" min="100" max="800" value="100"> <span id="cut-zoom-v"></span></label>
+      <button type="button" id="cut-clear" title="削除・保持・境界線の指定をすべて解除し、元の画像に戻す">すべて解除</button>
+      <label class="chk"><input type="checkbox" id="cut-result"> 結果を表示</label>
+      <label title="option（Alt）+ ホイール、または画像上に表示される虫眼鏡でも変更可能">拡大 <input id="cut-zoom" type="range" min="100" max="800" value="100"> <span id="cut-zoom-v"></span></label>
       <span class="sep"></span>
-      <button value="cancel" title="この画面で変えたことをやめて、トリミングに戻る">戻る</button>
-      <button value="ok" class="primary" title="トリミングに戻る（Enter でも）。トリミングの画面の「適用」で決まる">完了</button>
+      <button value="cancel" title="変更を破棄してトリミングに戻る">戻る</button>
+      <button value="ok" class="primary" title="トリミングに戻る（Enter）。トリミング画面の「適用」で確定">完了</button>
     </div>
   </form>
 </dialog>
 <dialog id="crop-dialog">
   <form method="dialog" novalidate>
     <h3>トリミング <small id="crop-src"></small></h3>
-    <div id="crop-area" tabindex="-1"><div id="crop-clip"><img id="crop-img" alt=""></div><div id="crop-rect"><div id="crop-in"><img id="crop-in-img" alt=""></div><b class="crop-cut" hidden></b><b class="crop-cut" hidden></b><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i><span id="crop-rot" title="ドラッグで画像を回す（枠はそのまま）。欠けが出る角度は飛ばす。Shift で 15° ごと"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20.5 2.5v5h-5"/></svg><span id="crop-ang" hidden></span></span></div><div id="sb-layer" hidden></div></div>
+    <div id="crop-area" tabindex="-1"><div id="crop-clip"><img id="crop-img" alt=""></div><div id="crop-rect"><div id="crop-in"><img id="crop-in-img" alt=""></div><b class="crop-cut" hidden></b><b class="crop-cut" hidden></b><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i><span id="crop-rot" title="ドラッグで画像を回転（枠は固定）。余白が生じる角度は除外。Shift で 15° 単位"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20.5 2.5v5h-5"/></svg><span id="crop-ang" hidden></span></span></div><div id="sb-layer" hidden></div></div>
     <div class="crop-tools">
       <div class="crop-row">
-        <label><select id="crop-fit" title="収め方"></select></label>
+        <label><select id="crop-fit" title="画像の表示方法"></select></label>
         <label class="chk"><input type="checkbox" id="crop-lock"> ボックスと同じ縦横比</label>
       </div>
       <div class="crop-row" id="crop-angle-row">
-        <label title="枠はそのままで、中の画像を回す（時計回りが正）。枠に欠けが出る角度は、いちばん近い欠けの出ない角度になる">画像の回転 <input id="crop-angle" type="number" step="1"> °</label>
+        <label title="枠を固定して画像を回転（時計回りが正）。余白が生じる角度は、最も近い有効な角度に補正">画像の回転 <input id="crop-angle" type="number" step="1"> °</label>
         <button type="button" id="crop-angle-0">0° に戻す</button>
         <span id="crop-angle-msg" class="sb-hint"></span>
       </div>
@@ -129,12 +129,12 @@
         <label class="chk"><input type="checkbox" id="crop-all"> スライド内の他画像にも同一トリミングを実行</label>
       </div>
       <div class="crop-row" id="crop-boxfit-row">
-        <label>ボックスの縦横比をトリミングに合わせる <select id="crop-boxfit"><option value="none">変えない</option><option value="w">幅を固定して高さを変える</option><option value="h">高さを固定して幅を変える</option><option value="wh">幅・高さを変える</option></select></label>
+        <label>ボックスの縦横比をトリミングに合わせる <select id="crop-boxfit"><option value="none">変更なし</option><option value="w">幅を固定して高さを変更</option><option value="h">高さを固定して幅を変更</option><option value="wh">幅・高さを変更</option></select></label>
       </div>
       <div class="crop-row">
-        <button type="button" id="crop-cutout" title="画像の背景を消す画面を開く">背景の削除…</button>
-        <button type="button" id="sb-btn" title="押すと入／切。入にして画像の上をドラッグすると、横のスケールバーを置く。切にするとスケールバーを外す">スケールバー</button>
-        <span id="sb-calib-wrap" hidden><span id="sb-calib-info"></span> <button type="button" id="sb-calib-ok">較正を確定</button><button type="button" id="sb-calib-stop" title="較正を始める前に戻す" hidden>較正をやめる</button><button type="button" id="sb-recal" class="sb-link" hidden>較正をやり直す</button></span>
+        <button type="button" id="crop-cutout" title="背景の削除画面を開く">背景の削除…</button>
+        <button type="button" id="sb-btn" title="スケールバーのオン／オフ。オンの状態で画像上をドラッグするとスケールバーを配置">スケールバー</button>
+        <span id="sb-calib-wrap" hidden><span id="sb-calib-info"></span> <button type="button" id="sb-calib-ok">較正を確定</button><button type="button" id="sb-calib-stop" title="較正前の状態に戻す" hidden>較正をキャンセル</button><button type="button" id="sb-recal" class="sb-link" hidden>再較正</button></span>
       </div>
     </div>
     <div class="sb-tools" id="sb-tools" hidden>
@@ -143,30 +143,30 @@
         <label><select id="sb-color"><option value="black">黒</option><option value="white">白</option></select></label>
         <label class="chk"><input type="checkbox" id="sb-glow"> 光彩</label>
         <label>光彩サイズ <input id="sb-glow-size" type="number" min="0.5" step="0.5"> pt</label>
-        <button type="button" id="sb-hide-text" title="押すとスケールバーのテキスト（数値と単位）の表示／非表示を切り替える">テキストを非表示</button>
+        <button type="button" id="sb-hide-text" title="スケールバーのテキスト（数値と単位）の表示／非表示">テキストを非表示</button>
         <label id="sb-size-wrap">文字 <input id="sb-size" type="number" min="4" step="1"> pt</label>
         <label class="chk" id="sb-bold-wrap"><input type="checkbox" id="sb-bold"> 太字</label>
         <label>バーの太さ <input id="sb-width" type="number" min="0.5" step="0.5"> pt</label>
-        <label id="sb-gap-wrap" title="数値の右上のつまみを上下にドラッグしても変えられる">数値–バー間距離 <input id="sb-gap" type="number" min="0" step="0.5"> pt</label>
+        <label id="sb-gap-wrap" title="数値の右上のハンドルのドラッグでも変更可能">数値–バー間距離 <input id="sb-gap" type="number" min="0" step="0.5"> pt</label>
       </div>
       <div class="sb-row">
         <label>他画像と同じバー設定 <select id="sb-preset"></select></label>
         <label class="chk"><input type="checkbox" id="sb-all"> スライド内の他画像にも同一スケールバー設定を適用</label>
       </div>
       <div class="sb-row" id="sb-page-row" hidden>
-        <label title="選んだページの、同じ場所にある画像のスケールバーと同じ位置に動かす（1 回だけ。バーの長さが違うときは、画像の右側にあるバーは右端を、左側にあるバーは左端を合わせる。画像の大きさが同じときだけ使える）">同じ位置にするページ <select id="sb-page"></select></label>
+        <label title="選択したページの同じ場所にある画像と、スケールバーの位置を揃える（1 回のみ適用。バーの長さが異なる場合、画像の右側のバーは右端、左側のバーは左端を基準に配置。画像サイズが同じ場合のみ使用可能）">位置の参照ページ <select id="sb-page"></select></label>
       </div>
       <div class="sb-row" id="sb-scale-row" hidden>
-        <label title="選んだ画像と、スライドの上で同じ長さが同じ大きさに見えるように、この画像のトリミングの範囲を広げる／狭める（範囲の中心はそのまま）。「幅・高さを変える」のときは、範囲ではなくボックスの大きさを変える">他画像のスケールに合わせて拡大縮小 <select id="sb-scale-from"></select></label>
-        <select id="sb-scale-page" title="どのページの画像から選ぶか"></select>
+        <label title="選択した画像と縮尺が一致するように、トリミング範囲を拡大・縮小（中心は固定）。「幅・高さを変更」の場合は、ボックスサイズを変更">他画像のスケールに合わせて拡大縮小 <select id="sb-scale-from"></select></label>
+        <select id="sb-scale-page" title="参照する画像のページ"></select>
         <span id="sb-scale-msg" class="sb-hint"></span>
       </div>
     </div>
     <div class="crop-buttons">
-      <button type="button" id="crop-clear" title="トリミングの範囲を画像全体に戻す">トリミングを初期化</button>
-      <button value="graph" id="crop-graph" hidden title="トリミングをやめて、graph-app の画面でグラフを直す">graph-app で編集に切り替え</button>
+      <button type="button" id="crop-clear" title="トリミング範囲を画像全体に初期化">トリミングを初期化</button>
+      <button value="graph" id="crop-graph" hidden title="トリミングを終了し、graph-app でグラフを編集">graph-app で編集に切り替え</button>
       <span class="sep"></span>
-      <button value="cancel" title="変えたことを当てずに閉じる。Backspace・Esc でも戻る">戻る</button>
+      <button value="cancel" title="変更を適用せずに閉じる（Backspace・Esc）">戻る</button>
       <button value="ok" class="primary">適用</button>
     </div>
   </form>
@@ -175,11 +175,11 @@
   <form method="dialog" novalidate>
     <h3>PPTX からインポート <small id="px-name"></small></h3>
     <div id="px-pick">
-      <div class="px-bar"><button type="button" id="px-all">すべて選択</button><button type="button" id="px-none">すべてのチェックを外す</button><span id="px-count"></span></div>
+      <div class="px-bar"><button type="button" id="px-all">すべて選択</button><button type="button" id="px-none">すべて選択解除</button><span id="px-count"></span></div>
       <div id="px-list"></div>
       <div class="px-bar px-dest">
-        <label><input type="radio" name="px-dest" value="new" checked> 新しいスライドとして開く</label>
-        <label id="px-add-label"><input type="radio" name="px-dest" value="add"> いま開いているスライドの、いまのページの後ろに追加</label>
+        <label><input type="radio" name="px-dest" value="new" checked> 新規スライド</label>
+        <label id="px-add-label"><input type="radio" name="px-dest" value="add"> 現在のページの後に追加</label>
       </div>
     </div>
     <div id="px-report" hidden></div>

@@ -89,7 +89,7 @@ function restoreHistory(i) {
 export function undo() {
   if (!S.hist || S.histI <= 0) {
     S.undoing = false;
-    return status('これ以上は戻せません');
+    return status('これ以上元に戻せません');
   }
   S.autoFitTried?.clear(); // 戻したあとに同じ操作をし直したときも、高さを合わせ直す
   S.histNav = true;
@@ -100,7 +100,7 @@ export function undo() {
 export function redo() {
   if (!S.hist || S.histI >= S.hist.length - 1) {
     S.undoing = false;
-    return status('これ以上はやり直せません');
+    return status('これ以上やり直せません');
   }
   S.autoFitTried?.clear();
   S.histNav = true;
@@ -130,7 +130,7 @@ export function edit(box, key, value) {
   try {
     setProp(S.files[file].doc, path, key, value);
   } catch (e) {
-    return status(`書き換えられません: ${e.message}`, true);
+    return status(`変更できません: ${e.message}`, true);
   }
   noteUse(box, [[key, value]]);
   return fileChanged(file);
@@ -333,14 +333,14 @@ export function splitEntries(lca, selSet, opts = {}) {
 
 // ---- 見えているボックスの位置だけで決める操作（統合・削除・複製・行の入れ替え・コピー・貼り付け）。決まりは SPEC.md、計算は src/core/regroup.js
 const REGROUP_NG = {
-  frame: '選んだ範囲が、背景・枠線の付いた枠、またはテンプレートの境目をまたいでいるため、できません。',
-  rect: '選んだボックスが、1 つの長方形になっていないため、できません。',
-  shape: 'この操作をすると、ボックスを縦横の分割で並べられなくなるため、できません。',
-  all: '全部は削除できません。1 つ以上残してください',
-  none: '空きの下に、上へ詰めるボックスが無いため、消しても変わりません。',
-  room: '複製できません（下の空きが足りません）。',
-  row: '左右の端がそろう行に落としてください。',
-  fill: 'テンプレートの、ほかの所で中身を入れている名前付きのボックスが無くなるため、できません。',
+  frame: '選択範囲が、背景・枠線のある枠またはテンプレートの境界をまたいでいるため、実行できません。',
+  rect: '選択したボックスが 1 つの長方形になっていないため、実行できません。',
+  shape: '操作後の配置を縦横の分割で表せないため、実行できません。',
+  all: 'すべてのボックスは削除できません。1 つ以上残してください',
+  none: '空きの下に移動対象のボックスがないため、削除しても変化しません。',
+  room: '複製できません（下の空きが不足しています）。',
+  row: '左右の端が揃う行にドロップしてください。',
+  fill: '他の箇所で使用中の、テンプレートのボックスが削除されるため、実行できません。',
 };
 // 中身 node の中の名前（id）
 function idsIn(node, out = new Set()) {
@@ -610,14 +610,14 @@ export function removeSelection() {
   const boxes = (S.sel || []).map(findBox).filter(Boolean);
   if (!boxes.length || (boxes.length > 1 && boxes.some((b) => b.free))) return;
   if (boxes.length === 1) {
-    if (!canRemove(boxes[0])) return status('このボックスは削除できません（スライド全体のボックスは消せません）', true);
+    if (!canRemove(boxes[0])) return status('このボックスは削除できません（スライド全体のボックスは対象外です）', true);
     if (boxes[0].free) return removeFree(boxes[0]);
   }
   const scope = opScope();
   // できないときは、確認を出す前に理由を表示する
   const got = scope ? plan(scope, { type: 'remove' }) : { reason: 'all' };
   if (!got.content) return status(REGROUP_NG[got.reason], true);
-  if (boxes.some(hasContent) && !confirm(boxes.length > 1 ? '選んだボックスと中身を消しますか？' : 'このボックスと中身を消しますか？')) return;
+  if (boxes.some(hasContent) && !confirm(boxes.length > 1 ? '選択したボックスと内容を削除しますか？' : 'このボックスと内容を削除しますか？')) return;
   return writeContent(scope, got.content);
 }
 
@@ -626,7 +626,7 @@ export function removeSelection() {
 export function mergeSelection() {
   const lca = selAncestor();
   if (!lca || (S.sel || []).length < 2) return;
-  if (!lca.src) return status('このボックスは、まとめられません。', true);
+  if (!lca.src) return status('このボックスは統合できません。', true);
   const leaves = S.sel.map(findBox).filter(Boolean);
   const filled = leaves.filter((b) => b.kind === 'image' || (b.kind === 'text' && String(b.node?.text ?? (typeof b.node === 'string' ? b.node : '')).trim()));
   const from = filled.length ? filled : S.bgEdit ? leaves : [];
@@ -646,7 +646,7 @@ export function mergeSelection() {
     }
     delete node.id;
   }
-  return replaceSelection(node)?.then(() => status('まとめました'));
+  return replaceSelection(node)?.then(() => status('統合しました'));
 }
 
 // 分割・格子 parent の idx 番目の部分を消す。分割の中が 1 つだけ残ったら、分割をやめて外側の位置に置く
@@ -663,7 +663,7 @@ export function removeFromParent(parent, idx) {
   const list = all.filter((_, k) => !drop.has(k));
   const ratio0 = Array.isArray(pn.ratio) && pn.ratio.length === sibs.length ? pn.ratio : null;
   const ratio = ratio0 ? ratio0.filter((_, k) => !drop.has(k)) : null;
-  if (!list.length) return status('全部は削除できません。1 つ以上残してください', true);
+  if (!list.length) return status('すべてのボックスは削除できません。1 つ以上残してください', true);
 
   if (parent.kind === 'split' && list.length === 1) {
     // 残った 1 つを外側の位置に戻す（外側の名前・背景・枠線は残す）

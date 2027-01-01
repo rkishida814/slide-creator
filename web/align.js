@@ -527,7 +527,7 @@ function restDiffs(a, b) {
     const runs = (n) => paras(n).flatMap(parseRich).filter((g) => !g.br && g.text.trim());
     const kinds = (list) => [...new Set(list.map((x) => JSON.stringify(x ?? null)))].sort();
     // 文字全体に付いているもの（1 種類だけ）はそろえる対象なので、混ざっているときだけ比べる
-    add('一部の文字だけに付けた書式', (n) => Object.values(INLINE_FMT).map(([get]) => kinds(runs(n).map(get))).map((x) => (x.length > 1 ? x : null)));
+    add('一部の文字のみの書式', (n) => Object.values(INLINE_FMT).map(([get]) => kinds(runs(n).map(get))).map((x) => (x.length > 1 ? x : null)));
     add('下線', (n) => kinds(runs(n).map((g) => g.u)));
     add('上付き・下付き', (n) => kinds(runs(n).map((g) => (g.sup ? 'sup' : g.sub ? 'sub' : null))));
     add('箇条書き', (n) => kinds(paras(n).map(bulletType)));
@@ -540,7 +540,7 @@ function restDiffs(a, b) {
     const [ia, ib] = [el(a), el(b)];
     if (ia && ib) {
       if (ia.align !== ib.align || ia.valign !== ib.valign) out.push('画像の位置');
-      if (ia.fit !== ib.fit) out.push('画像の入れ方');
+      if (ia.fit !== ib.fit) out.push('画像の表示方法');
     }
     for (const [k, name] of [['image_brightness', '明るさ'], ['image_contrast', 'コントラスト'], ['image_transparency', '透明度'], ['image_rotate', '画像の回転'], ['image_flip', '画像の反転']]) add(name, (n) => n[k] || null);
   }
@@ -557,12 +557,12 @@ function padAlignPairs(refs, b) {
   return refs.text !== b ? [...pairs, ...textFormatPairs(refs.text, b), ...textAlignPairs(refs.text, b)] : pairs;
 }
 function padAlignState(bs) {
-  if (bs.length < 2 || bs.some((b) => !b.src || b.kind === 'arrow' || isShape(b))) return { ok: false, why: 'ボックスだけを選んでください' };
+  if (bs.length < 2 || bs.some((b) => !b.src || b.kind === 'arrow' || isShape(b))) return { ok: false, why: 'ボックスだけを選択してください' };
   const refs = padAlignRefs(bs);
   if (bs.some((b) => padAlignPairs(refs, b).length)) return { ok: true };
   const rest = [...new Set(bs.slice(1).flatMap((b) => restDiffs(bs[0], b)))];
-  const done = '余白・枠線・背景・文字の書式と揃え方は、もう揃っています';
-  return { ok: false, why: rest.length ? `${done}。次の設定は違いますが、このボタンではそろえません：${rest.join('、')}` : done };
+  const done = '余白・枠線・背景・文字の書式と揃え方は、すでに揃っています';
+  return { ok: false, why: rest.length ? `${done}。次の設定は異なりますが、このボタンの対象外です：${rest.join('、')}` : done };
 }
 export async function runPadAlign() {
   const bs = (S.sel || []).map(findBox).filter(Boolean);
@@ -689,15 +689,15 @@ function plotAlignState(bs) {
   const fmt = (arr) => arr.map((x) => `${round2(x.d)} ${S.layout.unit}`).join('、');
   const shortText = () => fmt(short);
   const limitText = () => fmt(limit);
-  if (!bs.every(isGraphBox)) why = 'グラフのボックスだけを選んでください';
-  else if (bs.some((b) => isGraphBusy(b.path))) why = 'グラフを描き直している途中です。点線の枠が消えてから押してください';
-  else if (ref == null) why = a.node?.graph_fixed != null ? '最初に選んだグラフは、プロットの高さを記録する前に固定したものです。固定をいったん外して入れ直すと記録されます' : '最初に選んだグラフを、まだ描けていません';
-  else if (items.some((x) => !x.plan)) why = '図として固定したグラフは描き直さないので、揃えられません（固定を外してから揃えてください）';
-  else if (items.every((x) => Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01)) why = 'もう揃っています';
+  if (!bs.every(isGraphBox)) why = 'グラフのボックスだけを選択してください';
+  else if (bs.some((b) => isGraphBusy(b.path))) why = 'グラフを再描画中です。点線の枠が消えるまでお待ちください';
+  else if (ref == null) why = a.node?.graph_fixed != null ? '最初に選択したグラフは、プロットの高さを記録する前に固定したものです。固定をいったん解除して再度固定すると記録されます' : '最初に選択したグラフが、まだ描画されていません';
+  else if (items.some((x) => !x.plan)) why = '固定したグラフは再描画しないため、揃えられません（固定を解除してください）';
+  else if (items.every((x) => Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01)) why = 'すでに揃っています';
   else if ((short.length || limit.length) && items.every((x) => short.some((s) => s.b === x.b && s.stuck) || limit.some((l) => l.b === x.b && l.stuck) || Math.abs((plotHeightOf(x.b) ?? -1) - ref) < 0.01)) {
     const parts = [];
-    if (short.length) parts.push(`ボックスの中に入りきらない（上の画像の余白を 0 にしても足りない長さ：${shortText()}。ボックスの高さは高さを揃えるボタンで変えられます）`);
-    if (limit.length) parts.push(`縦軸名が図の下端で切れるためこれ以上縮められない（縮めきれない長さ：${limitText()}。文字サイズや改行で調整してください）`);
+    if (short.length) parts.push(`ボックスに収まりません（上の画像の余白を 0 にした場合の不足分：${shortText()}。ボックスの高さは高さを揃えるボタンで変更できます）`);
+    if (limit.length) parts.push(`縦軸名が図の下端で切れるため、これ以上縮小できません（不足分：${limitText()}。文字サイズや改行で調整してください）`);
     why = `これ以上揃えられません：${parts.join('／')}`;
   }
   return { ok: !why, items, ref, why, short, limit, shortText, limitText };
@@ -705,8 +705,8 @@ function plotAlignState(bs) {
 async function runPlotAlign() {
   const st = plotAlignState((S.sel || []).map(findBox).filter(Boolean));
   if (!st.ok) return status(st.why, true);
-  if (st.short.length) status(`一部のグラフは、上の画像の余白を 0 にしてもボックスの中に入りきらないので、入るところまでにしました（足りない長さ：${st.shortText()}）。ボックスの高さは、高さを揃えるボタンで変えられます`, true);
-  else if (st.limit.length) status(`一部のグラフは、縦軸名が図の下端で切れない限界までで止めました（縮めきれない長さ：${st.limitText()}）。軸ラベルや下の余白は変更しません`, true);
+  if (st.short.length) status(`一部のグラフは、上の画像の余白を 0 にしてもボックスに収まらないため、収まる範囲で適用しました（不足分：${st.shortText()}）。ボックスの高さは、高さを揃えるボタンで変更できます`, true);
+  else if (st.limit.length) status(`一部のグラフは、縦軸名が図の下端で切れない範囲で適用しました（不足分：${st.limitText()}）。軸ラベルや下の余白は変更しません`, true);
   const files = new Set();
   // 基準（最初に選んだグラフ）は、自分の長さが基準なので、前に揃えられる側として書かれた記録があれば消す
   const a = findBox((S.sel || [])[0]);
@@ -748,15 +748,15 @@ function plotWAlignState(bs) {
   const fmt = (arr) => arr.map((x) => `${round2(x.d)} ${S.layout.unit}`).join('、');
   const shortText = () => fmt(short);
   const limitText = () => fmt(limit);
-  if (!bs.every(isGraphBox)) why = 'グラフのボックスだけを選んでください';
-  else if (bs.some((b) => isGraphBusy(b.path))) why = 'グラフを描き直している途中です。点線の枠が消えてから押してください';
-  else if (ref == null) why = a.node?.graph_fixed != null ? '最初に選んだグラフは、プロットの幅を記録する前に固定したものです。固定をいったん外して入れ直すと記録されます' : '最初に選んだグラフを、まだ描けていません';
-  else if (items.some((x) => !x.plan)) why = '図として固定したグラフは描き直さないので、揃えられません（固定を外してから揃えてください）';
-  else if (items.every((x) => Math.abs((plotWidthOf(x.b) ?? -1) - ref) < 0.01)) why = 'もう揃っています';
+  if (!bs.every(isGraphBox)) why = 'グラフのボックスだけを選択してください';
+  else if (bs.some((b) => isGraphBusy(b.path))) why = 'グラフを再描画中です。点線の枠が消えるまでお待ちください';
+  else if (ref == null) why = a.node?.graph_fixed != null ? '最初に選択したグラフは、プロットの幅を記録する前に固定したものです。固定をいったん解除して再度固定すると記録されます' : '最初に選択したグラフが、まだ描画されていません';
+  else if (items.some((x) => !x.plan)) why = '固定したグラフは再描画しないため、揃えられません（固定を解除してください）';
+  else if (items.every((x) => Math.abs((plotWidthOf(x.b) ?? -1) - ref) < 0.01)) why = 'すでに揃っています';
   else if ((short.length || limit.length) && items.every((x) => short.some((s) => s.b === x.b && s.stuck) || limit.some((l) => l.b === x.b && l.stuck) || Math.abs((plotWidthOf(x.b) ?? -1) - ref) < 0.01)) {
     const parts = [];
-    if (short.length) parts.push(`ボックスの中に入りきらない（右の画像の余白を 0 にしても足りない長さ：${shortText()}。ボックスの幅は幅を揃えるボタンで変えられます）`);
-    if (limit.length) parts.push(`横軸名が図の左端で切れるためこれ以上縮められない（縮めきれない長さ：${limitText()}。文字サイズや改行で調整してください）`);
+    if (short.length) parts.push(`ボックスに収まりません（右の画像の余白を 0 にした場合の不足分：${shortText()}。ボックスの幅は幅を揃えるボタンで変更できます）`);
+    if (limit.length) parts.push(`横軸名が図の左端で切れるため、これ以上縮小できません（不足分：${limitText()}。文字サイズや改行で調整してください）`);
     why = `これ以上揃えられません：${parts.join('／')}`;
   }
   return { ok: !why, items, ref, why, short, limit, shortText, limitText };
@@ -764,8 +764,8 @@ function plotWAlignState(bs) {
 async function runPlotWAlign() {
   const st = plotWAlignState((S.sel || []).map(findBox).filter(Boolean));
   if (!st.ok) return status(st.why, true);
-  if (st.short.length) status(`一部のグラフは、右の画像の余白を 0 にしてもボックスの中に入りきらないので、入るところまでにしました（足りない長さ：${st.shortText()}）。ボックスの幅は、幅を揃えるボタンで変えられます`, true);
-  else if (st.limit.length) status(`一部のグラフは、横軸名が図の左端で切れない限界までで止めました（縮めきれない長さ：${st.limitText()}）。軸ラベルや左の余白は変更しません`, true);
+  if (st.short.length) status(`一部のグラフは、右の画像の余白を 0 にしてもボックスに収まらないため、収まる範囲で適用しました（不足分：${st.shortText()}）。ボックスの幅は、幅を揃えるボタンで変更できます`, true);
+  else if (st.limit.length) status(`一部のグラフは、横軸名が図の左端で切れない範囲で適用しました（不足分：${st.limitText()}）。軸ラベルや左の余白は変更しません`, true);
   const files = new Set();
   const a = findBox((S.sel || [])[0]);
   if (a?.node?.plot_width != null) {
@@ -869,7 +869,7 @@ async function runDist(kind) {
     if (!b) continue;
     const plan = movePlan(b, dir, t.d, { ...b.rect, [ax]: b.rect[ax] + t.d });
     if (!plan) {
-      status('一部のボックスは動かせませんでした（動く先のすぐ隣に、十分な空きのボックスがありません）', true);
+      status('一部のボックスは移動できませんでした（移動先に隣接する空きボックスのサイズが不足しています）', true);
       break;
     }
     if (!first) S.mergeHist = true;
@@ -954,13 +954,13 @@ export const ALIGN_ICONS = {
   pairV: '<circle cx="12" cy="2.5" r="1.8" fill="currentColor"/><circle cx="12" cy="8" r="1.8" fill="currentColor"/><circle cx="12" cy="16" r="1.8" fill="currentColor"/><circle cx="12" cy="21.5" r="1.8" fill="currentColor"/>',
 };
 const ALIGN_TITLES = {
-  plotH: 'グラフの、有意差の記号などを含めたプロットの高さ（記号のいちばん上から横軸まで）を、最初に選んだグラフに揃える。縦軸の長さのみ増減し、軸ラベルや下の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
-  plotW: 'グラフのプロットの幅（横軸の長さ）を、最初に選んだグラフに揃える。横軸の長さのみ増減し、軸ラベルや左の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
-  pad: '文字の余白・画像の余白と、画像とボックスの枠線（太さ・色・点線）、文字の書式（大きさ・色・光彩・太字・斜体・フォント・下地・行間・段落の間隔）と揃え方（横・縦）を、最初に選んだボックスと同じにする（文字の余白・書式・揃え方は、選んだ中でいちばん先の、文字のあるボックスに合わせる。どれにも文字が無ければ、最初に選んだボックス）。一部の文字だけに付けた書式は残す',
-  distH: '左右に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
-  distV: '上下に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
-  pairH: '左右の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',
-  pairV: '上下の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',
+  plotH: 'グラフのプロットの高さ（有意差の記号を含む）を、最初に選択したグラフに揃える。縦軸の長さのみ変更し、軸ラベル・下の余白・ボックスサイズは変更なし（固定したグラフは基準としてのみ使用可能）',
+  plotW: 'グラフのプロットの幅（横軸の長さ）を、最初に選択したグラフに揃える。横軸の長さのみ変更し、軸ラベル・左の余白・ボックスサイズは変更なし（固定したグラフは基準としてのみ使用可能）',
+  pad: '文字の余白・画像の余白と、画像とボックスの枠線（太さ・色・点線）、文字の書式（サイズ・色・光彩・太字・斜体・フォント・下地・行間・段落の間隔）と揃え方（横・縦）を、最初に選択したボックスに統一（文字の余白・書式・揃え方は、文字のあるボックスのうち最初に選択したものが基準）。一部の文字のみの書式は維持',
+  distH: '左右に等間隔で整列（3 個以上。最初に選択したものを固定し、現在の平均間隔に統一）',
+  distV: '上下に等間隔で整列（3 個以上。最初に選択したものを固定し、現在の平均間隔に統一）',
+  pairH: '左右の間隔をペアごとに統一（4 個以上の偶数個。選択順に 2 個ずつのペアとし、最初のペアの間隔が基準）',
+  pairV: '上下の間隔をペアごとに統一（4 個以上の偶数個。選択順に 2 個ずつのペアとし、最初のペアの間隔が基準）',
 };
 function alignBar() {
   let el = $('#align-bar');
@@ -1001,14 +1001,14 @@ function alignBar() {
   // 複数選択時の境界・外周ドラッグの動作切替（未選択時は外周＝スライド、内側＝隣で比率）
   const edgeWrap = h('div', 'ab-edge');
   const edgeTitle = h('div', 'ab-edge-title', '線ドラッグ');
-  edgeTitle.title = '未選択時は、選んだ範囲の外周＝スライド／内側の線＝隣で比率。ボタンを押すと固定（もう一度押すと解除）';
+  edgeTitle.title = '未選択時は、選択範囲の外周＝スライド、内側の線＝隣接比率。ボタンのクリックで固定（再クリックで解除）';
   const edgeGrid = h('div', 'ab-edge-grid');
   const EDGE_MODES = [
-    ['slide', 'スライド', '選んだ範囲の大きさを変えず、空きの方向へスライドさせる（外周の既定）'],
-    ['scale', '拡大・縮小', '選んだ範囲全体を拡大・縮小する。写真を含むときは、縦横比を保って縦も横も変える（広げる分は余白から取る）'],
-    ['ratio', '隣で比率', 'ドラッグした境界線のすぐ両隣だけで比率を変える（内側の既定）'],
-    ['margin', '余白を作る', 'ドラッグした辺から内側へ新しい空きの行（列）を作り、選んだ範囲を縮める（写真を含むときは縦横比を保つ）'],
-    ['trim', '余白を詰める', '内側へドラッグすると空きを作らず隣接するボックスを伸ばして詰め、外側へドラッグすると隣の余白だけを詰める（写真を含むときは縦横比を保つ）'],
+    ['slide', 'スライド', '選択範囲のサイズを変更せず、空きの方向へ移動（外周の既定）'],
+    ['scale', '拡大・縮小', '選択範囲全体を拡大・縮小。写真を含む場合は縦横比を維持（拡大分は余白を使用）'],
+    ['ratio', '隣接比率', '境界線に隣接するボックス間の比率のみを変更（内側の既定）'],
+    ['margin', '余白を追加', 'ドラッグした辺の内側に空きの行（列）を追加し、選択範囲を縮小（写真を含む場合は縦横比を維持）'],
+    ['trim', '余白を削除', '内側へのドラッグで隣接するボックスを拡大、外側へのドラッグで隣の余白を縮小（写真を含む場合は縦横比を維持）'],
   ];
   for (const [m, label, tip] of EDGE_MODES) {
     const b = h('button', 'ab-edge-btn', label);
@@ -1075,7 +1075,7 @@ export function syncAlignBar() {
     for (const b of el.querySelectorAll('.ab-btn[data-kind]')) b.disabled = !S.sbAlignState[b.dataset.kind]?.ok;
     const fs = sbFormatState();
     sbFmt.disabled = !fs.ok;
-    sbFmt.title = `スケールバーの設定（長さ・色・光彩・文字の大きさ・太字・バーの太さ・数値とバーの間・テキストの表示）を、最初に選んだバーと同じにする${fs.ok ? '' : `\n${fs.why}`}`;
+    sbFmt.title = `スケールバーの設定（長さ・色・光彩・フォントサイズ・太字・バーの太さ・数値–バー間距離・テキストの表示）を、最初に選択したバーに統一${fs.ok ? '' : `\n${fs.why}`}`;
     return positionAlignBar();
   }
   showSbAlignPreview(null);
@@ -1103,8 +1103,8 @@ export function syncAlignBar() {
     let why = '';
     if (st && !st.ok && st.why) why = st.why;
     else if (st && !st.ok) {
-      if (st.items?.some((x) => !x.plan)) why = '動かすと、ほかのボックスと重なります（分割の中では、動く先のすぐ隣に、空きのボックスか、文字の分より余ったテキストのボックスが十分にありません。最初に選んだものは動かしません）';
-      else if (st.items?.length) why = 'もう揃っています（または、その向きに動かしても揃いません）';
+      if (st.items?.some((x) => !x.plan)) why = '移動すると他のボックスと重なります（分割内では、移動先に隣接する空きボックス、またはテキストボックスの余りが不足しています。最初に選択したものは移動しません）';
+      else if (st.items?.length) why = 'すでに揃っています（または、その方向への移動では揃いません）';
     }
     b.title = [b.dataset.title, why].filter(Boolean).join('\n') || '';
   }

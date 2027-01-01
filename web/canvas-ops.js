@@ -147,12 +147,12 @@ export function finishCurve() {
   showGhost(null);
   if (!cd || cd.pts.length < 2) {
     setTool(null);
-    return status('曲線は、2 つ以上の点をクリックしてから確定してください', true);
+    return status('曲線は、2 点以上をクリックしてから確定してください', true);
   }
   return addFree({ arrow: cd.pts.flat().map(round2), ...(cd.pts.length > 2 ? { curve: true } : {}), ...lineNext('curve') });
 }
 export function setTool(t) {
-  if (freeOnly() && (t === 'line' || t === 'pickAll')) return status('フリーレイアウトモードでは、固定ボックスを選ぶ・分けることはできません', true);
+  if (freeOnly() && (t === 'line' || t === 'pickAll')) return status('フリーレイアウトモードでは、固定ボックスの選択・分割はできません', true);
   S.tool = S.tool === t ? null : t;
   S.curveDraw = null;
   $('#btn-add-text').classList.toggle('on', S.tool === 'text');
@@ -167,7 +167,7 @@ export function setTool(t) {
   syncFreeType(); // テキストボックス：マウスの位置に、文字を打つ縦線を出す・消す
   // 線を引く・テキストボックスの道具では、説明の文は出さない（邪魔になるため）
   const msg = {
-    line: '分けたいボックスの上を、横か縦にドラッグすると、ドラッグを始めた位置で 2 つに分けます（Esc でやめる）',
+    line: 'ボックス上を横または縦にドラッグすると、ドラッグの開始位置で 2 分割します（Esc でキャンセル）',
   };
   status(S.tool ? msg[S.tool] || '' : '');
 }
@@ -686,20 +686,20 @@ export async function flattenForSel(paths, dirs = ['rows', 'cols']) {
 // 動かせないときの理由（いちばん内側の並びで、選んだボックスの両隣が何か）
 export function slideWhyNot(paths, dir) {
   const s0 = findBox((paths || [])[0]);
-  if (!s0) return '選んだボックスが見つかりません';
-  if (s0.free) return '自由な位置のボックスは、ふつうのドラッグで動かします';
+  if (!s0) return '選択したボックスが見つかりません';
+  if (s0.free) return '自由配置のボックスは、通常のドラッグで移動します';
   let c = s0;
   let A = c.parent ? findBox(c.parent) : null;
   while (A && !(A.kind === 'split' && A.node?.split === dir)) {
     c = A;
     A = c.parent ? findBox(c.parent) : null;
   }
-  if (!A) return dir === 'cols' ? '左右に並べた分割の中にありません' : '上下に並べた分割の中にありません';
+  if (!A) return dir === 'cols' ? '左右に分割した領域の中にありません' : '上下に分割した領域の中にありません';
   const kids = curSlide().boxes.filter((b) => b.parent === A.path);
   const k = kids.findIndex((x) => x.path === c.path);
-  const name = (b) => (!b ? '無し' : isEmptySpace(b) ? '空き' : { text: '文字のボックス', image: '画像のボックス', split: '分けた枠', grid: '格子', empty: '空き' }[b.kind] || b.kind);
+  const name = (b) => (!b ? 'なし' : isEmptySpace(b) ? '空き' : { text: '文字のボックス', image: '画像のボックス', split: '分割した枠', grid: '格子', empty: '空き' }[b.kind] || b.kind);
   const [p, n] = dir === 'cols' ? ['左', '右'] : ['上', '下'];
-  return `${p}隣は${name(kids[k - 1])}、${n}隣は${name(kids[k + 1])}です（空きのボックスが隣にあるときだけ動かせます）`;
+  return `${p}隣は${name(kids[k - 1])}、${n}隣は${name(kids[k + 1])}です（隣に空きボックスがある場合のみ移動できます）`;
 }
 export async function applySlide(plan, d) {
   const { dir } = plan;
@@ -711,7 +711,7 @@ export async function applySlide(plan, d) {
     const { A, kids, i, j, gap } = g;
     const doc = S.files[A.src.file].doc;
     const seq = doc.getIn([...A.src.path, 'children'], true);
-    if (!YAML.isSeq(seq)) return status('この分割は、ここでは動かせません（テンプレートの中の分割など）', true);
+    if (!YAML.isSeq(seq)) return status('この分割は、ここでは移動できません（テンプレートの中の分割など）', true);
     const r0 = Array.isArray(A.node?.ratio) && A.node.ratio.length === kids.length ? A.node.ratio : null;
     const ent = kids.map((k, n) => ({ len: L(k), str: !!(r0 && typeof r0[n] === 'string'), node: seq.items[n] }));
     // 動かす向きの後ろ（d > 0 なら上・左）に空きを足し、動かす先の空きを縮める（先の空きは離れていてもよい。間のボックスはずれる）
@@ -867,7 +867,7 @@ export async function splitAtLines(boxes, p0, dir) {
     await splitAtLine(b, p0, dir, q.at);
     n++;
   }
-  if (n > 1) status(`${n} 個のボックスを、同じ位置で分けました`);
+  if (n > 1) status(`${n} 個のボックスを同じ位置で分割しました`);
 }
 function splitAtLine(b, p0, dir, at = null) {
   const r = b.rect;
@@ -1350,13 +1350,13 @@ function railAxis(root, b) {
 }
 // ⌘クリックで選べる組か。よければ { root, axis }、だめならエラーの文
 export function groupSelCheck(boxes) {
-  if (boxes.some((b) => !isFreeText(b))) return 'グループのテキストボックスだけを、⌘クリックでいっしょに選べます';
+  if (boxes.some((b) => !isFreeText(b))) return 'グループのテキストボックスだけを、⌘クリックで同時に選択できます';
   const roots = new Set(boxes.map((b) => groupRootOf(b)?.path || null));
-  if (roots.has(null)) return 'グループに入っていないテキストボックスは、⌘クリックでいっしょに選べません';
-  if (roots.size > 1) return '別のグループのテキストボックスは、いっしょに選べません';
+  if (roots.has(null)) return 'グループに入っていないテキストボックスは、⌘クリックで同時に選択できません';
+  if (roots.size > 1) return '別のグループのテキストボックスは、同時に選択できません';
   const root = groupRootOf(boxes[0]);
   const axes = new Set(boxes.map((b) => railAxis(root, b)).filter(Boolean));
-  if (axes.size > 1) return '上下に並んだボックスと左右に並んだボックスは、いっしょに選べません';
+  if (axes.size > 1) return '上下に並んだボックスと左右に並んだボックスは、同時に選択できません';
   return { root, axis: [...axes][0] || null };
 }
 export function groupMultiSelect(b) {
@@ -1452,7 +1452,7 @@ export async function toggleEven(root) {
     }
   }
   await edit(root, 'group_even', on ? undefined : false);
-  status(on ? '等間隔で動かす：子を動かすと、親は動かさずに、間隔をそろえたまま広げたり縮めたりします' : '個別に動かす：子を動かすと、その子だけが動きます');
+  status(on ? '等間隔で移動：子を移動すると、親を固定したまま等間隔で間隔を変更します' : '個別に移動：移動した子のみが動きます');
 }
 // 選んでいるものが 1 つのグループに入っていれば、その親。違えば null
 export function groupOfSel() {
@@ -1519,7 +1519,7 @@ export async function addGroupChild(box) {
     }
     if (at) break;
   }
-  if (!at) return status('親のボックスの上下左右に、子を置ける空きがありません', true);
+  if (!at) return status('親のボックスの上下左右に、子を配置できる空きがありません', true);
   const child = plain(getJS(doc, path)) || {};
   delete child.id;
   // 最初の段落の頭の <space N>（効かない間隔）は写さない
@@ -1532,7 +1532,7 @@ export async function addGroupChild(box) {
   const k = list.items.length - 1;
   await fileChanged(file);
   select(`${S.slideId}/free${k}`);
-  status('グループに子のテキストボックスを追加しました（親の左上から上下左右の線の上だけを動きます）');
+  status('グループに子のテキストボックスを追加しました（移動は親の左上を基準に上下左右のみ）');
 }
 // 選んだテキストボックスをまとめて 1 つのグループにする（PowerPoint の「グループ化」）。
 // 親は、選んだ中ですでに親のもの、無ければいちばん上（同じ高さなら左）のもの。ほかは子にする。
@@ -1571,10 +1571,10 @@ export async function makeGroup(boxes) {
   setSel(boxes.map((b) => b.path).filter((x) => findBox(x)));
   applyView();
   renderProps();
-  status(`${kids.size + 1} 個のテキストボックスを 1 つのグループにしました（親を動かすと全部が動きます。⌘Z で戻せます）`);
+  status(`${kids.size + 1} 個のテキストボックスをグループ化しました（親の移動で全体が移動。⌘Z で元に戻せます）`);
 }
 export function leaveGroup(box) {
-  return edit(box, 'group', undefined).then(() => status('グループから外しました（ふつうのテキストボックスになりました）'));
+  return edit(box, 'group', undefined).then(() => status('グループを解除しました'));
 }
 // 自由な位置の要素を動かす。親なら、グループの子も同じだけ動かす（まとめて 1 回で書き込む）
 export function moveFreeGroup(box, dx, dy) {
@@ -1621,7 +1621,7 @@ export function removeFree(box) {
   // 確認は出さない（⌘Z で戻せる）
   S.files[file].doc.deleteIn(path);
   setSel([]);
-  return fileChanged(file).then(() => status(box.kind === 'arrow' ? `${LINE_LABEL[box.line] || '線'}を消しました` : isShape(box) ? `${SHAPE_LABEL[box.geom.kind]}を消しました` : 'テキストボックスを消しました'));
+  return fileChanged(file).then(() => status(box.kind === 'arrow' ? `${LINE_LABEL[box.line] || '線'}を削除しました` : isShape(box) ? `${SHAPE_LABEL[box.geom.kind]}を削除しました` : 'テキストボックスを削除しました'));
 }
 // 線の種類を変える。矢印 ⇔ 直線は矢じりの有無、曲線は点を通る曲線（2 点の線は、真ん中に点を足して、その点で曲げられるようにする）
 export function setLineKind(box, kind) {
@@ -1666,16 +1666,16 @@ export function arrowFields(box) {
     row('色', colorEl(node.color ?? ARROW_DEFAULT.color, (v) => edit(box, 'color', v || undefined))),
     row('矢じり', selectEl(HEAD_OPTS, a.head, (v) => edit(box, 'head', v === ARROW_DEFAULT.head ? undefined : v))),
   );
-  if (a.head !== 'none') fs.append(row('矢じりの大きさ', selectEl(HEAD_SIZE_OPTS, a.headSize, (v) => edit(box, 'head_size', v === ARROW_DEFAULT.head_size ? undefined : v))));
-  fs.append(row('光彩', checkEl('付ける', !!g, (on) => edit(box, 'glow', on ? { color: '#ffff00', size: 6, opacity: 1 } : undefined))));
+  if (a.head !== 'none') fs.append(row('矢じりのサイズ', selectEl(HEAD_SIZE_OPTS, a.headSize, (v) => edit(box, 'head_size', v === ARROW_DEFAULT.head_size ? undefined : v))));
+  fs.append(row('光彩', checkEl('有効', !!g, (on) => edit(box, 'glow', on ? { color: '#ffff00', size: 6, opacity: 1 } : undefined))));
   if (g) {
     fs.append(
       row('光彩の色', colorEl(g.color ?? '#ffff00', (v) => setGlow('color', v || '#ffff00'))),
-      row('光彩の大きさ', h2(numEl(g.size ?? 6, '', (v) => +v > 0 && setGlow('size', +v)), 'pt')),
+      row('光彩サイズ', h2(numEl(g.size ?? 6, '', (v) => +v > 0 && setGlow('size', +v)), 'pt')),
       row('光彩の透明度', h2(numEl(Math.round((1 - (g.opacity ?? 1)) * 100), '', (v) => setGlow('opacity', Math.max(0, Math.min(1, 1 - +v / 100)))), '%')),
     );
   }
-  fs.append(h('p', 'note', 'プレビューで線をドラッグすると動かせます。選んだ線の白い丸（端や曲線の点）をドラッグすると、その点だけを動かします。上の青い丸をドラッグすると回します。Shift を押しながらだと、横か縦にまっすぐ動かします（回すときは 15° ずつ）。'));
+  fs.append(h('p', 'note', 'プレビュー上の線のドラッグで移動。白いハンドル（端点・曲線の点）のドラッグで点を移動。青いハンドルのドラッグで回転。Shift で水平・垂直に移動（回転は 15° 単位）。'));
   return fs;
 }
 // 書式のパネルの、回す角度の欄（小さな回転のアイコンと数字）
@@ -1695,16 +1695,16 @@ export function rotField(box) {
 // 自由な位置のテキストボックスの位置と大きさ
 function freeRectFields(box) {
   const u = S.layout.unit;
-  const fs = fieldset('位置と大きさ');
+  const fs = fieldset('位置とサイズ');
   const r = box.rect;
   fs.append(
     row('位置', h2(numEl(round2(r.x), 'x', (v) => edit(box, 'x', +v)), numEl(round2(r.y), 'y', (v) => edit(box, 'y', +v)), u)),
-    row('大きさ', h2(numEl(round2(r.w), '幅', (v) => +v > 0 && edit(box, 'w', +v)), '×', numEl(round2(r.h), '高さ', (v) => +v > 0 && edit(box, 'h', +v)), u)),
+    row('サイズ', h2(numEl(round2(r.w), '幅', (v) => +v > 0 && edit(box, 'w', +v)), '×', numEl(round2(r.h), '高さ', (v) => +v > 0 && edit(box, 'h', +v)), u)),
     row('回転', h2(numEl(String(box.rotate || 0), '角度', (v) => {
       const d = ((((Math.round(+v || 0) + 180) % 360) + 360) % 360) - 180;
       return edit(box, 'rotate', d || undefined);
     }), '°（時計回り）')),
-    h('p', 'note', 'ボックスの縁（文字の外側の余白）をドラッグすると動かせます。上の青い丸をドラッグすると回します（Shift を押しながらだと 15° ずつ）。'),
+    h('p', 'note', 'ボックスの縁（文字の外側の余白）のドラッグで移動。青いハンドルのドラッグで回転（Shift で 15° 単位）。'),
   );
   return fs;
 }
@@ -1719,7 +1719,7 @@ export function measureOverflow(doc) {
     const overH = (i.height - b.height) / b.height;
     const overW = inner.scrollWidth - box.clientWidth > 0.5;
     if (overH > 0.005 || overW) {
-      out.push({ level: 'error', path: box.dataset.path, msg: overW ? '文字が横にはみ出している（長い語）' : `文字がボックスの高さを ${Math.round(overH * 100)}% 超えている` });
+      out.push({ level: 'error', path: box.dataset.path, msg: overW ? '文字が横にはみ出しています（長い単語）' : `文字がボックスの高さを${Math.round(overH * 100)}% 超過しています` });
     }
   }
   S.overflow = out;

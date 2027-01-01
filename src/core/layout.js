@@ -40,7 +40,7 @@ export function layoutDoc(doc, env) {
   const maxIn = 56;
   for (const [name, v] of [['幅', W], ['高さ', H]]) {
     const inch = v / { in: 1, cm: 2.54, mm: 25.4, pt: 72, px: 96 }[unit];
-    if (inch > maxIn) issues.push({ level: 'warn', path: 'canvas', msg: `${name} ${(inch * 2.54).toFixed(1)} cm は、PowerPoint のスライドの上限 142.24 cm を超える。PPTX は PowerPoint で正しく開けないおそれがある（PDF には書き出せる）` });
+    if (inch > maxIn) issues.push({ level: 'warn', path: 'canvas', msg: `${name} ${(inch * 2.54).toFixed(1)} cm は、PowerPoint のスライドの上限 142.24 cm を超える。PPTX は PowerPoint で正しく開けないおそれがある（PDF にはエクスポートできる）` });
   }
   const slides = (doc.slides || []).map((slide, i) => {
     const id = slide.id || `s${i + 1}`;
@@ -185,7 +185,7 @@ function walk(node, rect, inherited, autoPath, ctx, depth, parent) {
     const bp = backgroundPadding(node, kind, ctx.unit, node.fit || style.fit);
     fillRect = { x: rect.x + bp.l, y: rect.y + bp.t, w: rect.w - bp.l - bp.r, h: rect.h - bp.t - bp.b };
   }
-  if (!(fillRect.w > 0 && fillRect.h > 0)) ctx.issues.push({ level: 'warn', path, msg: '背景の余白が大きすぎて、背景の領域が無い' });
+  if (!(fillRect.w > 0 && fillRect.h > 0)) ctx.issues.push({ level: 'warn', path, msg: '背景の余白が大きすぎて、背景の領域がない' });
   else if (isBgTree(node.background)) layoutBgTree(node.background, fillRect, path, ctx);
   else pushBackground(node.background, fillRect, path, ctx);
   const bd = borderEl(node.border, bgRect, path, 'box', ctx);
@@ -195,10 +195,10 @@ function walk(node, rect, inherited, autoPath, ctx, depth, parent) {
     // 中身を置かないと、文字を書く欄もできず、小さく置いたテキストボックスに入力できない
     const leaf = (kind === 'text' || kind === 'image' || kind === 'empty') && !ctx.bg && rect.w > 0 && rect.h > 0;
     if (!leaf) {
-      ctx.issues.push({ level: 'error', path, msg: 'padding が大きすぎて中身の領域が無い' });
+      ctx.issues.push({ level: 'error', path, msg: 'padding が大きすぎて中身の領域がない' });
       return;
     }
-    if (kind === 'text' && hasBoxText(node)) ctx.issues.push({ level: 'warn', path, msg: 'padding がボックスに入りきらないので、入りきらない向きの余白を付けずに文字を置いた' });
+    if (kind === 'text' && hasBoxText(node)) ctx.issues.push({ level: 'warn', path, msg: 'padding がボックスに入りきらないので、収まらない方向の余白を省略して文字を配置しました' });
     if (inner.w <= 0) Object.assign(inner, { x: rect.x, w: rect.w });
     if (inner.h <= 0) Object.assign(inner, { y: rect.y, h: rect.h });
   }
@@ -215,7 +215,7 @@ function walk(node, rect, inherited, autoPath, ctx, depth, parent) {
     ip.b -= go.b;
     const ir = { x: rect.x + ip.l, y: rect.y + ip.t, w: rect.w - ip.l - ip.r, h: rect.h - ip.t - ip.b };
     if (ir.w > 0 && ir.h > 0) layoutImage(node, ir, style, path, ctx);
-    else ctx.issues.push({ level: 'error', path, msg: 'image_padding が大きすぎて画像の領域が無い' });
+    else ctx.issues.push({ level: 'error', path, msg: 'image_padding が大きすぎて画像の領域がない' });
   }
   if (kind === 'text' || kind === 'image' || kind === 'empty') {
     if (ctx.bg && node.text == null) return; // 背景を分けた木の枠には置かない
@@ -253,7 +253,7 @@ function layoutSplit(node, rect, style, path, ctx, depth) {
     const room = Math.max(0, total - gap * (n - 1));
     scale = sumFixed > 0 ? room / sumFixed : 0;
     // over・dir：足りない長さと向き（編集画面が、外側を伸ばして直すのに使う）
-    ctx.issues.push({ level: 'warn', path, over: -free, dir, msg: '固定長と gap の合計が領域を超えるため、固定長を同じ割合で縮めて収めた' });
+    ctx.issues.push({ level: 'warn', path, over: -free, dir, msg: '固定長と gap の合計が領域を超えるため、固定長を同じ比率で縮小しました' });
   }
   let pos = dir === 'rows' ? rect.y : rect.x;
   children.forEach((child, i) => {
@@ -273,7 +273,7 @@ function layoutGrid(node, rect, style, path, ctx, depth) {
   const [rg, cg] = Array.isArray(gapv) ? gapv.map((v) => toUnit(v, ctx.unit)) : [toUnit(gapv, ctx.unit), toUnit(gapv, ctx.unit)];
   const items = node.items || [];
   if (items.length > rows * cols) {
-    ctx.issues.push({ level: 'warn', path, msg: `items が ${items.length} 個あり、セル ${rows * cols} 個を超えた分は置かれない` });
+    ctx.issues.push({ level: 'warn', path, msg: `items が ${items.length} 個あり、セル ${rows * cols} 個を超えた分は配置されません` });
   }
   const cw = (rect.w - cg * (cols - 1)) / cols;
   const ch = (rect.h - rg * (rows - 1)) / rows;
@@ -324,10 +324,10 @@ function layoutImage(node, rect, style, path, ctx) {
   const key = ctx.env.imageKey ? ctx.env.imageKey(src, path, node) : src;
   // 背景の削除：消した画像は画面（web）が作る。作れない所（コマンド）では、元の画像のまま描いて知らせる
   const cutout = !!cutMarksOf(node);
-  if (cutout && !ctx.env.imageKey) ctx.issues.push({ level: 'warn', path, msg: `背景の削除（image_cutout）は、画面からの書き出しだけで効く。ここでは元の画像のまま描く: ${src}` });
+  if (cutout && !ctx.env.imageKey) ctx.issues.push({ level: 'warn', path, msg: `背景の削除（image_cutout）は、画面からのエクスポートのみ対応。元の画像のまま描画します: ${src}` });
   const nat = ctx.env.imageSize(key);
   if (!nat) {
-    ctx.issues.push({ level: 'error', path, msg: `画像が読めない: ${src}` });
+    ctx.issues.push({ level: 'error', path, msg: `画像が読み込めない: ${src}` });
     ctx.elements.push({ type: 'missing', path, rect, src, key });
     return;
   }
@@ -340,7 +340,7 @@ function layoutImage(node, rect, style, path, ctx) {
     ctx.issues.push({ level: 'error', path, msg: `crop は [左, 上, 右, 下] の割合（0〜1、左<右、上<下）: ${JSON.stringify(node.crop)}` });
     [l, t, r, b] = [0, 0, 1, 1];
   }
-  if (spin && !covers([l, t, r, b], nat, spin, 2e-4)) ctx.issues.push({ level: 'warn', path, msg: `画像を ${spin} 度回すと、トリミングの枠に欠けが出る: ${src}` });
+  if (spin && !covers([l, t, r, b], nat, spin, 2e-4)) ctx.issues.push({ level: 'warn', path, msg: `画像を ${spin} 度回転すると、トリミングの枠に余白が生じます: ${src}` });
   const crop0 = [l, t, r, b];
   const srcW = (r - l) * nat.w; // 切り抜き後の画素数
   const srcH = (b - t) * nat.h;
@@ -441,7 +441,7 @@ function pushBackground(bg, rect, path, ctx) {
   if (!bg.image) return;
   const nat = ctx.env.imageSize(bg.image);
   if (!nat) {
-    ctx.issues.push({ level: 'error', path, msg: `背景の画像が読めない: ${bg.image}` });
+    ctx.issues.push({ level: 'error', path, msg: `背景の画像が読み込めない: ${bg.image}` });
     return;
   }
   // 背景の画像のトリミング：crop: [左, 上, 右, 下]（元画像に対する割合）。残した範囲を、mode に従って広げる
@@ -449,7 +449,7 @@ function pushBackground(bg, rect, path, ctx) {
   const cw = c0[2] - c0[0];
   const ch = c0[3] - c0[1];
   if (!(cw > 0 && ch > 0)) {
-    ctx.issues.push({ level: 'error', path, msg: `背景の crop の範囲が無い: ${JSON.stringify(bg.crop)}` });
+    ctx.issues.push({ level: 'error', path, msg: `背景の crop の範囲がない: ${JSON.stringify(bg.crop)}` });
     return;
   }
   let crop = [...c0];
@@ -488,7 +488,7 @@ function layoutText(node, rect, style, path, ctx) {
   if (node.icon) {
     const nat = ctx.env.imageSize(node.icon);
     if (!nat) {
-      ctx.issues.push({ level: 'error', path, msg: `見出しアイコンの画像が読めない: ${node.icon}` });
+      ctx.issues.push({ level: 'error', path, msg: `見出しアイコンの画像が読み込めない: ${node.icon}` });
     } else {
       const pt = (v) => (v / 72) * perInch(ctx.unit); // pt → キャンバスの単位
       const ih = pt(node.icon_size ?? font.size);
@@ -532,7 +532,7 @@ function textBg(node, font, path, ctx) {
     try {
       margin = Math.max(0, toUnit(o.margin, ctx.unit));
     } catch (e) {
-      ctx.issues.push({ level: 'error', path, msg: `text_bg の margin が読めない: ${o.margin}` });
+      ctx.issues.push({ level: 'error', path, msg: `text_bg の margin が不正: ${o.margin}` });
     }
   }
   return { color: String(o.color), opacity: Number.isFinite(opacity) ? opacity : 1, margin };

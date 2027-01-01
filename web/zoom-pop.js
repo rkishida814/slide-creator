@@ -131,25 +131,25 @@ function build() {
   const pickAll = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="2.5" width="19" height="19" stroke-dasharray="2.6 2.83" stroke-dashoffset="1.3"/><path d="M7 7h10v10H7zM12 7v10"/></svg>';
   const tools = [
     // 乗せると、下に、固定ボックスもいっしょに選ぶ矩形選択を出す
-    ['矩形選択：テキストボックス・画像ボックス・線・スケールバー（ドラッグで触れたものを、触れた順に選ぶ）', pick, () => S.layer === 'main' && setTool('pickFree'), [
-      ['矩形選択：固定ボックスもいっしょに選ぶ', pickAll, () => S.layer === 'main' && !S.freeLayout && setTool('pickAll'), null, 'pickAll'],
+    ['矩形選択：テキストボックス・画像ボックス・線・スケールバー（ドラッグで触れた順に選択）', pick, () => S.layer === 'main' && setTool('pickFree'), [
+      ['矩形選択：固定ボックスも対象', pickAll, () => S.layer === 'main' && !S.freeLayout && setTool('pickAll'), null, 'pickAll'],
     ], 'pick'],
-    ['テキストボックス（カーソルの位置から文字を打つ）', svg('M5 7V5h14v2M12 5v14M9 19h6'), () => $('#btn-add-text').click()],
-    ['画像ボックス（クリックした所に、画像を入れる空のボックスを置く）', svg('M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01'), () => S.layer === 'main' && setTool('image'), null, 'image'],
+    ['テキストボックス（カーソル位置に文字を入力）', svg('M5 7V5h14v2M12 5v14M9 19h6'), () => $('#btn-add-text').click()],
+    ['画像ボックス（クリック位置に空の画像ボックスを配置）', svg('M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01'), () => S.layer === 'main' && setTool('image'), null, 'image'],
     // 線は直線のアイコン 1 つにまとめ、乗せると下に 3 種を出す（アイコンそのものを押すと、絵のとおり直線）
     ['', svg('M5 19L19 5'), line('line'), [
-      ['直線を引く', svg('M5 19L19 5'), line('line')],
-      ['矢印を引く', svg('M5 19L19 5M10 5h9v9'), line('arrow')],
-      ['曲線を引く（点をクリックし、ダブルクリックで終える）', svg('M4 17C8 3 13 21 20 7'), line('curve')],
-      ['ブロック矢印を描く（ドラッグで大きさを決める）', svg('M3 9.5h9V5l9 7-9 7v-4.5H3z'), line('blockArrow')],
-      ['四角を描く（ドラッグで大きさを決める）', svg('M4 6h16v12H4z'), line('rect')],
+      ['直線', svg('M5 19L19 5'), line('line')],
+      ['矢印', svg('M5 19L19 5M10 5h9v9'), line('arrow')],
+      ['曲線（クリックで点を追加、ダブルクリックで終了）', svg('M4 17C8 3 13 21 20 7'), line('curve')],
+      ['ブロック矢印（ドラッグでサイズを指定）', svg('M3 9.5h9V5l9 7-9 7v-4.5H3z'), line('blockArrow')],
+      ['四角（ドラッグでサイズを指定）', svg('M4 6h16v12H4z'), line('rect')],
     ]],
     // 点線の刻みを、角と交点に必ず線が来るようにそろえる
     ['ボックスの線を表示', '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2 1.5" stroke-dashoffset="0.35"><path d="M1.35 2h15.3M1.35 9h15.3M1.35 16h15.3M2 1.35v15.3M9 1.35v15.3M16 1.35v15.3"/></svg>', () => {
       $('#chk-outline').click();
       syncTools();
     }, null, 'outline'],
-    ['フリーレイアウトモード（入れているあいだ、固定ボックスを背景として扱い、自由な位置のものだけを置く・動かす）', svg('M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5'), () => {
+    ['フリーレイアウトモード（オンの間、固定ボックスを背景として扱い、自由配置の要素のみを配置・移動）', svg('M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5'), () => {
       toggleFreeLayout();
       syncTools();
     }, null, 'free'],
@@ -193,9 +193,9 @@ function build() {
   sp.hidden = true;
   sp.innerHTML = `<span class="zp-icon">${svg('M4 4h16v16H4zM12 4v16M12 12h8')}</span>`;
   const splits = [
-    ['btn-split', '分割（マス目で「行 × 列」を選ぶ）', svg('M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 12h16'), () => openSplitGrid(sp.getBoundingClientRect())],
-    ['btn-split-line', '線で分割（分けたい位置を横か縦にドラッグ）', svg('M4 5h16v14H4zM12 1.5v21'), () => $('#btn-split-line').click()],
-    ['btn-merge', '統合（選んだボックスを 1 つにまとめる）', svg('M3 4v16M21 4v16M3 12h6M6.5 9.5L9 12l-2.5 2.5M21 12h-6M17.5 9.5L15 12l2.5 2.5'), () => $('#btn-merge').click()],
+    ['btn-split', '分割（「行 × 列」を選択）', svg('M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 12h16'), () => openSplitGrid(sp.getBoundingClientRect())],
+    ['btn-split-line', '線で分割（分割位置を横または縦にドラッグ）', svg('M4 5h16v14H4zM12 1.5v21'), () => $('#btn-split-line').click()],
+    ['btn-merge', '統合（選択したボックスを統合）', svg('M3 4v16M21 4v16M3 12h6M6.5 9.5L9 12l-2.5 2.5M21 12h-6M17.5 9.5L15 12l2.5 2.5'), () => $('#btn-merge').click()],
   ];
   for (const [id, title, icon, run] of splits) {
     const b = h('span', 'pp-btn');
@@ -226,7 +226,7 @@ function syncEven() {
   const on = evenAxes(root).length > 0;
   b.classList.toggle('on', on);
   b.innerHTML = on ? EVEN_ICON : EACH_ICON;
-  b.title = on ? 'グループの子の動かし方：等間隔（子を動かすと、間隔をそろえたまま広がる・縮まる）。押すと、個別に切り替える' : 'グループの子の動かし方：個別（動かした子だけが動く）。押すと、間隔をそろえて等間隔に切り替える';
+  b.title = on ? 'グループの子の移動方法：等間隔（等間隔のまま間隔を変更）。クリックで個別に切り替え' : 'グループの子の移動方法：個別（ドラッグした子のみ移動）。クリックで等間隔に切り替え';
   return true;
 }
 // 固定ボックス（分割の中のボックス）を選んでいるか

@@ -8,7 +8,7 @@ const $ = (s) => document.querySelector(s);
 const loadImg = (url) => new Promise((res, rej) => {
   const im = new Image();
   im.onload = () => res(im);
-  im.onerror = () => rej(new Error('画像を読めません'));
+  im.onerror = () => rej(new Error('画像を読み込めません'));
   im.src = url;
 });
 const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -50,7 +50,7 @@ export function prepareCut(src, marks) {
   const id = `${url}\u0000${key}`;
   if (!making.has(id)) making.set(id, (async () => {
     try {
-      if (!url) throw new Error(S.imageErrors.get(src) || '画像を読めません');
+      if (!url) throw new Error(S.imageErrors.get(src) || '画像を読み込めません');
       const im = await loadImg(url);
       const cv = canvasOf(im.naturalWidth, im.naturalHeight);
       const g = cv.getContext('2d');
@@ -59,7 +59,7 @@ export function prepareCut(src, marks) {
       g.imageSmoothingQuality = 'high';
       g.drawImage(alphaCanvas(prepare(url, im), marks), 0, 0, cv.width, cv.height);
       const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
-      if (!blob) throw new Error('背景を消した画像を作れません');
+      if (!blob) throw new Error('背景を削除した画像を作成できません');
       if (S.imageURLs.get(src) !== url) return key; // 作っている間に、別のフォルダを開いた・画像を替えた
       S.imageURLs.set(key, URL.createObjectURL(blob));
       S.imageSizes.set(key, { w: im.naturalWidth, h: im.naturalHeight });
@@ -103,9 +103,9 @@ export function forgetCuts(src) {
 
 // ---- 画面
 const HINTS = {
-  remove: '背景をクリックするか、ドラッグでなぞると、似た色の続いている所が消えます（青い所が消える）',
-  keep: '保持したい所をクリックするか、ドラッグでなぞると、似た色の続いている所が戻ります',
-  edge: '背景との境目をドラッグで大まかになぞると、線が近くの輪郭に吸い付きます。片側を背景、反対側を保持する所として扱います',
+  remove: '背景をクリックまたはドラッグすると、連続する類似色の領域を削除します（青色の領域が削除対象）',
+  keep: '保持する部分をクリックまたはドラッグすると、連続する類似色の領域を復元します',
+  edge: '背景との境界をドラッグすると、線が近くの輪郭に吸着します。片側を背景、反対側を保持領域として扱います',
 };
 const NAMES = { remove: '削除', keep: '保持', edge: '境界線' };
 const INK = { remove: '#e11d48', keep: '#16a34a', edge: '#facc15' };
@@ -226,9 +226,9 @@ export async function openCut({ src, url, turn, crop, marks: marks0 }) {
     for (const b of dlg.querySelectorAll('[data-cut]')) b.classList.toggle('on', b.dataset.cut === mode);
     widthIn.disabled = spreadIn.disabled = mode === 'edge';
     $('#cut-width-v').textContent = `${widthIn.value} px`;
-    $('#cut-spread-v').textContent = spreadIn.value === '0' ? 'なぞった所だけ' : spreadIn.value;
+    $('#cut-spread-v').textContent = spreadIn.value === '0' ? 'ドラッグした範囲のみ' : spreadIn.value;
     const none = marks.length && !marks.some((m) => m.mode === 'remove');
-    $('#cut-hint').textContent = none && mode !== 'remove' ? '「削除」で背景をクリックすると、背景が消えます' : HINTS[mode];
+    $('#cut-hint').textContent = none && mode !== 'remove' ? '「削除」で背景をクリックすると、背景を削除します' : HINTS[mode];
   };
   const change = (next) => {
     hist.push(marks);

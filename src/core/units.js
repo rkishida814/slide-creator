@@ -11,7 +11,7 @@ export function toUnit(value, unit) {
   if (value == null) return 0;
   if (typeof value === 'number') return value;
   const m = String(value).trim().match(/^(-?[\d.]+)\s*(cm|mm|in|pt|px)?$/);
-  if (!m) throw new Error(`長さとして読めない値: ${value}`);
+  if (!m) throw new Error(`長さとして不正な値: ${value}`);
   const v = parseFloat(m[1]);
   const u = m[2] || unit;
   return (v / PER_INCH[u]) * PER_INCH[unit];

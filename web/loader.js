@@ -17,7 +17,7 @@ import { collectCuts, prepareCut, pruneCuts } from './cutout.js';
 // ---------------------------------------------------------------- 読み込み
 
 export async function openSource(source) {
-  if (anyDirty() && !confirm('保存していない変更があります。捨てて開きますか？')) return;
+  if (anyDirty() && !confirm('未保存の変更があります。破棄して開きますか？')) return;
   S.opening = true;
   showLoad(0, '');
   try {
@@ -47,7 +47,7 @@ export async function openSource(source) {
     S.graphs.clear();
     S.slideId = null;
     setSel([]);
-    $('#project-name').textContent = source.name + (source.memory ? '（未保存）' : source.writable ? '' : '（見本）');
+    $('#project-name').textContent = source.name + (source.memory ? '（未保存）' : source.writable ? '' : '（サンプル）');
     document.title = `${source.name} — slide-creator`;
     $('#empty').hidden = true;
     $('#btn-export').disabled = false;
@@ -128,7 +128,7 @@ export async function loadImage(src) {
     S.imageErrors.delete(src);
   } catch (e) {
     S.imageSizes.set(src, null);
-    S.imageErrors.set(src, e?.name === 'NotFoundError' ? 'フォルダにありません' : e?.message || 'ブラウザで表示できない形式か、壊れたファイルです');
+    S.imageErrors.set(src, e?.name === 'NotFoundError' ? 'フォルダにありません' : e?.message || 'ブラウザ非対応の形式、または破損したファイルです');
   }
 }
 
@@ -232,17 +232,17 @@ function prepareGraphs(resolved) {
       try {
         text = await S.source.readText(it.src);
       } catch {
-        errs.push(it.fixedName ? `${it.fixedName}（固定したグラフの画像も YAML も読めません）` : `${it.src}（フォルダにありません）`);
+        errs.push(it.fixedName ? `${it.fixedName}（固定したグラフの画像も YAML も読み込めません）` : `${it.src}（フォルダにありません）`);
         return;
       }
       let doc = null;
       try {
         doc = YAML.parse(text);
       } catch {
-        errs.push(it.fixedName ? `${it.fixedName}（固定したグラフの画像も YAML も読めません）` : `${it.src}（YAML として読めません）`);
+        errs.push(it.fixedName ? `${it.fixedName}（固定したグラフの画像も YAML も読み込めません）` : `${it.src}（YAML として読み込めません）`);
         return;
       }
-      if (it.fixedName) errs.push(`${it.fixedName}（固定したグラフの画像を読めません。graph-app で描きます）`);
+      if (it.fixedName) errs.push(`${it.fixedName}（固定したグラフの画像を読み込めません。graph-app で描画します）`);
       items.push({ ...it, text, doc });
     }));
     // 固定済みのグラフのうち、軸の位置が分かるもの（固定したときの余白か、手で動かした位置の記録があるもの）
@@ -256,7 +256,7 @@ function prepareGraphs(resolved) {
     S.graphAxisOf = new Map(everyone.map((it) => [it.path, { group: axisGroup.get(it), l: it.c.x + it.outCm.l, b: it.c.y + it.c.h - it.outCm.b }]));
     if (!items.length) {
       S.graphGroupOf = new Map();
-      S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}` : '';
+      S.graphMsg = errs.length ? `グラフを描画できません：${errs.slice(0, 2).join('、')}` : '';
       return errs.length > 0 || JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
     }
     // そろえる組（ボックスの graph_group）。組の中だけで、倍率（文字・線の大きさ）と軸の位置をそろえる。
@@ -331,7 +331,7 @@ function prepareGraphs(resolved) {
         if (!r) {
           S.graphs.delete(k);
           S.imageSizes.set(k, null);
-          S.imageErrors.set(k, 'グラフを描けませんでした');
+          S.imageErrors.set(k, 'グラフを描画できませんでした');
           continue;
         }
         S.graphs.set(k, { ...r, ptPerPx: it.ptPerPx, drawn: it.drawn });
@@ -348,10 +348,10 @@ function prepareGraphs(resolved) {
       if (r.plotTall > 0.5) limitPlot.push(`${fn}（高さ ＋${toCm(r.plotTall)} cm）`);
       if (r.plotWWide > 0.5) limitPlot.push(`${fn}（幅 ＋${toCm(r.plotWWide)} cm）`);
     }
-    S.graphMsg = errs.length ? `グラフを描けません：${errs.slice(0, 2).join('、')}`
-      : shortPlot.length ? `プロットの大きさをボックスの中に入る限界までにとどめました（ボックスの大きさは変えないため）。足りない分：${shortPlot.join('、')}`
-      : limitPlot.length ? `軸ラベルが図の端で切れない限界までで止めました（軸ラベルの位置や余白は変えないため）。縮めきれなかった分：${limitPlot.join('、')}`
-      : tall.length ? `縦軸名がプロットより長く、ボックスに収めるために縮めたグラフがあります（軸がそろわないことがあります）：${tall.join('、')}` : '';
+    S.graphMsg = errs.length ? `グラフを描画できません：${errs.slice(0, 2).join('、')}`
+      : shortPlot.length ? `プロットをボックスに収まるサイズに制限しました（ボックスサイズは固定のため）。不足分：${shortPlot.join('、')}`
+      : limitPlot.length ? `軸ラベルが図の端で切れない範囲に制限しました（軸ラベルの位置と余白は固定のため）。不足分：${limitPlot.join('、')}`
+      : tall.length ? `縦軸名がプロットより長いため、縮小したグラフがあります（軸が揃わない場合があります）：${tall.join('、')}` : '';
     return errs.length > 0 || JSON.stringify([...S.graphs].map(([k, v]) => [k, v.url])) !== before;
   };
   // 描いている途中に頼まれたら、終わってからもう一度だけ描く
@@ -461,14 +461,14 @@ export async function rebuild() {
       } else {
         const quick = await Promise.race([job.then(() => true), new Promise((r) => setTimeout(() => r(false), 400))]);
         if (!quick) {
-          notice = { msg: 'グラフを描いています…（graph-app をしばらく使っていなかったときは、サーバーが動き出すまで 1 分ほどかかります）', err: false };
+          notice = { msg: 'グラフを描画中…（graph-app をしばらく使用していない場合、サーバーの起動に 1 分ほどかかります）', err: false };
           job.then((changed) => changed && rebuild());
         }
       }
     }
     // 使っている画像のうち読めないものがあれば、名前と理由を知らせる（同じ知らせは繰り返さない）
-    const bad = [...srcs].filter((x) => !isGraphSrc(x) && S.imageSizes.get(x) === null).map((x) => `${x.split('/').pop()}（${S.imageErrors.get(x) || '理由は分かりません'}）`);
-    const msg = (bad.length ? `読めない画像があります：${bad.slice(0, 3).join('、')}${bad.length > 3 ? ` ほか ${bad.length - 3} 枚` : ''}` : '') || S.graphMsg;
+    const bad = [...srcs].filter((x) => !isGraphSrc(x) && S.imageSizes.get(x) === null).map((x) => `${x.split('/').pop()}（${S.imageErrors.get(x) || '原因不明'}）`);
+    const msg = (bad.length ? `読み込めない画像があります：${bad.slice(0, 3).join('、')}${bad.length > 3 ? ` 他 ${bad.length - 3} 枚` : ''}` : '') || S.graphMsg;
     if (msg && msg !== S.lastImageMsg) notice = { msg, err: true };
     S.lastImageMsg = msg;
     // 選択肢には、フォルダの画像に加えて layout.yaml で使っている画像も入れる（Web 上のフォルダは一覧できないため）

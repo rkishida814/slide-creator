@@ -156,13 +156,13 @@ export class UrlSource {
 
   async readText(path) {
     const r = await fetch(this.url(path));
-    if (!r.ok) throw new Error(`${path} を読めません（${r.status}）`);
+    if (!r.ok) throw new Error(`${path} を読み込めません（${r.status}）`);
     return r.text();
   }
 
   async readBlob(path) {
     const r = await fetch(this.url(path));
-    if (!r.ok) throw new Error(`${path} を読めません（${r.status}）`);
+    if (!r.ok) throw new Error(`${path} を読み込めません（${r.status}）`);
     return r.blob();
   }
 

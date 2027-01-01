@@ -118,7 +118,7 @@ export function onKey(e) {
     if (!S.clip) {
       if (isArmed(e.target)) return; // コピーしてあるのは文字：ブラウザの貼り付けで、選んだボックスの文頭に入れる
       e.preventDefault();
-      return status('先にコピーしてください（ボックスを選んで ⌘C）', true);
+      return status('先にコピーしてください（ボックスを選択して ⌘C）', true);
     }
     e.preventDefault();
     pasteSelection();
@@ -310,7 +310,7 @@ function clearSelection() {
       files.add(b.src.file);
     }
     if (drop.length) setSel([]); // 消すと、後ろの要素の番号がずれるため
-    const msg = [empty.length ? `${empty.length} 個のテキストボックスを空にしました（ボックスごと消すには、もう一度 Delete）` : '', drop.length ? `${drop.length} 個を消しました（⌘Z で戻せます）` : ''].filter(Boolean).join('。');
+    const msg = [empty.length ? `${empty.length} 個のテキストボックスの内容を削除しました（ボックスも削除するには、再度 Delete）` : '', drop.length ? `${drop.length} 個を削除しました（⌘Z で元に戻せます）` : ''].filter(Boolean).join('。');
     return Promise.all([...files].map((f) => fileChanged(f))).then(() => status(msg));
   }
   const targets = emptyTargets((S.sel || []).map(findBox).filter(Boolean));
@@ -321,7 +321,7 @@ function clearSelection() {
     setSel(sel.filter((p) => findBox(p)));
     applyView();
     renderProps();
-    status(targets.length > 1 ? `${targets.length} 個のボックスを空にしました` : 'ボックスを空にしました');
+    status(targets.length > 1 ? `${targets.length} 個のボックスの内容を削除しました` : 'ボックスの内容を削除しました');
   });
 }
 // 選んだボックス（分割の枠なら、中のボックス全部）のうち、中身があるもの
@@ -382,7 +382,7 @@ openMenu.addEventListener('mouseleave', () => openMenu.classList.remove('shut'))
 $('#btn-aside').onclick = () => {
   const a = $('aside');
   const c = a.classList.toggle('collapsed');
-  $('#btn-aside').title = c ? '設定欄を開く' : '設定欄を畳む';
+  $('#btn-aside').title = c ? '設定パネルを表示' : '設定パネルを非表示';
   $('#btn-aside').textContent = c ? '»' : '«';
   applyView();
 };
@@ -438,12 +438,12 @@ export function syncDupBtn(one) {
   const ev = m === 'even' ? evenSel() : null;
   const evOn = !!(ev && evenAxes(ev.root).length);
   b.classList.toggle('on', evOn);
-  b.textContent = { make: 'グループにする', group: 'グループ追加', leave: 'グループ離脱', even: evOn ? '等間隔モード：オン' : '等間隔モード' }[m] || b.dataset.label;
+  b.textContent = { make: 'グループ化', group: 'グループ追加', leave: 'グループ離脱', even: evOn ? '等間隔モード：オン' : '等間隔モード' }[m] || b.dataset.label;
   b.title = {
-    even: evOn ? '押すと、グループを個別に動かすようにする（子をドラッグすると、その子だけが動く）' : '押すと、グループの並びを、いまの間隔の平均にそろえる（親は動かさない）。そのあとは、子をドラッグすると、間隔をそろえたまま広げたり縮めたりする',
-    group: '下・右・上・左の順に、空いている場所に、このテキストボックスの文字を写した子のテキストボックスを追加する（子は、このボックスの左上から上下左右の線の上だけを動く）',
-    leave: 'このテキストボックスをグループから外し、ふつうのテキストボックスにする',
-    make: '選んだテキストボックスを 1 つのグループにする（いちばん上のボックスが親になり、親を動かすと全部が動く）',
+    even: evOn ? '個別移動に切り替え（ドラッグした子のみ移動）' : 'グループの間隔を現在の平均に統一（親は固定）。以後、子のドラッグで等間隔のまま間隔を変更',
+    group: '下・右・上・左の順に、空いている場所に子のテキストボックスを追加（文字は複製。移動は親の左上を基準に上下左右のみ）',
+    leave: 'このテキストボックスのグループを解除',
+    make: '選択したテキストボックスをグループ化（最上部のボックスが親。親の移動で全体が移動）',
   }[m] || b.dataset.tip;
   b.disabled = !(m || dupPlan());
 }
@@ -520,7 +520,7 @@ function showVersion() {
   const el = $('#version');
   if (!el) return;
   el.textContent = VERSION;
-  el.title = 'いま動いているバージョン';
+  el.title = '現在のバージョン';
   // 開いたときだけでなく、2 分ごとと、タブに戻ったときにも確かめる（開いたままのページが、公開された新しい版に気づくように）
   if (!showVersion.timer) {
     showVersion.timer = setInterval(() => !el.classList.contains('old') && showVersion(), 120000);
@@ -532,12 +532,12 @@ function showVersion() {
       const latest = t.match(/VERSION = '([^']*)'/)?.[1];
       if (!latest || latest === VERSION) return;
       el.textContent = `${VERSION} ← 最新は ${latest}`;
-      el.title = '押すと読み込み直して最新にする（保存していない変更があれば、先に保存してください）';
+      el.title = 'クリックで再読み込みし、最新版に更新（未保存の変更がある場合は、先に保存してください）';
       el.classList.add('old');
       // Chrome の読み込み直しは、ページ本体しか新しくせず、app.js などはキャッシュの古いものを使う。
       // このページが読み込んだ同じサイトのファイルを、キャッシュを使わずに取り直してから読み込み直す
       el.onclick = async () => {
-        el.textContent = '最新を読み込んでいます…';
+        el.textContent = '最新版を読み込み中…';
         const urls = new Set([location.href, ...performance.getEntriesByType('resource').map((x) => x.name)]);
         await Promise.all([...urls].filter((u) => u.startsWith(location.origin)).map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
         location.reload();

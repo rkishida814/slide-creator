@@ -87,7 +87,7 @@ export async function nudgeObjs(dx, dy) {
       nudge.dx = nudge.dy = 0;
       if (!d) break;
       if (Math.abs(d.dx) < 1e-9 && Math.abs(d.dy) < 1e-9) {
-        status('端です。これより先には動かせません');
+        status('これ以上移動できません（端に到達）');
         break;
       }
       if (Date.now() - nudge.t < 1000) S.mergeHist = true;
@@ -125,7 +125,7 @@ export async function removeObjs(empty) {
   S.sbSel = [];
   setSel([]);
   await sbWriteFiles(files);
-  status(`${boxes.length + bars.length} 個を消し${fixed.length + keep.length ? `、${fixed.length + keep.length} 個のボックスを空にし` : ''}ました（⌘Z で戻せます）`);
+  status(`${boxes.length + bars.length} 個を削除し${fixed.length + keep.length ? `、${fixed.length + keep.length} 個のボックスの内容を削除し` : ''}ました（⌘Z で元に戻せます）`);
 }
 
 // ---- 揃える（混ざった選択）。基準（alignBaseKey）に、ほかを動かす。スケールバーは、バーの線の位置で合わせる
@@ -156,10 +156,10 @@ export function mixAlignState() {
       if (!isBar(k)) {
         const b = findBox(path);
         const rect = { ...b.rect, [ax]: b.rect[ax] + d };
-        if (d && !b.free) return { b, d, plan: null, why: '分割の中のボックスを動かさないと、そろいません（スケールバーといっしょに選んでいるときは、分割の中のボックスは動かしません）' };
+        if (d && !b.free) return { b, d, plan: null, why: '分割内のボックスの移動が必要なため、揃えられません（スケールバーとの同時選択時、分割内のボックスは固定）' };
         const ok = !d || b.kind === 'arrow' || !freeOverlap(b, rect);
         moved.set(path, d);
-        return { b, d, none: !d, plan: ok ? { rect } : null, why: 'テキストボックスが、ほかのテキストボックスと重なります' };
+        return { b, d, none: !d, plan: ok ? { rect } : null, why: 'テキストボックスが、他のテキストボックスと重なります' };
       }
       const own = d - (moved.get(path) || 0); // 画像に対して動かす量
       const rg = sbRange(path);
@@ -169,7 +169,7 @@ export function mixAlignState() {
       return { b: { rect: see }, bar: path, d: own, none: !d && !own, plan: ok ? { rect: { ...see, [ax]: see[ax] + d } } : null, why: 'スケールバーが、画像からはみ出します' };
     });
     const ok = its.every((x) => x.plan) && its.some((x) => !x.none);
-    return { ok, items: its, ax, why: ok ? '' : its.find((x) => !x.plan)?.why || 'もう揃っています（または、その向きに動かしても揃いません）' };
+    return { ok, items: its, ax, why: ok ? '' : its.find((x) => !x.plan)?.why || 'すでに揃っています（または、その方向への移動では揃いません）' };
   };
   for (const kind of ['top', 'bottom', 'left', 'right', 'center']) {
     const ax = ALIGN_DIR[kind]?.[1] || cax;
@@ -185,7 +185,7 @@ export function mixAlignState() {
   // 等間隔と、ペアの間隔。どちらも、選んだもの全部（分割の中のボックスも、位置を測る相手として）を数える
   const all = objOrder().map((k) => ({ k, R: rectOf(k) })).filter((x) => x.R);
   for (const [H, ax] of [['H', 'x'], ['V', 'y']]) {
-    out[`dist${H}`] = all.length < 3 ? { ok: false, items: [], ax, why: '3 個以上選ぶと使えます' } : plan(distTargets(all, k0, ax), ax);
+    out[`dist${H}`] = all.length < 3 ? { ok: false, items: [], ax, why: '3 個以上の選択時に使用できます' } : plan(distTargets(all, k0, ax), ax);
     const pr = pairTargets(all, ax);
     out[`pair${H}`] = pr.why ? { ok: false, items: [], ax, why: pr.why } : plan(pr.list, ax);
   }
@@ -208,7 +208,7 @@ function distTargets(all, k0, ax) {
 // 2 個目が動かせない（分割の中のボックス、または 1 個目のバーが付いた画像＝動かすとバーも動く）ときは、1 個目を動かす。
 // 距離は、並ぶ向きに離れていれば縁と縁の間、重なっていれば（画像の中のスケールバーなど）最初の組で近いほうの端どうしの間
 function pairTargets(all, ax) {
-  if (all.length < 4 || all.length % 2) return { why: '4 個以上の偶数個を選ぶと使えます（選んだ順に 2 個ずつ組にします）' };
+  if (all.length < 4 || all.length % 2) return { why: '4 個以上の偶数個の選択時に使用できます（選択順に 2 個ずつのペア）' };
   const sz = ax === 'x' ? 'w' : 'h';
   const end = (r) => r[ax] + r[sz];
   const apart = (p, q) => p[ax] >= end(q) - 0.005 || q[ax] >= end(p) - 0.005;
@@ -223,7 +223,7 @@ function pairTargets(all, ax) {
   const list = [];
   for (let i = 2; i < all.length; i += 2) {
     const [a, b] = [all[i], all[i + 1]];
-    if (apart(a.R, b.R) !== out) return { why: '最初の組と、並び方（離れているか、重なっているか）が違う組があります' };
+    if (apart(a.R, b.R) !== out) return { why: '最初のペアと配置（離れている・重なっている）が異なるペアがあります' };
     const [m, f] = fixed(b.k) || (a.k[0] === 's' && b.k === `b:${a.k.slice(2)}`) ? [a, b] : [b, a];
     const [M, F] = [m.R, f.R];
     let to;
