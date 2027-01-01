@@ -137,6 +137,12 @@ export function onKey(e) {
     const step = toUnit(e.shiftKey ? '1cm' : '0.02cm', S.layout.unit);
     return nudgeObjs(dirK[0] * step, dirK[1] * step);
   }
+  // スライドの外側からの矩形選択の途中：Esc で中止する（選択は変えない）
+  if (e.key === 'Escape' && S.marginPick) {
+    e.preventDefault();
+    S.marginPick = false;
+    return;
+  }
   // 画像上の四角を選んでいるとき：矢印キーで動かす、Delete で削除、Esc で選択を外す
   if (!mod && markSel()) {
     if (dirK) {

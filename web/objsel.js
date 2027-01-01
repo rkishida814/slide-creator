@@ -6,13 +6,14 @@ import { setProp } from './edit.js';
 import { samplePts } from '../src/core/linegeom.js';
 import { S, $, curSlide, findBox, freeOnly, status } from './state.js';
 import { canvasPoint, placeIn, applyView, setSel, select, hover, shiftBox, isLeaf } from './preview.js';
-import { setTool, showGhost, normRect, isFreeText, arrowEl, movedPts, clampFree, groupChildrenOf, groupOfSel, evenPlanOf, splitDelete } from './canvas-ops.js';
+import { setTool, showGhost, normRect, isFreeText, arrowEl, movedPts, clampFree, groupChildrenOf, groupOfSel, evenPlanOf, splitDelete, vertexAt, rotHandleAt, splitEdgeAt } from './canvas-ops.js';
 import { round2 } from './history-split.js';
 import { pickAt } from './layers-export.js';
 import { renderProps } from './props.js';
 import { startInline, armInline } from './inline-support.js';
 import { ALIGN_DIR, dirEdge, alignDelta, alignRectOf, freeOverlap } from './align.js';
-import { isShape, shapeOutline } from './shape.js';
+import { isShape, shapeOutline, shapeZoneAt } from './shape.js';
+import { onMark } from './mark-ui.js';
 import { sbSelList, sbHasBar, sbRect, sbLineRect, sbRange, sbHit, sbMoveSet, sbWriteFiles } from './scalebar-ui.js';
 
 const selBoxes = () => (S.sel || []).map(findBox).filter(Boolean);
@@ -361,6 +362,17 @@ function selectHits(hits) {
 }
 
 // プレビューの上の操作：矩形選択と、いくつも選んだもののドラッグ。スケールバー・ボックスの操作より先に受け取る
+// スライドの外側の余白で、何も無い所か。はみ出した要素・つまみ・境界線の端の上なら、そちらの操作を優先する
+function onMargin(doc, e) {
+  const r = doc.querySelector('section.slide')?.getBoundingClientRect();
+  if (!r || !S.view || (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)) return false;
+  const root = doc.documentElement;
+  if (e.clientX >= root.clientWidth || e.clientY >= root.clientHeight) return false; // スクロールバー
+  if (e.target.closest?.('.rsz, .rotk-knob, [contenteditable]')) return false;
+  if (pickAt(e) || sbHit(e) || onMark(e) || shapeZoneAt(e) || rotHandleAt(e) || splitEdgeAt(e)) return false;
+  const one = S.selected ? findBox(S.selected) : null;
+  return !(one?.kind === 'arrow' && vertexAt(one, canvasPoint(e)) != null);
+}
 export function installObjSel(doc) {
   let pick = null; // 矩形選択のドラッグ
   let move = null; // まとめて動かすドラッグ
@@ -378,6 +390,13 @@ export function installObjSel(doc) {
       pick = null;
       showGhost(null);
       drawHits([]);
+      if (d.margin) {
+        const on = S.marginPick;
+        S.marginPick = false;
+        if (!d.moved || !on) return; // 押しただけ（選択の解除は click で行う）か、Esc で中止した
+        if (!d.hits.length) return clearSel();
+        return selectHits(d.hits);
+      }
       if (!d.moved || !isPickTool()) return; // 押しただけなら、矩形選択のまま
       setTool(null);
       selectHits(d.hits);
@@ -407,6 +426,14 @@ export function installObjSel(doc) {
       return;
     }
     if (S.tool || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.target.closest?.('.rsz, .rotk-knob')) return;
+    // スライドの外側からのドラッグ：ツールを選ばなくても矩形選択にする。押しただけなら、ふつうのクリック
+    if (onMargin(doc, e)) {
+      e.preventDefault();
+      const p = canvasPoint(e);
+      pick = { margin: true, p0: p, p, x: e.clientX, y: e.clientY, items: pickItems(), hits: [], moved: false };
+      S.marginPick = true;
+      return;
+    }
     const plan = movePlan();
     if (!plan) return;
     const bar = sbHit(e);
@@ -431,8 +458,9 @@ export function installObjSel(doc) {
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 3) return;
     const p = canvasPoint(e);
     if (pick) {
-      if (!isPickTool()) return finish(); // 途中で Esc を押した
-      if (!d.moved) clearSel();
+      if (d.margin ? !S.marginPick : !isPickTool()) return finish(); // 途中で Esc を押した
+      if (d.margin) eatClick = true; // 離したあとの click で、そこの要素を選び直さない
+      else if (!d.moved) clearSel();
       d.moved = true;
       trackHits(d, p);
       showGhost({ rect: normRect(d.p0, p) });

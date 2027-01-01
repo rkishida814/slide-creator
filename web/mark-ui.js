@@ -52,6 +52,8 @@ function zoneAt(e) {
   if (k) return { m, box: m.box, zone: 'edge', k };
   return has(m.rect, u.x, u.y) ? { m, box: m.box, zone: 'move' } : null;
 }
+// 四角か、選んだ四角のつまみの上か
+export const onMark = (e) => !!(zoneAt(e) || markHit(e));
 // 動かせる量を、画像の表示範囲の中までにする（初めから外に出ている分は、そのままでよい）
 function clampMove({ rect: r, im: { rect: I } }, dx, dy) {
   const lim = (d, lo, hi) => Math.max(Math.min(0, lo), Math.min(Math.max(0, hi), d));
