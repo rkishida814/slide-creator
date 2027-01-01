@@ -5,6 +5,7 @@ import { spinOf, covers, subCrop } from './spin.js';
 import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, graphOut, isBgTree, imageAdjOf, imageTurnOf, backgroundPadding } from './units.js';
 import { cutMarksOf } from './cutout.js';
 import { barPx, sbStyle, fmtLen, sbNatXY } from './scalebar.js';
+import { paragraphs, parseRich } from './richtext.js';
 import { ptsBounds, shapeGeom, shapePts } from './linegeom.js';
 
 // 親から子へ引き継ぐ設定
@@ -468,11 +469,19 @@ function pushBackground(bg, rect, path, ctx) {
   ctx.elements.push({ type: 'image', path, src: bg.image, rect, cell: rect, crop, natural: nat, dpi: Math.round(dpi), background: true });
 }
 
+// 全部の文字に、同じ大きさを文の中の印（<size N>）で付けてあれば、その大きさ（無ければ null）。
+// 行の高さをこの大きさで決め、ボックス全体に同じ大きさを付けたときと、同じ高さに表示する
+function wholeSize(text) {
+  const runs = paragraphs(text).flatMap(parseRich).filter((g) => !g.br && g.text.replace(/\u200b/g, '').trim());
+  const n = runs[0]?.size;
+  return n > 0 && runs.every((g) => g.size === n) ? n : null;
+}
 function layoutText(node, rect, style, path, ctx) {
   const align = style.align || 'left';
   const valign = style.valign || 'top';
   checkAlign(align, valign, path, ctx);
   const font = { size: 24, ...(style.font || {}) };
+  font.size = wholeSize(node.text) ?? font.size;
   const lineHeight = style.line_height ?? 1.2;
   let textRect = rect;
   // 見出しアイコン：icon（画像のファイル）、icon_size（高さ。pt。省くと文字の大きさ）

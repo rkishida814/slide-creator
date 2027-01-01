@@ -1,7 +1,7 @@
 // 複数選択時の整列・余白統一・プロットサイズ統一・等間隔配置
 import { DEFAULT_FONT, DEFAULT_FONT_JA, glowOf } from '../src/core/html.js';
 import { hasBoxText } from '../src/core/layout.js';
-import { paragraphs, parseRich } from '../src/core/richtext.js';
+import { paragraphs, parseRich, bulletType, paraSpaceOf } from '../src/core/richtext.js';
 import { ptsBounds } from '../src/core/linegeom.js';
 import { isGrad } from '../src/core/gradient.js';
 import { toUnit, convert, defaultPadding, imagePadding, parseBox, backgroundPadding, isBgTree } from '../src/core/units.js';
@@ -490,20 +490,70 @@ function padAlignRefs(bs) {
   const image = bs.find((b) => b.node?.image != null) || null;
   return { text, image, box: bs[0] };
 }
+// 文字の揃え方（横・縦）。a と同じにする。画像の位置は変えない：
+// 画像だけのボックスには書かず、文字と画像の両方があるボックスでは、画像だけの位置に今の位置を書いておく
+const ALIGN_DEF = { align: 'left', valign: 'top' };
+const imageOnly = (b) => b.node?.image != null && !hasBoxText(b.node);
+function textAlignPairs(a, b) {
+  if (a === b || imageOnly(a) || imageOnly(b) || !['text', 'empty', 'image'].includes(b.kind)) return [];
+  const im = b.node?.image != null ? curSlide().elements.find((e) => e.type === 'image' && e.path === b.path && !e.icon && !e.background) : null;
+  const pairs = [];
+  for (const [k, def] of Object.entries(ALIGN_DEF)) {
+    const now = (x) => x.node?.[k] ?? x.inherited?.[k] ?? def;
+    const v = now(a);
+    if (v === now(b)) continue;
+    pairs.push([k, v === (b.inherited?.[k] ?? def) ? undefined : v]);
+    if (im && b.node[`image_${k}`] == null) pairs.push([`image_${k}`, im[k]]);
+  }
+  return pairs;
+}
+// このボタンではそろえない設定のうち、a と b で違うものの名前（「もう揃っています」とだけ出して、違いを隠さないため）
+function restDiffs(a, b) {
+  const an = a.node || {};
+  const bn = b.node || {};
+  const out = [];
+  const add = (name, f) => sameVal(f(an), f(bn)) || out.push(name);
+  if (hasBoxText(an) && hasBoxText(bn)) {
+    const paras = (n) => paragraphs(n.text).filter((p) => parseRich(p).some((g) => g.text.trim()));
+    const runs = (n) => paras(n).flatMap(parseRich).filter((g) => !g.br && g.text.trim());
+    const kinds = (list) => [...new Set(list.map((x) => JSON.stringify(x ?? null)))].sort();
+    // 文字全体に付いているもの（1 種類だけ）はそろえる対象なので、混ざっているときだけ比べる
+    add('一部の文字だけに付けた書式', (n) => Object.values(INLINE_FMT).map(([get]) => kinds(runs(n).map(get))).map((x) => (x.length > 1 ? x : null)));
+    add('下線', (n) => kinds(runs(n).map((g) => g.u)));
+    add('上付き・下付き', (n) => kinds(runs(n).map((g) => (g.sup ? 'sup' : g.sub ? 'sub' : null))));
+    add('箇条書き', (n) => kinds(paras(n).map(bulletType)));
+    add('段落ごとの間隔', (n) => kinds(paras(n).slice(1).map(paraSpaceOf).filter((x) => x != null)));
+  }
+  add('見出しアイコン', (n) => (n.icon ? [n.icon, n.icon_size] : null));
+  add('背景の画像', (n) => (bgColorOf({ node: n }) === undefined ? plain(n.background) : null));
+  if (an.image != null && bn.image != null) {
+    const el = (x) => curSlide().elements.find((e) => e.type === 'image' && e.path === x.path && !e.icon && !e.background);
+    const [ia, ib] = [el(a), el(b)];
+    if (ia && ib) {
+      if (ia.align !== ib.align || ia.valign !== ib.valign) out.push('画像の位置');
+      if (ia.fit !== ib.fit) out.push('画像の入れ方');
+    }
+    for (const [k, name] of [['image_brightness', '明るさ'], ['image_contrast', 'コントラスト'], ['image_transparency', '透明度'], ['image_rotate', '画像の回転'], ['image_flip', '画像の反転']]) add(name, (n) => n[k] || null);
+  }
+  return out;
+}
 function padAlignPairs(refs, b) {
   const pairs = [];
   for (const [key, a] of [['padding', refs.text], ['image_padding', refs.image]]) {
-    if (!a || a === b) continue;
+    if (!a || a === b || (key === 'image_padding' && b.node?.image == null)) continue;
     const v = boxPad4(a, key);
     if (!padEq(boxPad4(b, key), v)) pairs.push([key, padForNode(b, key, v)]);
   }
   pairs.push(...borderPairs(refs, b), ...backgroundPairs(refs.box, b));
-  return refs.text !== b ? [...pairs, ...textFormatPairs(refs.text, b)] : pairs;
+  return refs.text !== b ? [...pairs, ...textFormatPairs(refs.text, b), ...textAlignPairs(refs.text, b)] : pairs;
 }
 function padAlignState(bs) {
   if (bs.length < 2 || bs.some((b) => !b.src || b.kind === 'arrow' || isShape(b))) return { ok: false, why: 'ボックスだけを選んでください' };
   const refs = padAlignRefs(bs);
-  return bs.some((b) => padAlignPairs(refs, b).length) ? { ok: true } : { ok: false, why: '余白・枠線・背景・文字の書式はもう揃っています' };
+  if (bs.some((b) => padAlignPairs(refs, b).length)) return { ok: true };
+  const rest = [...new Set(bs.slice(1).flatMap((b) => restDiffs(bs[0], b)))];
+  const done = '余白・枠線・背景・文字の書式と揃え方は、もう揃っています';
+  return { ok: false, why: rest.length ? `${done}。次の設定は違いますが、このボタンではそろえません：${rest.join('、')}` : done };
 }
 export async function runPadAlign() {
   const bs = (S.sel || []).map(findBox).filter(Boolean);
@@ -897,7 +947,7 @@ export const ALIGN_ICONS = {
 const ALIGN_TITLES = {
   plotH: 'グラフの、有意差の記号などを含めたプロットの高さ（記号のいちばん上から横軸まで）を、最初に選んだグラフに揃える。縦軸の長さのみ増減し、軸ラベルや下の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
   plotW: 'グラフのプロットの幅（横軸の長さ）を、最初に選んだグラフに揃える。横軸の長さのみ増減し、軸ラベルや左の余白・ボックスの大きさは変えない（図として固定したグラフは、揃える先にはなれるが、揃えられる側にはなれない）',
-  pad: '文字の余白・画像の余白と、画像とボックスの枠線（太さ・色・点線）、文字の書式（大きさ・色・光彩・太字・斜体・フォント・下地・行間・段落の間隔）を、最初に選んだボックスと同じにする（文字の書式は、選んだ中でいちばん先の、文字のあるボックスに合わせる。どれにも文字が無ければ、最初に選んだボックス）。一部の文字だけに付けた書式は残す',
+  pad: '文字の余白・画像の余白と、画像とボックスの枠線（太さ・色・点線）、文字の書式（大きさ・色・光彩・太字・斜体・フォント・下地・行間・段落の間隔）と揃え方（横・縦）を、最初に選んだボックスと同じにする（文字の余白・書式・揃え方は、選んだ中でいちばん先の、文字のあるボックスに合わせる。どれにも文字が無ければ、最初に選んだボックス）。一部の文字だけに付けた書式は残す',
   distH: '左右に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   distV: '上下に等間隔に並べる（3 個以上。最初に選んだものは動かさず、いまの平均の間隔にそろえる）',
   pairH: '左右の間隔をペアごとに合わせる（4 個以上の偶数個。選んだ順に 2 個ずつ組にし、最初の組の間隔に合わせる）',
