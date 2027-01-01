@@ -1,4 +1,5 @@
 // slide-creator ブラウザ版 エントリポイント（キーボード操作・ツールバー配線・起動）
+import { hasObjects } from '../src/core/objects.js';
 import { flushFreeType } from './free-type.js';
 import { buildPPTX, finishPPTX } from '../src/core/pptx.js';
 import { toUnit } from '../src/core/units.js';
@@ -311,7 +312,7 @@ function neighborBox(box, dx, dy) {
 }
 
 // 選んだボックス（複数も）の中身を消して、空のテキストボックスにする。ボックスの大きさ・余白・背景・枠線・文字の設定は残す
-const CLEAR_KEYS = ['image', 'image_padding', 'image_border', 'image_brightness', 'image_contrast', 'image_transparency', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'image_keep_box', 'image_marks', 'scalebar', 'fit', 'split', 'children', 'ratio', 'gap', 'grid', 'items', 'icon', 'icon_size', 'text_bg', 'from_layout'];
+const CLEAR_KEYS = ['image', 'image_padding', 'image_border', 'image_brightness', 'image_contrast', 'image_transparency', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'image_keep_box', 'image_marks', 'objects', 'objects_ratio', 'scalebar', 'fit', 'split', 'children', 'ratio', 'gap', 'grid', 'items', 'icon', 'icon_size', 'text_bg', 'from_layout'];
 function clearSelection() {
   if (S.layer === 'main' && sbSelList().length) return removeObjs(emptyBoxes); // スケールバー（いっしょに選んだボックス・線も）
   const one = S.selected ? findBox(S.selected) : null;
@@ -348,7 +349,7 @@ function clearSelection() {
 // 選んだボックス（分割の枠なら、中のボックス全部）のうち、中身があるもの
 function emptyTargets(boxes) {
   const leaves = [...new Set(boxes.flatMap((b) => curSlide().boxes.filter((x) => isLeaf(x) && within(x, b))))];
-  return leaves.filter((b) => b.src && !(b.kind === 'text' && String(b.node?.text ?? '') === ''));
+  return leaves.filter((b) => b.src && !(b.kind === 'text' && String(b.node?.text ?? '') === '' && !hasObjects(b.node)));
 }
 // 中身を消して空のボックスにする。描き直しは、返したファイルについて呼び出し側で行う
 function emptyBoxes(boxes) {

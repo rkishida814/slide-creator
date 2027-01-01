@@ -5,6 +5,7 @@ import { spinOf, covers, subCrop } from './spin.js';
 import { assertUnit, toUnit, convert, parseBox, defaultPadding, imagePadding, graphOut, isBgTree, imageAdjOf, imageTurnOf, backgroundPadding } from './units.js';
 import { cutMarksOf } from './cutout.js';
 import { barPx, sbStyle, fmtLen, sbNatXY } from './scalebar.js';
+import { absNode, hasObjects, objectFrame } from './objects.js';
 import { paragraphs, parseRich } from './richtext.js';
 import { ptsBounds, shapeGeom, shapePts } from './linegeom.js';
 
@@ -20,7 +21,7 @@ export function nodeKind(node) {
   if (node.split) return 'split';
   if (node.grid) return 'grid';
   if (node.image != null) return 'image';
-  if (node.text != null) return 'text';
+  if (node.text != null || hasObjects(node)) return 'text';
   return 'empty';
 }
 
@@ -44,11 +45,12 @@ export function layoutDoc(doc, env) {
   }
   const slides = (doc.slides || []).map((slide, i) => {
     const id = slide.id || `s${i + 1}`;
-    const ctx = { unit, minDpi, env, boxes: [], bgBoxes: {}, elements: [], borders: [], issues: [], ids: new Set(), slideId: id };
+    const ctx = { unit, minDpi, env, boxes: [], bgBoxes: {}, elements: [], borders: [], objects: [], issues: [], ids: new Set(), slideId: id };
     const inh = pickInherit(doc.defaults || {}, {});
     pushBackground(slide.background ?? doc.background, { x: 0, y: 0, w: W, h: H }, id, ctx);
     walk(slide.root, { x: 0, y: 0, w: W, h: H }, inh, `${id}`, ctx, 0, null);
     flushBorders(ctx);
+    for (const o of ctx.objects) layoutObjects(o, inh, ctx);
     // 自由な位置の要素は、分割の木の上に重ねる（後に書いたものほど上）
     (slide.free || []).forEach((f, k) => layoutFree(f, k, inh, ctx));
     return { id, rect: { x: 0, y: 0, w: W, h: H }, boxes: ctx.boxes, bgBoxes: ctx.bgBoxes, elements: ctx.elements, issues: ctx.issues };
@@ -70,8 +72,21 @@ export const LINE_LABEL = { arrow: '矢印', line: '直線', curve: '曲線' };
 //      dir: right | left | up | down（ブロック矢印の向き）, head: 矢じりの長さ, shaft: 軸の幅}。文字・画像は入らない
 export const SHAPE_LABEL = { arrow: 'ブロック矢印', rect: '四角' };
 export const SHAPE_FILL = '#4472C4'; // 初めて描く図形の塗り
-function layoutFree(f, k, inh, ctx) {
-  const path = f.id ? `${ctx.slideId}/${f.id}` : `${ctx.slideId}/free${k}`;
+// ボックスの中身に重ねた要素（objects）。スライドの上の位置に直して、自由な位置の要素と同じに描く。
+// ボックスには in（元のボックスのパス）と frame（割合の基準）を付ける
+function layoutObjects({ node, rect, path, src }, inh, ctx) {
+  const disp = ctx.elements.find((e) => e.type === 'image' && e.path === path && !e.background && !e.icon)?.rect;
+  const frame = objectFrame(disp, rect, node.objects_ratio);
+  node.objects.forEach((o, k) => {
+    if (!o || typeof o !== 'object') return;
+    const n0 = ctx.boxes.length;
+    const f = absNode(o, frame);
+    if (src) f.__src = { file: src.file, path: [...src.path, 'objects', k], mode: src.mode };
+    layoutFree(f, k, inh, ctx, f.id ? `${ctx.slideId}/${f.id}` : `${path}/obj${k}`);
+    if (ctx.boxes[n0]) Object.assign(ctx.boxes[n0], { in: path, frame });
+  });
+}
+function layoutFree(f, k, inh, ctx, path = f.id ? `${ctx.slideId}/${f.id}` : `${ctx.slideId}/free${k}`) {
   const u = ctx.unit;
   if (f.arrow != null) {
     const a = Array.isArray(f.arrow) ? f.arrow.map((v) => toUnit(v, u)) : [];
@@ -224,6 +239,7 @@ function walk(node, rect, inherited, autoPath, ctx, depth, parent) {
     if (ir.w > 0 && ir.h > 0) layoutImage(node, ir, style, path, ctx);
     else ctx.issues.push({ level: 'error', path, msg: 'image_padding が大きすぎて画像の領域がない' });
   }
+  if (hasObjects(node) && !ctx.bg && kind !== 'split' && kind !== 'grid') ctx.objects.push({ node, rect, path, src: box.src });
   if (kind === 'text' || kind === 'image' || kind === 'empty') {
     if (ctx.bg && node.text == null) return; // 背景を分けた木の枠には置かない
     return layoutText(node.text == null ? { ...node, text: '' } : node, inner, style, path, ctx);

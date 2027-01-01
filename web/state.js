@@ -82,6 +82,8 @@ export function curSlide() {
 
 // フリーレイアウトモードで編集しているか（固定ボックスは、選ぶ・画像を置く・分けるなどの対象にしない）
 export const freeOnly = () => !!S.freeLayout && S.layer === 'main';
+// ページに置いた自由配置の要素か（ボックスの中身に重ねた要素は、固定ボックスの一部なので含めない）
+export const isPageFree = (b) => !!b?.free && !b.in;
 
 export function findBox(path) {
   const s = curSlide();

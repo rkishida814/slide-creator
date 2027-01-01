@@ -3,7 +3,7 @@ import { resolveDoc } from '../src/core/resolve.js';
 import { layoutDoc } from '../src/core/layout.js';
 import { toUnit, convert, isBgTree, imagePadding, parseBox, graphOut } from '../src/core/units.js';
 import { isGraphSrc, renderGraphs } from './graph.js';
-import { parse, YAML } from './edit.js';
+import { parse, YAML, registerFrames } from './edit.js';
 import { tiffToPng } from './tiff.js';
 import { S, status, $, IMAGE_RE, HEIC_RE, h, CONV_RE, LAYOUT_ENV, fixedMatches, graphKey, realSlide, findBox } from './state.js';
 import { setSel, isLeaf, renderSlideTabs, renderPreview } from './preview.js';
@@ -110,6 +110,7 @@ function collectImages(node, out) {
   if (typeof node.text === 'string') for (const m of node.text.matchAll(/<u\s[^>]*img\s*=\s*(?:"([^"]*)"|([^\s>]+))/gi)) out.add(m[1] ?? m[2]);
   (node.children || []).forEach((c) => collectImages(c, out));
   (node.items || []).forEach((c) => collectImages(c, out));
+  (node.objects || []).forEach((c) => collectImages(c, out));
 }
 
 export async function loadImage(src) {
@@ -450,7 +451,7 @@ export async function rebuild() {
     const hasUnfixedGraph = (node) => {
       if (!node || typeof node !== 'object') return false;
       if (node.image != null && isGraphSrc(node.image) && !(node.graph_fixed && fixedMatches(String(node.graph_fixed), node.image))) return true;
-      return (node.children || []).some(hasUnfixedGraph) || (node.items || []).some(hasUnfixedGraph);
+      return (node.children || []).some(hasUnfixedGraph) || (node.items || []).some(hasUnfixedGraph) || (node.objects || []).some(hasUnfixedGraph);
     };
     const graphSrcs = [...srcs].filter(isGraphSrc);
     if (graphSrcs.length) {
@@ -474,6 +475,7 @@ export async function rebuild() {
     // 選択肢には、フォルダの画像に加えて layout.yaml で使っている画像も入れる（Web 上のフォルダは一覧できないため）
     for (const x of srcs) if (!S.assets.includes(x)) S.assets.push(x);
     S.layout = layoutDoc(resolved, LAYOUT_ENV);
+    registerFrames(S.layout);
     S.error = null;
   } catch (e) {
     S.error = e.message;

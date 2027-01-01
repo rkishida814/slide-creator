@@ -1,5 +1,25 @@
 // YAML の書き換え。コメントや書き方をできるだけ残すため、yaml の Document を直接いじる。
 import * as YAML from './vendor/yaml/index.js';
+import { absNode, relNode, relValue } from '../src/core/objects.js';
+
+// ボックスに重ねた要素（objects）は、位置を割合で書く。画面の処理はスライドの上の位置で扱うので、書くときと読むときにここで直す。
+// frames：要素の場所 → 割合の基準と単位。描き直すたびに登録し直す
+const frames = new Map();
+const keyOf = (path) => JSON.stringify(path);
+export function registerFrames(layout) {
+  frames.clear();
+  for (const s of layout?.slides || []) for (const b of s.boxes) if (b.in && b.src) frames.set(keyOf(b.src.path), { frame: b.frame, unit: layout.unit, shape: b.kind === 'shape' });
+}
+// 読んだ設定を、スライドの上の位置に直す
+export const toSlide = (path, node) => {
+  const f = frames.get(keyOf(path));
+  return f && node && typeof node === 'object' ? absNode(node, f.frame) : node;
+};
+// path の要素と同じ並びに書く設定を、割合に直す
+export const fromSlide = (path, node) => {
+  const f = frames.get(keyOf(path));
+  return f ? relNode(node, f.frame, f.unit) : node;
+};
 
 export function parse(text) {
   const doc = YAML.parseDocument(text);
@@ -84,6 +104,8 @@ function ensureMap(doc, path) {
  * @param value  undefined なら消す
  */
 export function setProp(doc, path, key, value) {
+  const fr = path[path.length - 2] === 'objects' ? frames.get(keyOf(path)) : null;
+  if (fr) value = relValue(Array.isArray(key) && key.length === 1 ? key[0] : key, value, fr.frame, fr.unit, fr.shape);
   ensureMap(doc, path);
   const keys = Array.isArray(key) ? key : [key];
   const full = [...path, ...keys];

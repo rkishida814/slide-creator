@@ -110,6 +110,8 @@ export function importLayout(sub, opts) {
     }
     if (Array.isArray(o.children)) o.children = o.children.map(conv);
     if (Array.isArray(o.items)) o.items = o.items.map(conv);
+    // 重ねた要素：位置と大きさは割合なので変えない。線の太さ・点線・光彩だけを変える
+    if (Array.isArray(o.objects)) o.objects = o.objects.map(conv).map((q) => ({ ...q, ...(q?.arrow ? { width: r2((q.width ?? 3) * k), ...(q.dash ? { dash: r2(q.dash * k) } : {}) } : {}), ...(q?.glow ? { glow: glowBy(q.glow) } : {}) }));
     return o;
   };
 

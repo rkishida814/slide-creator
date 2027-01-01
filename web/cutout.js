@@ -81,6 +81,7 @@ export function collectCuts(node, out) {
   if (marks) out.push([String(node.image), marks]);
   (node.children || []).forEach((c) => collectCuts(c, out));
   (node.items || []).forEach((c) => collectCuts(c, out));
+  (node.objects || []).forEach((c) => collectCuts(c, out));
   return out;
 }
 const drop = (k) => {

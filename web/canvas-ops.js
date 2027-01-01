@@ -1,10 +1,11 @@
 // キャンバス直接操作（自由要素・線描画・線で分割・拡大縮小・境界線ドラッグ・グループ）
+import { hasObjects } from '../src/core/objects.js';
 import { roundPad } from '../src/core/units.js';
 import { lineNext } from './last-style.js';
 import { ARROW_DEFAULT, LINE_LABEL, SHAPE_LABEL, hasBoxText } from '../src/core/layout.js';
 import { lineSegs, segsPath, rotatePts, distToLine, ptsBounds } from '../src/core/linegeom.js';
 import { isGraphSrc } from './graph.js';
-import { setProp, getJS, YAML } from './edit.js';
+import { setProp, getJS, YAML, toSlide, fromSlide } from './edit.js';
 import { realSlide, S, findBox, freeOnly, status, $, curSlide, h, fmt, fieldset, row, selectEl, h2, numEl, colorEl, checkEl } from './state.js';
 import { canvasPoint, leafAt, isLeaf, setSel, applyView, select } from './preview.js';
 import { textNeed, fitColumnBelow, splitOffStart, splitOffEnd } from './autofit.js';
@@ -33,7 +34,7 @@ export function freeAt(slide, x, y) {
   const tol = pxToUnit(6);
   for (let i = slide.boxes.length - 1; i >= 0; i--) {
     const b = slide.boxes[i];
-    if (!b.free) continue;
+    if (!b.free || (b.in && freeOnly())) continue;
     if (b.kind === 'arrow') {
       const a = arrowEl(b, slide);
       if (a && distToLine([x, y], a.pts, a.curve) <= Math.max(a.wu, tol)) return b;
@@ -555,7 +556,7 @@ export function isBlankLeaf(x) {
   if (x.kind === 'empty') return true;
   if (x.kind !== 'text') return false;
   const n = x.node || {};
-  return !hasBoxText(typeof n === 'string' ? { text: n } : n) && n.background == null && n.border == null;
+  return !hasBoxText(typeof n === 'string' ? { text: n } : n) && !hasObjects(n) && n.background == null && n.border == null;
 }
 export function isEmptySpace(b) {
   if (!b) return false;
@@ -1520,18 +1521,18 @@ export async function addGroupChild(box) {
     if (at) break;
   }
   if (!at) return status('親のボックスの上下左右に、子を配置できる空きがありません', true);
-  const child = plain(getJS(doc, path)) || {};
+  const child = plain(toSlide(path, getJS(doc, path))) || {};
   delete child.id;
   // 最初の段落の頭の <space N>（効かない間隔）は写さない
   if (typeof child.text === 'string') child.text = child.text.replace(/^((?:<li(?:\s+hidden)?>|<space\s+[\d.]+\s*(?:pt)?\s*>)*)/i, (m) => m.replace(/<space\s+[\d.]+\s*(?:pt)?\s*>/gi, ''));
   Object.assign(child, { x: round2(at.x), y: round2(at.y), group: groupIdOf(box) });
   const list = doc.getIn(path.slice(0, -1), true);
-  const node = doc.createNode(child);
+  const node = doc.createNode(fromSlide(path, child));
   node.flow = true;
   list.items.push(node);
   const k = list.items.length - 1;
   await fileChanged(file);
-  select(`${S.slideId}/free${k}`);
+  select(box.in ? `${box.in}/obj${k}` : `${S.slideId}/free${k}`);
   status('グループに子のテキストボックスを追加しました（移動は親の左上を基準に上下左右のみ）');
 }
 // 選んだテキストボックスをまとめて 1 つのグループにする（PowerPoint の「グループ化」）。

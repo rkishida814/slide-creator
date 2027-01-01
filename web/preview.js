@@ -7,7 +7,7 @@ import { imagePadding, parseBox } from '../src/core/units.js';
 import { isGraphSrc } from './graph.js';
 import { setProp, getJS } from './edit.js';
 import { sbRelXY } from '../src/core/scalebar.js';
-import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, freeOnly, realSlide } from './state.js';
+import { $, S, selectEl, status, curSlide, h, flushHeldCommits, findBox, freeOnly, realSlide, isPageFree } from './state.js';
 import { markGraphBusy } from './loader.js';
 import { textNeed, fitTextBelow, growDown, freeFitSize, freeFitPairs, fitImageBelow, imageHasGap, pruneThinEmpty } from './autofit.js';
 import { setTool, oldMax, resizeKind, resizePlan, flattenForSel, splitEdgeAt, linkedEdges, onFreeEdge, isFreeText, curveClick, lineTarget, snapToEdges, rotHandleAt, vertexAt, groupParentOf, evenPlanOf, groupChildrenOf, showGhost, railGuides, curvePoint, lineEndCursor, edgeDelta, edgeGuide, lineDir, lineCut, lineBoxes, lineGuide, rotatedPts, resizeFactor, resizedRect, pxToUnit, slidePlan, slideWhyNot, evenMovesFor, childRail, isEmptyGroupText, clampFree, railDelta, straightEnd, arrowEl, movedPts, applyResize, applySlide, moveSplitEdges, splitAtLines, addFree, moveFree, writeEven, moveFreeGroup, groupMultiSelect, measureOverflow, rotHandle, freeAt } from './canvas-ops.js';
@@ -284,7 +284,7 @@ const imageGrab = (b, e) => isImageBox(b) && !(S.inline?.path === b.path && (edF
 const soleSel = (b) => (S.sel || []).length === 1 && S.selected === b.path;
 // 選択。1 つならその枠の設定、2 つ以上なら比率と背景を出す
 export function setSel(paths) {
-  if (freeOnly()) paths = paths.filter((p) => !findBox(p) || findBox(p).free); // フリーレイアウトモードでは、固定ボックスを選ばない
+  if (freeOnly()) paths = paths.filter((p) => !findBox(p) || isPageFree(findBox(p))); // フリーレイアウトモードでは、固定ボックスを選ばない
   // スケールバーといっしょに選んでいるときは、「1 つだけ選んだ」状態にしない
   const one = paths.length === 1 && !(S.sbSel || []).length;
   if (S.inline && !(one && paths[0] === S.inline.path)) finishInline();

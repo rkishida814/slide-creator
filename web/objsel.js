@@ -4,7 +4,7 @@
 // 分割の中のボックスは、いっしょに選んでも動かさない（揃えるときは基準になる）
 import { setProp } from './edit.js';
 import { samplePts } from '../src/core/linegeom.js';
-import { S, $, curSlide, findBox, freeOnly, status } from './state.js';
+import { S, $, curSlide, findBox, freeOnly, status, isPageFree } from './state.js';
 import { canvasPoint, placeIn, applyView, setSel, select, hover, shiftBox, isLeaf } from './preview.js';
 import { setTool, showGhost, normRect, isFreeText, arrowEl, movedPts, clampFree, groupChildrenOf, groupOfSel, evenPlanOf, splitDelete, vertexAt, rotHandleAt, splitEdgeAt } from './canvas-ops.js';
 import { round2 } from './history-split.js';
@@ -289,7 +289,7 @@ const boxHit = (r, deg) => {
 function pickItems() {
   const slide = curSlide();
   const bs = slide.boxes;
-  const frees = bs.filter((b) => b.free && b.src).reverse().map((b) => {
+  const frees = bs.filter((b) => isPageFree(b) && b.src).reverse().map((b) => {
     const a = b.kind === 'arrow' ? arrowEl(b) : null;
     const key = `b:${b.path}`;
     if (isShape(b)) {
@@ -301,7 +301,7 @@ function pickItems() {
     const w = a.wu / 2;
     return { key, rect: alignRectOf(b), hit: (R) => lineHit(pts, { x: R.x - w, y: R.y - w, w: R.w + 2 * w, h: R.h + 2 * w }) };
   });
-  const bars = slide.elements.filter((e) => e.type === 'scalebar' && sbHasBar(e.path) && (!freeOnly() || findBox(e.path).free)).map((e) => ({ key: `s:${e.path}`, rect: sbRect(e.path) })).filter((x) => x.rect);
+  const bars = slide.elements.filter((e) => e.type === 'scalebar' && sbHasBar(e.path) && (!freeOnly() || isPageFree(findBox(e.path)))).map((e) => ({ key: `s:${e.path}`, rect: sbRect(e.path) })).filter((x) => x.rect);
   const fixed = S.tool === 'pickAll' ? bs.filter((b) => !b.free && b.src && isLeaf(b)).map((b) => ({ key: `b:${b.path}`, rect: b.rect, hit: boxHit(b.rect, 0) })) : [];
   return [...frees, ...bars.map((x) => ({ ...x, hit: boxHit(x.rect, 0) })), ...fixed];
 }

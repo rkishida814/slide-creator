@@ -4,7 +4,7 @@ import { imagePadding, parseBox } from '../src/core/units.js';
 import { coverCrop } from '../src/core/spin.js';
 import { setPref } from './editor-prefs.js';
 import { isGraphSrc } from './graph.js';
-import { S, $, curSlide, findBox, status } from './state.js';
+import { S, $, curSlide, findBox, status, isPageFree } from './state.js';
 import { applyView, setSel } from './preview.js';
 import { addFree, besideSpot, groupIdOf, groupMates, groupParentOf, isFreeText, setTool } from './canvas-ops.js';
 import { round2, plain } from './history-split.js';
@@ -20,8 +20,8 @@ export function toggleFreeLayout() {
   if (on) {
     if (S.tool === 'line' || S.tool === 'pickAll') setTool(null);
     // 固定ボックスの選択（その中のスケールバーも）を外す。書いている途中の文字は、ここで書き込まれる
-    S.sbSel = (S.sbSel || []).filter((p) => findBox(p)?.free);
-    setSel((S.sel || []).filter((p) => findBox(p)?.free));
+    S.sbSel = (S.sbSel || []).filter((p) => isPageFree(findBox(p)));
+    setSel((S.sel || []).filter((p) => isPageFree(findBox(p))));
   }
   S.freeLayout = on;
   setPref('free_layout', on);

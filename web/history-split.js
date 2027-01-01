@@ -1,8 +1,9 @@
 // 編集履歴（undo/redo）・分割・統合・行複製・削除・マス目分割
+import { hasObjects } from '../src/core/objects.js';
 import { toUnit, parseBox, backgroundPadding } from '../src/core/units.js';
 import { regroup, swapTargets } from '../src/core/regroup.js';
 import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
-import { S, findBox, freeOnly, status, curSlide, $, h } from './state.js';
+import { S, findBox, freeOnly, status, curSlide, $, h, isPageFree } from './state.js';
 import { saveLastUse, writePrefs } from './editor-prefs.js';
 import { rebuild } from './loader.js';
 import { setSel, applyView, isLeaf, selectionRect } from './preview.js';
@@ -75,7 +76,7 @@ function restoreHistory(i) {
   return rebuild().then((r) => {
     // 戻した形に無いボックスは、選択から外す
     // （フリーレイアウトモードでは、固定ボックスも外す）
-    const ok = (p) => findBox(p) && (!freeOnly() || findBox(p).free);
+    const ok = (p) => findBox(p) && (!freeOnly() || isPageFree(findBox(p)));
     if (snap.sel && [...(S.sel || []), ...(S.sbSel || [])].some((p) => !ok(p))) {
       S.sbSel = (S.sbSel || []).filter(ok);
       setSel((S.sel || []).filter(ok));
@@ -171,7 +172,7 @@ export function plain(node) {
   return out;
 }
 
-export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'image_keep_box', 'image_marks', 'scalebar', 'text'];
+export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'image_keep_box', 'image_marks', 'objects', 'objects_ratio', 'scalebar', 'text'];
 
 function changeKind(box, kind, imagePath) {
   const { file, path, mode } = box.src;
@@ -384,7 +385,7 @@ function boxTree(top) {
   }
   const tree = (b, written) => {
     const look = b.node && typeof b.node === 'object' ? plain(b.node) : {};
-    const empty = (b.kind === 'empty' || (b.kind === 'text' && !String(look.text ?? '').trim() && !look.icon)) && look.background == null && look.border == null;
+    const empty = (b.kind === 'empty' || (b.kind === 'text' && !String(look.text ?? '').trim() && !look.icon && !hasObjects(look))) && look.background == null && look.border == null;
     const t = { key: b.path, rect: b.rect, inner: b.rect, node: written, look, empty, dir: null, kids: null };
     const subs = byParent.get(b.path) || [];
     if (!subs.length) return t;

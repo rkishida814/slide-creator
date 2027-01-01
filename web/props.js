@@ -5,7 +5,7 @@ import { isGrad, solidOf } from '../src/core/gradient.js';
 import { paintCSS } from './gradient-ui.js';
 import { PER_INCH, toUnit, convert, defaultPadding, imagePadding, backgroundPadding, parseBox, graphOut, isBgTree, applyLum, imageTurnOf, turnCrop } from '../src/core/units.js';
 import { isGraphSrc, editGraph } from './graph.js';
-import { parse, stringify, setProp, replaceNode, getJS, YAML } from './edit.js';
+import { parse, stringify, setProp, replaceNode, getJS, YAML, toSlide } from './edit.js';
 import { scaleLengths, canvasFactors } from '../src/core/resize-canvas.js';
 import { openCrop } from './crop.js';
 import { noteSb, noteSbSpot, sbNext, sbSpotNext } from './last-style.js';
@@ -18,7 +18,8 @@ import { isMixSel } from './objsel.js';
 import { markSel } from './mark-ui.js';
 import { sbSelList } from './scalebar-ui.js';
 import { groupCrop, imageBoxSize } from './free-layout.js';
-import { translateFree, translateText, textPadding } from '../src/core/box-translate.js';
+import { groupItems, readingOrder, translateGroup } from '../src/core/box-translate.js';
+import { hasObjects, objectFrame } from '../src/core/objects.js';
 import { pref, setPref } from './editor-prefs.js';
 import { $, S, findBox, freeOnly, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
@@ -588,7 +589,7 @@ export function selectionUnit() {
 export function writtenNode(box) {
   if (box.src?.mode === 'direct') {
     const v = getJS(S.files[box.src.file].doc, box.src.path);
-    if (v !== undefined) return structuredClone(v ?? {});
+    if (v !== undefined) return structuredClone(toSlide(box.src.path, v) ?? {});
   }
   return plain(box.node || {});
 }
@@ -602,7 +603,7 @@ export function stripIds(n) {
   return out;
 }
 
-// コピーする要素の設定と、スライドの上の位置（固定ボックスの中身に翻訳するときに使う。box-translate.js）
+// コピーする要素の設定と、スライドの上の位置（固定ボックスに貼り付けるときに使う。box-translate.js）
 function clipItem(b, n) {
   const els = curSlide().elements.filter((e) => e.path === b.path);
   const im = els.find((e) => e.type === 'image' && !e.background && !e.icon);
@@ -728,89 +729,92 @@ export function copySelection() {
   status('');
   markCopiedBoxes(S.sel);
 }
-
-// 固定ボックスを選んでいるとき、コピーした自由配置の要素を、ボックスの中身に翻訳して入れる。できなければ理由を出して、何も貼り付けない
-// （ページの上に重ねて置くことはしない）。固定ボックスを選んでいないときは null（自由配置で貼り付ける）
+// コピーした自由配置の要素を、選んでいる固定ボックスの中身にする（SPEC.md の「自由配置の要素を固定ボックスに貼り付ける」）。
+// 要素の種類・数では断らない。固定ボックスを選んでいなければ null（ページに貼り付ける）
 function pasteIntoBox() {
   const fixed = freeOnly() ? [] : (S.sel || []).map(findBox).filter((b) => b && !b.free);
   if (!fixed.length) return null;
-  const stop = (why) => status(`貼り付けできません：${why}（ボックスの選択を解除すると、自由配置で貼り付けます）`, true) || true;
-  if (S.layer !== 'main') return stop('主レイヤー以外の編集中');
-  if (S.sel.length > 1) return stop('複数のボックスを選択中');
-  const box = fixed[0];
-  if (!['empty', 'text', 'image'].includes(box.kind)) return stop('中身を入れられないボックス');
-  if (box.src?.mode !== 'direct') return stop('テンプレートの一部のボックス');
-  const image = S.clip.free.some((n) => n.image != null);
-  const tr = image ? translateFree(S.clip.items, S.layout.unit) : translateText(S.clip.items);
-  if (tr.fails) return stop(`ボックスの設定で表せない要素があります。${tr.fails.join('。')}`);
-  if ((tr.text || !image) && String(box.node?.text ?? '').replace(/<[^>]*>/g, '').trim()) return stop('コピーした文字と、ボックスにすでにある文字が重なります');
-  if (!image) return putText(box, tr);
-  if (!tr.bar) return putTranslated(box, tr);
-  // スケールバーかどうかは、利用者が決める
-  return askScalebar(tr.bar).then((ok) => {
-    const b = findBox(box.path);
-    if (ok && b) return putTranslated(b, tr);
-    status('貼り付けをキャンセルしました');
-    return true;
-  });
+  const stop = (why) => status(`貼り付けできません：${why}`, true) || true;
+  if (S.layer !== 'main') return stop('主レイヤー以外の編集中です');
+  if (fixed.some((b) => !['empty', 'text', 'image'].includes(b.kind) || b.src?.mode !== 'direct')) return stop('テンプレートの一部のボックスには、貼り付けられません');
+  return putGroups(fixed);
 }
-// 長さの文字と横線を、スケールバーに変換するかを確かめる。「変換」を押したときだけ true
-function askScalebar(label) {
-  return new Promise((done) => {
-    const d = h('dialog', 'ask-dialog');
-    const no = h('button', '', 'キャンセル');
-    const yes = h('button', 'primary', '変換');
-    no.type = yes.type = 'button';
-    const foot = h('div', 'ask-foot');
-    foot.append(no, yes);
-    d.append(
-      h('h3', '', 'スケールバーに変換'),
-      h('p', '', `「${label}」と横線を、画像のスケールバーに変換しますか？`),
-      h('p', 'ask-note', `変換すると、横線の長さを ${label} として、画像に縮尺を設定します。固定ボックスには線を入れられないため、変換しない場合は貼り付けを中止します。`),
-      foot,
-    );
-    no.addEventListener('click', () => d.close());
-    yes.addEventListener('click', () => d.close('ok'));
-    d.addEventListener('close', () => {
-      d.remove();
-      done(d.returnValue === 'ok');
+async function putGroups(fixed) {
+  const u = S.layout.unit;
+  const boxes = readingOrder(fixed, (b) => b.rect);
+  const groups = groupItems(freshGroups(S.clip.items), boxes.length);
+  const todo = groups.map((items, i) => {
+    const b = boxes[i];
+    const el = curSlide().elements.find((e) => e.path === b.path && e.type === 'image' && !e.background && !e.icon);
+    const fit = b.node?.fit ?? b.inherited?.fit;
+    const box = { rect: b.rect, node: b.node, frame: objectFrame(el?.rect, b.rect, hasObjects(b.node) ? b.node.objects_ratio : null), imagePadding: imagePadding({ ...b.node, image: 'x' }, fit) };
+    return { b, had: b.node?.image != null, ...translateGroup(items, box, u) };
+  });
+  // 全部を 1 回で書き込んでから、画像を入れたボックスの高さを合わせる（⌘Z 1 回で全部戻る）
+  const files = new Set();
+  for (const t of todo) {
+    const doc = S.files[t.b.src.file].doc;
+    for (const [k, v] of withImageAlign(t.b, t.pairs)) setProp(doc, t.b.src.path, k, v);
+    if (t.image && t.had) setProp(doc, t.b.src.path, 'image_keep_box', true);
+    files.add(t.b.src.file);
+  }
+  // 高さを合わせると分割が組み替わり、ボックスの場所（パス）が変わることがある。書き込んだ中身で探し直す
+  const sigOf = (n) => JSON.stringify(['image', 'crop', 'text', 'objects'].map((k) => n?.[k] ?? null));
+  for (const t of todo) t.sig = sigOf(getJS(S.files[t.b.src.file].doc, t.b.src.path));
+  const locate = () => {
+    const used = new Set();
+    return todo.map((t) => {
+      const b = curSlide().boxes.find((x) => !x.free && x.src && !used.has(x.path) && sigOf(getJS(S.files[x.src.file].doc, x.src.path)) === t.sig);
+      if (b) used.add(b.path);
+      return b;
     });
-    document.body.append(d);
-    d.showModal();
-    no.focus();
+  };
+  setSel(todo.map((t) => t.b.path));
+  for (const f of files) await fileChanged(f);
+  for (let i = 0; i < todo.length; i++) {
+    if (!todo[i].image || todo[i].had) continue;
+    const b = locate()[i];
+    if (!b || b.kind !== 'image' || !imageHasGap(b)) continue;
+    S.mergeHist = true;
+    try {
+      await fitImageBelow(b, true);
+    } finally {
+      S.mergeHist = false;
+    }
+  }
+  const now = locate().filter(Boolean).map((b) => b.path);
+  if (now.length === 1) {
+    select(now[0]);
+    startInline({ focus: false });
+  } else {
+    setSel(now);
+    applyView();
+    renderProps();
+  }
+  const rest = boxes.length - todo.length;
+  status(`${todo.length > 1 || rest ? `${todo.length} 個のボックス` : 'ボックス'}の中に貼り付けました${rest ? `（残りの ${rest} 個は変更していません）` : ''}（⌘Z で元に戻せます）`);
+  return true;
+}
+// 貼り付ける要素の写し。id は現在のページで使っていない名前に付け替え、グループの子の group もそれに合わせる
+function freshGroups(items) {
+  const used = new Set(curSlide().boxes.map((b) => b.id).filter(Boolean));
+  const map = new Map();
+  for (const { node } of items) {
+    if (node.id == null) continue;
+    let k = 1;
+    while (used.has(`g${k}`)) k++;
+    used.add(`g${k}`);
+    map.set(String(node.id), `g${k}`);
+  }
+  return items.map((it) => {
+    const node = structuredClone(it.node);
+    if (node.id != null) node.id = map.get(String(node.id));
+    if (node.group != null) {
+      if (map.has(String(node.group))) node.group = map.get(String(node.group));
+      else delete node.group;
+    }
+    return { ...it, node };
   });
-}
-async function putText(box, tr) {
-  await editMany(box, tr.pairs);
-  const b = findBox(S.sel?.[0]) || findBox(box.path);
-  if (b) {
-    select(b.path);
-    startInline({ focus: false });
-  }
-  status('ボックスの中に貼り付けました（⌘Z で元に戻せます）');
-}
-async function putTranslated(box, tr) {
-  const pairs = [...tr.pairs];
-  if (tr.text) pairs.push(['align', tr.text.align], ['valign', tr.text.valign]);
-  if (tr.over) {
-    // 画像の外にはみ出している文字の分だけ、画像の余白を広げる
-    const p = parseBox(imagePadding({ ...box.node, image: 'x' }, box.node?.fit ?? box.inherited?.fit), S.layout.unit);
-    pairs.push(['image_padding', ['t', 'r', 'b', 'l'].map((k) => round2(p[k] + tr.over[k]))]);
-  }
-  // 画像のなかったボックスは、画像の高さに合わせる（setBoxImage）
-  await setBoxImage(box, pairs);
-  const b = findBox(S.sel?.[0]) || findBox(box.path);
-  const el = b && curSlide().elements.find((e) => e.path === b.path && e.type === 'image' && !e.background && !e.icon);
-  if (tr.text && b?.src) {
-    S.mergeHist = true; // 画像と合わせて ⌘Z 1 回で戻す
-    await editMany(b, [...tr.text.pairs, ['padding', textPadding(tr.text, b.rect, el?.rect || b.rect)]]);
-  }
-  const last = b && findBox(b.path);
-  if (last) {
-    select(last.path);
-    startInline({ focus: false });
-  }
-  status('ボックスの中に貼り付けました（⌘Z で元に戻せます）');
 }
 
 // 選んだボックスだけを、コピーした中身に置き換える（SPEC.md の「コピー・貼り付け」）

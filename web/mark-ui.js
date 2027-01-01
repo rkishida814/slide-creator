@@ -1,6 +1,6 @@
 // 画像上の四角（image_marks）を、プレビューの上で選ぶ・動かす・大きさを変える・消す処理。
 // 操作は自由配置の四角（shape.js）と同じ。画像の表示範囲の外には出さない。選んだ四角は S.mkSel = { path（画像のボックス）, i（番号） } に持つ
-import { S, $, curSlide, findBox, freeOnly, status } from './state.js';
+import { S, $, curSlide, findBox, freeOnly, status, isPageFree } from './state.js';
 import { canvasPoint, applyView, setSel, hover } from './preview.js';
 import { pxToUnit, unrot, showGhost } from './canvas-ops.js';
 import { editMany, plain, round2 } from './history-split.js';
@@ -33,7 +33,7 @@ function markHit(e) {
   for (const el of [...(curSlide()?.elements || [])].reverse()) {
     if (el.type !== 'shape' || el.mark == null) continue;
     const box = findBox(el.path);
-    if (!box?.src || (freeOnly() && !box.free)) continue;
+    if (!box?.src || (freeOnly() && !isPageFree(box))) continue;
     const u = unrot(box, p);
     const r = el.rect; // 見えている部分
     const grow = { x: r.x - pad, y: r.y - pad, w: r.w + 2 * pad, h: r.h + 2 * pad };

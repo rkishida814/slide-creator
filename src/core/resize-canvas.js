@@ -89,7 +89,7 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
   const walk = (node, place, key) => {
     if (!YAML.isMap(node)) return;
     const dir = node.get('split');
-    const js = resize && (place === 'node' || place === 'free') ? node.toJSON() : null;
+    const js = resize && (place === 'node' || place === 'free' || place === 'object') ? node.toJSON() : null;
     for (const p of [...node.items]) {
       const k = String(YAML.isScalar(p.key) ? p.key.value : p.key);
       const v = p.value;
@@ -135,22 +135,23 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
         put(v, () => (up === (k === 'head') ? ky : kx));
       }
       else if (place === 'free' && k === 'arrow') put(v, (i) => (i % 2 ? ky : kx));
-      else if (YAML.isSeq(v) && (k === 'children' || k === 'items' || k === 'free' || k === 'slides')) {
+      else if (YAML.isSeq(v) && (k === 'children' || k === 'items' || k === 'free' || k === 'slides' || k === 'objects')) {
         v.items.forEach((x, i) => {
           // 文字だけで書いたボックスは、余白を書けるように { text: … } にする
           if (resize && YAML.isScalar(x) && x.value != null && k !== 'slides') v.items[i] = x = doc.createNode({ text: String(x.value) }, { flow: true });
-          walk(x, k === 'free' ? 'free' : k === 'slides' ? 'slide' : 'node', null);
+          walk(x, k === 'free' ? 'free' : k === 'objects' ? 'object' : k === 'slides' ? 'slide' : 'node', null);
         });
       }
     }
     if (!js) return;
-    if (place === 'free' && js.arrow != null) {
+    if ((place === 'free' || place === 'object') && js.arrow != null) {
       if (js.width != null) pt(node, 'width');
       else node.set('width', r3(ARROW_DEFAULT.width * km));
       pt(node, 'dash');
       glow(node);
       return;
     }
+    if (place === 'object' && js.shape != null) return void glow(node);
     if (place === 'free') {
       if (js.shape != null) return void glow(node);
       if (js.w == null) setLen(node, 'w', r4(5 * unitK * kx));
