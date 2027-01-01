@@ -17,7 +17,7 @@ import { pref, setPref } from './editor-prefs.js';
 import { arrowEl, setLineKind, HEAD_OPTS, HEAD_SIZE_OPTS, isFreeText, rotField } from './canvas-ops.js';
 import { plain, redo, undo, edit, editOne, fileChanged, editMany } from './history-split.js';
 import { pickImageFile, pasteFree, pasteSelection, copySelection, pickBtn, setBoxImage, adjMenuContent, turnImage, padValue, setGraphFixed, INSET_LABEL, insetPairs } from './props.js';
-import { ALIGN_ICONS } from './align.js';
+import { ALIGN_ICONS, textFormat } from './align.js';
 import { textNext, textNextPairs, isTextKey, borderNext } from './last-style.js';
 import { gradField, paintCSS } from './gradient-ui.js';
 import { isGrad, solidOf } from '../src/core/gradient.js';
@@ -46,9 +46,12 @@ function fitMenu(menu) {
 // 書く欄（ed）は、プレビューの中の文字の要素で、プレビューを描き直すたびに attach で差し替える。
 // D は ed のある文書（プレビューの中の文書）。選んだ範囲・execCommand は D で扱う
 //   opts.base()：ボックスの文字の大きさ（pt）
+//   opts.shownSize()：文字を選んでいないときに、大きさの欄に出す値（全部の文字に付けた大きさがあれば、それ）
 //   opts.onBaseSize(n) / onBoxColor(c) / onBoxToggle('bold' | 'italic')：文字を選んでいないときに、ボックス全体を変える
 function textCtl(opts, onCommit) {
   const baseNow = () => opts.base() || DEFAULT_SIZE;
+  // 文字を選んでいないときに、大きさの欄に出す値
+  const shownSize = () => opts.shownSize?.() || baseNow();
   const bar = h('div', 'rich-bar');
   let ed = null;
   let D = document;
@@ -207,7 +210,7 @@ function textCtl(opts, onCommit) {
   sizeIn.step = '1';
   sizeIn.className = 'rich-size';
   sizeIn.title = '文字の大きさ（pt）。文字を選んでいれば、その部分だけを変える';
-  sizeIn.value = String(baseNow());
+  sizeIn.value = String(shownSize());
   sizeIn.onchange = () => {
     const n = +sizeIn.value;
     if (!(n > 0)) return;
@@ -221,7 +224,7 @@ function textCtl(opts, onCommit) {
   // 範囲 r の始まりの文字の大きさ
   const sizeAt = (r) => {
     const n = r?.startContainer;
-    if (!n || !ed || !ed.contains(n)) return baseNow();
+    if (!n || !ed || !ed.contains(n)) return shownSize();
     const sp = (n.nodeType === 1 ? n : n.parentElement)?.closest('span.fs');
     return sp && ed.contains(sp) ? +sp.dataset.size : baseNow();
   };
@@ -762,7 +765,7 @@ function textCtl(opts, onCommit) {
     D.addEventListener('selectionchange', onSel);
     last = serializeRich(ed);
     saved = null;
-    sizeIn.value = String(baseNow());
+    sizeIn.value = String(shownSize());
     ed.onfocus = () => D.execCommand('defaultParagraphSeparator', false, 'div');
     // 押してカーソルを動かしたら、x²・x₂ で入れた上付き・下付きは続けない
     ed.onmousedown = () => {
@@ -1829,8 +1832,17 @@ function buildSupport(box) {
     return next ? { ...(b.inherited || {}), ...next } : b?.inherited || {};
   };
   const font = () => ({ ...(inh().font || {}), ...(node().font || {}) });
+  // 見えている書式：全部の文字に付けた書式があれば、それを優先する
+  const shown = () => textFormat({ node: node(), inherited: inh() }).font;
+  // 書式を外すときに書く値（外側から受け継いだものを外すときは false と書く）
+  const offVal = (k) => (cur()?.inherited?.font?.[k] ? false : undefined);
   // 書式を変えると文字の高さが変わりうるので、描き直したあとにボックスを合わせる（文字のボックスだけ）
   const set = (k, v) => {
+    // 書いている途中の文字を先に書き込む（全部の文字に付けた書式かどうかを、いまの文字で決めるため）
+    const wait = Array.isArray(k) && k[0] === 'font' ? ctl.commit() : null;
+    return wait ? Promise.resolve(wait).then(() => write(k, v)) : write(k, v);
+  };
+  const write = (k, v) => {
     const b = cur();
     if (!b) return;
     if (b.kind === 'text') S.pendingFit = [b.path];
@@ -1848,10 +1860,11 @@ function buildSupport(box) {
   // 文字の書式の道具。文字を選んでいなければ、ボックス全体の大きさ・色・太字・斜体を変える
   const ctl = textCtl({
     base: () => font().size ?? DEFAULT_SIZE,
-    boxColor: () => font().color,
+    shownSize: () => shown().size,
+    boxColor: () => shown().color,
     onBaseSize: (n) => set(['font', 'size'], n),
     onBoxColor: (c) => set(['font', 'color'], c || undefined),
-    onBoxToggle: (k) => set(['font', k], font()[k] ? undefined : true),
+    onBoxToggle: (k) => set(['font', k], shown()[k] ? offVal(k) : true),
     boxFont: () => font(),
     boxParaSpace: () => node().para_space ?? inh().para_space ?? 0,
     onSelChange: () => showSpace(),
@@ -1928,12 +1941,12 @@ function buildSupport(box) {
   glowBtn.type = 'button';
   glowBtn.innerHTML = '<span>A</span>';
   glowBtn.title = '光彩（もう一度押すと外す）';
-  glowBtn.classList.toggle('on', !!font().glow);
+  glowBtn.classList.toggle('on', !!shown().glow);
   glowBtn.onmousedown = (e) => {
     e.preventDefault();
-    const on = !font().glow;
+    const on = !shown().glow;
     glowBtn.classList.toggle('on', on);
-    set(['font', 'glow'], on ? true : undefined);
+    set(['font', 'glow'], on ? true : offVal('glow'));
   };
   // 色の候補（このスライドで使っている色と、決まった色）を並べ、押した色を use に渡す。最後に「ほかの色」の欄
   // grad があれば、グラデーションの設定も出す { key, usage, onCommit }
@@ -1958,7 +1971,7 @@ function buildSupport(box) {
     line.append(gf.btn);
     menu.append(gf.panel);
   };
-  const glowObj = () => (typeof font().glow === 'object' ? plain(font().glow) : {});
+  const glowObj = () => (typeof shown().glow === 'object' ? plain(shown().glow) : {});
   const glowDrop = ctl.dropMenu('光彩の色と大きさ', (menu, close) => {
     swatchMenu(menu, '光彩の色', ['#FFFFFF', '#000000', '#FFFF00'], glowObj().color || '#ffffff', (c) => {
       close();
@@ -1966,7 +1979,7 @@ function buildSupport(box) {
       set(['font', 'glow'], { ...glowObj(), color: c });
     });
     // 大きさ（pt）。光彩を付けていなければ、付ける
-    const sz = numEl(glowOf(font())?.size ?? 6, '', (v) => {
+    const sz = numEl(glowOf(shown())?.size ?? 6, '', (v) => {
       if (!(+v > 0)) return;
       glowBtn.classList.add('on');
       set(['font', 'glow'], { ...glowObj(), size: +v });

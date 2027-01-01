@@ -411,6 +411,15 @@ export function textFormat(b) {
   if (typeof font.color === 'string' && !isGrad(font.color)) font.color = font.color.toUpperCase();
   return { font, inline };
 }
+// ボックス全体の書式（['font', 項目]）を pairs で書くとき、全部の文字に付けてあるその書式の印を外す（外さないと、印のほうが優先され、見た目が変わらない）。
+// 一部の文字だけに付けた印は残す。text は今の文字
+export function withoutWholeMarks(text, pairs) {
+  if (typeof text !== 'string' || pairs.some(([k]) => k === 'text')) return pairs;
+  const { inline } = textFormat({ node: { text } });
+  let t = text;
+  for (const [k] of pairs) if (Array.isArray(k) && k[0] === 'font' && inline.has(k[1])) t = t.replace(INLINE_FMT[k[1]][1], '');
+  return t === text ? pairs : [...pairs, ['text', t]];
+}
 // a の文字の書式に b を合わせるための書き換え [[項目, 値], …]。
 // a・b に文字が無くても、設定どうしを比べて書く（これから入れる文字が、同じ書式になるように）
 export function textFormatPairs(a, b) {

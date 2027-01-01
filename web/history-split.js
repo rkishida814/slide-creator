@@ -8,6 +8,7 @@ import { rebuild } from './loader.js';
 import { setSel, applyView, isLeaf, selectionRect } from './preview.js';
 import { removeFree } from './canvas-ops.js';
 import { noteUse } from './last-style.js';
+import { withoutWholeMarks } from './align.js';
 import { renderProps, keepOneFlexible, commonAncestor, writtenNode, stripIds } from './props.js';
 
 // ---------------------------------------------------------------- 編集
@@ -124,7 +125,7 @@ function withBgPad(box, pairs) {
 // 選んだ枠の設定を 1 つ変える
 export const editOne = (box, key, value) => edit(box, key, value);
 export function edit(box, key, value) {
-  if (['align', 'valign', 'background'].includes(key)) return editMany(box, [[key, value]]);
+  if (['align', 'valign', 'background'].includes(key) || (Array.isArray(key) && key[0] === 'font')) return editMany(box, [[key, value]]);
   const { file, path } = box.src;
   try {
     setProp(S.files[file].doc, path, key, value);
@@ -154,7 +155,7 @@ export function editMany(box, pairs) {
   }
   // トリミングを外したら、その中の回転も外す（全体のままでは欠けが出る）
   if (n0.crop_rotate != null && pairs.some(([k, v]) => k === 'crop' && v === undefined) && !pairs.some(([k]) => k === 'crop_rotate')) pairs = [...pairs, ['crop_rotate', undefined]];
-  pairs = withBgPad(box, withImageAlign(box, pairs));
+  pairs = withoutWholeMarks(n0.text, withBgPad(box, withImageAlign(box, pairs)));
   for (const [k, v] of pairs) setProp(S.files[file].doc, path, k, v);
   noteUse(box, pairs);
   return fileChanged(file);
