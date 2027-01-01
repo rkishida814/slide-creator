@@ -379,6 +379,20 @@ function layoutImage(node, rect, style, path, ctx) {
   ctx.elements.push({ type: 'image', path, src, key, rect: disp, cell: rect, fit, align, valign, crop: spin ? subCrop(crop0, [l, t, r, b], nat, spin) : [l, t, r, b], ...(spin ? { spin } : {}), natural: nat, dpi: Math.round(dpi), ...(adj ? { adj } : {}), ...(turn ? { turn } : {}), ...(cutout && ctx.env.imageKey ? { cutout } : {}) });
   const bd = ctx.bg ? null : borderEl(node.image_border, disp, path, 'image', ctx);
   if (bd) ctx.borders.push(bd);
+  // 画像上の四角（image_marks）：元画像に対する割合の位置を、表示している画像の位置に直して描く。表示していない部分は切る
+  (Array.isArray(node.image_marks) ? node.image_marks : []).forEach((m, i) => {
+    const v = [m?.x, m?.y, m?.w, m?.h].map(Number);
+    if (!v.every(Number.isFinite) || !(v[2] > 0 && v[3] > 0)) return void ctx.issues.push({ level: 'error', path, msg: 'image_marks は {x, y, w, h}（元画像に対する割合）' });
+    const px = (u) => Math.min(disp.x + disp.w, Math.max(disp.x, disp.x + ((u - l) / (r - l)) * disp.w));
+    const py = (u) => Math.min(disp.y + disp.h, Math.max(disp.y, disp.y + ((u - t) / (b - t)) * disp.h));
+    const q = { x: px(v[0]), y: py(v[1]) };
+    q.w = px(v[0] + v[2]) - q.x;
+    q.h = py(v[1] + v[3]) - q.y;
+    if (!(q.w > 0 && q.h > 0)) return;
+    const geom = shapeGeom('rect', undefined, q, NaN, NaN);
+    const be = borderEl(m.border, q, path, 'mark', ctx);
+    ctx.elements.push({ type: 'shape', path, mark: i, rect: q, geom, pts: shapePts(q, geom), fill: m.fill && m.fill !== 'none' ? m.fill : null, border: be?.border ?? null, wu: be?.wu ?? 0, dashU: be?.dashU ?? 0 });
+  });
   // スケールバー：元画像の画素の位置を、表示している画像の位置に直して描く
   const sb = node.scalebar;
   if (sb && typeof sb === 'object') {

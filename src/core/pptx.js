@@ -101,19 +101,20 @@ export async function buildPPTX(PptxGen, layout, imageRef, opts = {}) {
       } else if (e.type === 'shape') {
         // 図形は PowerPoint の「正方形/長方形」とブロック矢印。矢じりの長さと軸の幅は、書き出した後で調整の値として書く（finishPPTX）
         const g = e.geom;
+        const name = e.mark != null ? `${e.path} 画像上の四角${e.mark + 1}` : e.path;
         const ringed = !!parseGrad(e.border?.color);
         slide.addShape(g.kind === 'arrow' ? pres.ShapeType[`${g.dir}Arrow`] : pres.ShapeType.rect, {
           ...box,
           ...rotOpt,
           fill: e.fill ? { color: paint(e.fill, 'fill') } : { type: 'none' },
           line: e.border && !ringed ? { color: hex(e.border.color, '000000'), width: e.border.width } : { type: 'none' },
-          objectName: e.path,
+          objectName: name,
         });
-        if (ringed) ring(slide, e, e.pts, `${e.path} 枠線`);
-        else if (e.border) (pres.__lineStyles ||= {})[e.path] = { width: e.border.width, dash: e.border.dash, miter: true };
+        if (ringed) ring(slide, e, e.pts, `${name} 枠線`);
+        else if (e.border) (pres.__lineStyles ||= {})[name] = { width: e.border.width, dash: e.border.dash, miter: true };
         if (g.kind === 'arrow') {
           const { T } = shapeSpan(e.rect, g.dir);
-          (pres.__shapeAdj ||= {})[e.path] = [(g.shaft / T) * 1e5, (g.head / Math.min(e.rect.w, e.rect.h)) * 1e5].map(Math.round);
+          (pres.__shapeAdj ||= {})[name] = [(g.shaft / T) * 1e5, (g.head / Math.min(e.rect.w, e.rect.h)) * 1e5].map(Math.round);
         }
       } else if (e.type === 'arrow') {
         // 線は PowerPoint の線（矢じりは「三角」）。2 点の直線は「直線」の図形で、右上・左下に向かう線は上下か左右を反転して表す。

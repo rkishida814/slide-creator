@@ -151,7 +151,7 @@ export function editMany(box, pairs) {
   }
   // 回転・反転・画像だけの位置も、前の画像に付けたものなので外す
   if (img && String(img[1] ?? '') !== String(n0.image ?? '')) {
-    for (const x of ['image_rotate', 'image_flip', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'image_keep_box']) if (n0[x] != null && !pairs.some(([k]) => k === x)) pairs = [...pairs, [x, undefined]];
+    for (const x of ['image_rotate', 'image_flip', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'image_keep_box', 'image_marks']) if (n0[x] != null && !pairs.some(([k]) => k === x)) pairs = [...pairs, [x, undefined]];
   }
   // トリミングを外したら、その中の回転も外す（全体のままでは欠けが出る）
   if (n0.crop_rotate != null && pairs.some(([k, v]) => k === 'crop' && v === undefined) && !pairs.some(([k]) => k === 'crop_rotate')) pairs = [...pairs, ['crop_rotate', undefined]];
@@ -171,7 +171,7 @@ export function plain(node) {
   return out;
 }
 
-export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'image_keep_box', 'scalebar', 'text'];
+export const CONTENT_KEYS = ['split', 'children', 'ratio', 'grid', 'items', 'image', 'image_rotate', 'image_flip', 'crop', 'crop_rotate', 'image_cutout', 'image_align', 'image_valign', 'image_keep_box', 'image_marks', 'scalebar', 'text'];
 
 function changeKind(box, kind, imagePath) {
   const { file, path, mode } = box.src;

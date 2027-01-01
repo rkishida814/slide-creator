@@ -93,7 +93,9 @@ export function importLayout(sub, opts) {
     if (o.icon != null) o.icon = joinPath(opts.dir, o.icon);
     if (o.icon_size != null) o.icon_size = r2(o.icon_size * k);
     if (o.background != null) o.background = bgOf(o.background);
-    for (const b of ['border', 'image_border']) if (o[b]) o[b] = { ...o[b], width: r2((o[b].width ?? 1) * k), ...(o[b].dash ? { dash: r2(o[b].dash * k) } : {}) };
+    const lineOf = (b) => ({ ...b, width: r2((b.width ?? 1) * k), ...(b.dash ? { dash: r2(b.dash * k) } : {}) });
+    for (const b of ['border', 'image_border']) if (o[b]) o[b] = lineOf(o[b]);
+    if (Array.isArray(o.image_marks)) o.image_marks = o.image_marks.map((m) => (m?.border ? { ...m, border: lineOf(m.border) } : m));
     if (o.font) o.font = fontOf(o.font);
     if (o.para_space != null) o.para_space = r2(o.para_space * k);
     if (o.text_bg && typeof o.text_bg === 'object' && o.text_bg.margin != null) o.text_bg = { ...o.text_bg, margin: len(o.text_bg.margin) };

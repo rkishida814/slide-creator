@@ -100,6 +100,15 @@ export function scaleLengths(YAML, doc, { kx = 1, ky = 1, km = 1, unitK = 1, kt 
         pt(v, 'width', 1);
         pt(v, 'dash');
       }
+      else if (k === 'image_marks') {
+        // 位置とサイズは画像に対する割合なので、枠線の太さだけを変える
+        for (const m of YAML.isSeq(v) ? v.items : []) {
+          const bd = YAML.isMap(m) ? m.get('border', true) : null;
+          if (!YAML.isMap(bd)) continue;
+          pt(bd, 'width', 1);
+          pt(bd, 'dash');
+        }
+      }
       else if (k === 'scalebar') {
         if (!YAML.isMap(v)) continue;
         for (const x of ['width', 'gap']) pt(v, x, SB_DEFAULT[x]);

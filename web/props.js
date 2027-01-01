@@ -17,12 +17,13 @@ import { sbStyle, metersPerPx, barPx, unitFactor, fmtLen, sbPeer, sbCrop, sbNatX
 import { isMixSel } from './objsel.js';
 import { sbSelList } from './scalebar-ui.js';
 import { groupCrop, imageBoxSize } from './free-layout.js';
+import { translateFree, textPadding } from '../src/core/box-translate.js';
 import { pref, setPref } from './editor-prefs.js';
 import { $, S, findBox, freeOnly, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
 import { selectionRect, alignFree, overlaps, isLeaf, setSel, applyView, leafAt, select } from './preview.js';
 import { fitBoxesToCrop, imageView } from './boxfit.js';
-import { setSplitBelowMany, imageHasGap, fitImagesBelow, splitOffEnd, fitImageBelow } from './autofit.js';
+import { setSplitBelowMany, imageHasGap, fitImagesBelow, splitOffEnd, fitImageBelow, freeFitSize } from './autofit.js';
 import { arrowFields, groupMates, isFreeText, isEmptySpace } from './canvas-ops.js';
 import { edit, round2, fileChanged, splitEntries, round4, within, plain, retryAfterTranspose, pickSelection, replaceSelection, writeEntries, setChildCount, editMany, withImageAlign } from './history-split.js';
 import { startInline } from './inline-support.js';
@@ -178,6 +179,7 @@ function renderPropsInner() {
     swatchEl(node.border?.width ? node.border.color || '#333333' : null, (v) => edit(box, 'border', v ? { ...plain(node.border || {}), width: node.border?.width || 1, color: v } : undefined)),
   );
   el.append(line);
+  if (Array.isArray(node.image_marks) && node.image_marks.length) el.append(markFields(box, node));
 }
 // テキストボックスの幅・高さを 1 行で
 function freeSizeLine(box) {
@@ -588,6 +590,23 @@ export function stripIds(n) {
   return out;
 }
 
+// コピーする要素の設定と、スライドの上の位置（固定ボックスの中身に翻訳するときに使う。box-translate.js）
+function clipItem(b, n) {
+  const els = curSlide().elements.filter((e) => e.path === b.path);
+  const im = els.find((e) => e.type === 'image' && !e.background && !e.icon);
+  const tx = els.find((e) => e.type === 'text');
+  const it = { node: structuredClone(n), rect: { ...b.rect }, rotate: b.rotate || 0, line: els.find((e) => e.type === 'arrow')?.pts ?? null, image: im ? { rect: { ...im.rect }, crop: [...im.crop], natural: { ...im.natural } } : null, text: null };
+  if (tx && String(tx.text).trim()) {
+    const p = parseBox(n.padding ?? defaultPadding('text'), S.layout.unit);
+    const inner = { x: b.rect.x + p.l, y: b.rect.y + p.t, w: b.rect.w - p.l - p.r, h: b.rect.h - p.t - p.b };
+    const f = freeFitSize(b, $('#frame').contentDocument) || b.rect; // 折り返さずに並べた大きさ
+    const g = freeFitSize(b, $('#frame').contentDocument, false) || b.rect; // 今の幅で折り返した大きさ
+    const wrapped = f.w > b.rect.w + 0.03;
+    it.text = { inner, align: tx.align, valign: tx.valign, w: Math.min(inner.w, g.w - p.l - p.r), h: g.h - p.t - p.b, wrapped, size: tx.font.size, line_height: tx.line_height, para_space: tx.para_space };
+  }
+  return it;
+}
+
 // 自由な位置のテキストボックス・線をコピーする（選んだものだけ。いくつでも）。
 // 親と子をいっしょに選んでいれば、親子の関係（子の group: 親の id）も保つ
 function copyFree(boxes) {
@@ -600,7 +619,7 @@ function copyFree(boxes) {
     return typeof n === 'string' ? { text: n } : n;
   });
   const plainText = nodes.map((n) => (typeof n.text === 'string' ? n.text.replace(/<[^>]*>/g, '') : '')).filter((t) => t.trim()).join('\n') || '（slide-creator のテキストボックス）';
-  S.clip = { free: nodes, slide: S.slideId, plain: plainText, count: nodes.length };
+  S.clip = { free: nodes, items: all.map((b, i) => clipItem(b, nodes[i])), slide: S.slideId, plain: plainText, count: nodes.length };
   navigator.clipboard?.writeText(plainText).catch(() => {
     if (S.clip?.plain === plainText) S.clip.plain = null;
   });
@@ -698,35 +717,45 @@ export function copySelection() {
   markCopiedBoxes(S.sel);
 }
 
-// 自由配置の画像を固定ボックスに入れるときに、画像と一緒に写す設定。どれも画像そのものに付くもの
-// （位置・サイズ・rotate・余白・枠線・背景・文字は、ボックスのものなので写さない）
-const IMAGE_OWN_KEYS = ['image', 'crop', 'crop_rotate', 'scalebar', 'image_rotate', 'image_flip', 'image_cutout', 'image_brightness', 'image_contrast', 'image_transparency', 'graph_fixed', 'graph_fixed_plot', 'graph_fixed_plot_w', 'graph_fixed_margins', 'graph_fixed_out'];
-// コピーしたものが、自由配置の画像 1 つ（文字なし）なら、固定ボックスに書く [項目, 値] の並び。でなければ null。
-// 画像に付いていない設定は undefined にして、ボックスに前からある画像の設定を消す
-export function clipImagePairs(nodes) {
-  const n = nodes?.length === 1 ? nodes[0] : null;
-  if (!n || n.image == null || n.arrow || n.shape) return null;
-  if (String(n.text ?? '').replace(/<[^>]*>/g, '').trim()) return null;
-  return [...IMAGE_OWN_KEYS.map((k) => [k, n[k] != null ? structuredClone(n[k]) : undefined]), ['image_align', undefined], ['image_valign', undefined], ['image_keep_box', true]];
-}
-// 選んでいるのが固定ボックス 1 つのときだけ、コピーした画像をその中に入れる。入れる相手でなければ null
-function pasteImageInto() {
+// 選んでいるのが固定ボックス 1 つのときだけ、コピーした画像（と、その上の文字・線・四角）を、ボックスの中身に翻訳して入れる。
+// 画像をコピーしていない・固定ボックスを選んでいないときは null（自由配置で貼り付ける）
+function pasteIntoBox() {
   const box = !freeOnly() && (S.sel || []).length === 1 ? findBox(S.sel[0]) : null;
-  const pairs = box && !box.free && ['empty', 'text', 'image'].includes(box.kind) ? clipImagePairs(S.clip.free) : null;
-  if (!pairs) return null;
-  if (box.src?.mode !== 'direct') return status('テンプレートの一部には貼り付けられません。', true) || true;
-  return Promise.resolve(editMany(box, pairs)).then(() => {
-    if (findBox(box.path)) {
-      select(box.path);
-      startInline({ focus: false });
-    }
-    status('画像をボックスに貼り付けました（⌘Z で元に戻せます）');
-  });
+  if (!box || box.free || !['empty', 'text', 'image'].includes(box.kind) || !S.clip.free.some((n) => n.image != null)) return null;
+  const stop = (why) => status(`貼り付けできません：${why}（ボックスの選択を解除すると、自由配置で貼り付けます）`, true) || true;
+  if (box.src?.mode !== 'direct') return stop('テンプレートの一部のボックス');
+  const tr = translateFree(S.clip.items, S.layout.unit);
+  if (tr.fails) return stop(`ボックスの設定で表せない要素があります。${tr.fails.join('、')}`);
+  if (tr.text && String(box.node?.text ?? '').replace(/<[^>]*>/g, '').trim()) return stop('コピーした文字と、ボックスにすでにある文字が重なります');
+  return putTranslated(box, tr);
+}
+async function putTranslated(box, tr) {
+  const pairs = [...tr.pairs];
+  if (tr.text) pairs.push(['align', tr.text.align], ['valign', tr.text.valign]);
+  if (tr.over) {
+    // 画像の外にはみ出している文字の分だけ、画像の余白を広げる
+    const p = parseBox(imagePadding({ ...box.node, image: 'x' }, box.node?.fit ?? box.inherited?.fit), S.layout.unit);
+    pairs.push(['image_padding', ['t', 'r', 'b', 'l'].map((k) => round2(p[k] + tr.over[k]))]);
+  }
+  // 画像のなかったボックスは、画像の高さに合わせる（setBoxImage）
+  await setBoxImage(box, pairs);
+  const b = findBox(S.sel?.[0]) || findBox(box.path);
+  const el = b && curSlide().elements.find((e) => e.path === b.path && e.type === 'image' && !e.background && !e.icon);
+  if (tr.text && b?.src) {
+    S.mergeHist = true; // 画像と合わせて ⌘Z 1 回で戻す
+    await editMany(b, [...tr.text.pairs, ['padding', textPadding(tr.text, b.rect, el?.rect || b.rect)]]);
+  }
+  const last = b && findBox(b.path);
+  if (last) {
+    select(last.path);
+    startInline({ focus: false });
+  }
+  status('ボックスの中に貼り付けました（⌘Z で元に戻せます）');
 }
 
 // 選んだボックスだけを、コピーした中身に置き換える（SPEC.md の「コピー・貼り付け」）
 export function pasteSelection() {
-  if (S.clip?.free) return pasteImageInto() || pasteFree();
+  if (S.clip?.free) return pasteIntoBox() || pasteFree();
   const boxes = (S.sel || []).map(findBox).filter(Boolean);
   if (!boxes.length || !S.clip) return;
   const r = selectionRect();
@@ -1402,6 +1431,29 @@ async function trimImageBox(box) {
     S.mergeHist = false;
   }
 }
+// 画像上の四角（image_marks）の設定。位置とサイズは、トリミングする前の画像に対する %
+function markFields(box, node) {
+  const wrap = h('div');
+  const marks = Array.isArray(node.image_marks) ? plain(node.image_marks) : [];
+  const write = (list) => editMany(box, [['image_marks', list.length ? list : undefined]]);
+  const set = (i, o) => write(marks.map((m, k) => (k === i ? { ...m, ...o } : m)));
+  const num = (i, k) => numEl(Math.round(marks[i][k] * 1000) / 10, '', (v) => Number.isFinite(+v) && v !== '' && (k === 'x' || k === 'y' || +v > 0) && set(i, { [k]: Math.round(+v * 1000) / 1e5 }), 0.5);
+  const line = (...parts) => {
+    const d = h('div', 'box-line');
+    d.append(...parts.map((p) => (typeof p === 'string' ? h('span', null, p) : p)));
+    return d;
+  };
+  marks.forEach((m, i) => {
+    const bd = m.border || {};
+    wrap.append(
+      h('h2', null, marks.length > 1 ? `画像上の四角 ${i + 1}` : '画像上の四角'),
+      line('横', num(i, 'x'), '縦', num(i, 'y'), '%'),
+      line('幅', num(i, 'w'), '高さ', num(i, 'h'), '%'),
+      line('枠線', numEl(bd.width ?? (m.border ? 1 : 0), '', (v) => +v >= 0 && set(i, { border: { ...bd, width: +v } }), 0.5), 'pt', swatchEl(bd.color ?? '#000000', (v) => set(i, { border: { width: 1, ...bd, color: v || '#000000' } })), btn('四角を削除', () => write(marks.filter((_, k) => k !== i)))),
+    );
+  });
+  return wrap;
+}
 function imageFields(box, node, inh) {
   const fs = fieldset(null);
   const opts = imageOpts(node.image);
@@ -1631,6 +1683,8 @@ export function turnImage(box, kind) {
     }
     for (const [k, v] of Object.entries(sbRelXY(p.x, p.y, cs))) pairs.push([['scalebar', k], v]);
   }
+  // 画像上の四角は、画像の同じ場所を囲んだままにする
+  if (Array.isArray(n.image_marks)) pairs.push(['image_marks', plain(n.image_marks).map((m) => ({ ...m, x: step.h ? r5(1 - m.x - m.w) : m.x, y: step.v ? r5(1 - m.y - m.h) : m.y }))]);
   // 左右反転では、トリミングの中の回転の向きも逆になる
   if (n.crop_rotate != null) pairs.push(['crop_rotate', (kind === 'flip' ? normDeg(-spinOf(n)) : spinOf(n)) || undefined]);
   return editMany(box, pairs);
