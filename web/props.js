@@ -18,7 +18,7 @@ import { isMixSel } from './objsel.js';
 import { markSel } from './mark-ui.js';
 import { sbSelList } from './scalebar-ui.js';
 import { groupCrop, imageBoxSize } from './free-layout.js';
-import { translateFree, textPadding } from '../src/core/box-translate.js';
+import { translateFree, translateText, textPadding } from '../src/core/box-translate.js';
 import { pref, setPref } from './editor-prefs.js';
 import { $, S, findBox, freeOnly, h, fmt, numEl, refreshColorList, normColor, status, row, checkEl, fieldset, btn, curSlide, textEl, h2, selectEl, H_OPTS, V_OPTS, fmtRatio, parseRatio, parseLen, fmtList, parseList, graphKey, FIT_OPTS, CONV_RE, HEIC_RE, colorEl } from './state.js';
 import { rebuild, graphJob, isGraphBusy } from './loader.js';
@@ -720,17 +720,31 @@ export function copySelection() {
   markCopiedBoxes(S.sel);
 }
 
-// 選んでいるのが固定ボックス 1 つのときだけ、コピーした画像（と、その上の文字・線・四角）を、ボックスの中身に翻訳して入れる。
-// 画像をコピーしていない・固定ボックスを選んでいないときは null（自由配置で貼り付ける）
+// 固定ボックスを選んでいるとき、コピーした自由配置の要素を、ボックスの中身に翻訳して入れる。できなければ理由を出して、何も貼り付けない
+// （ページの上に重ねて置くことはしない）。固定ボックスを選んでいないときは null（自由配置で貼り付ける）
 function pasteIntoBox() {
-  const box = !freeOnly() && (S.sel || []).length === 1 ? findBox(S.sel[0]) : null;
-  if (!box || box.free || !['empty', 'text', 'image'].includes(box.kind) || !S.clip.free.some((n) => n.image != null)) return null;
+  const fixed = freeOnly() ? [] : (S.sel || []).map(findBox).filter((b) => b && !b.free);
+  if (!fixed.length) return null;
   const stop = (why) => status(`貼り付けできません：${why}（ボックスの選択を解除すると、自由配置で貼り付けます）`, true) || true;
+  if (S.layer !== 'main') return stop('主レイヤー以外の編集中');
+  if (S.sel.length > 1) return stop('複数のボックスを選択中');
+  const box = fixed[0];
+  if (!['empty', 'text', 'image'].includes(box.kind)) return stop('中身を入れられないボックス');
   if (box.src?.mode !== 'direct') return stop('テンプレートの一部のボックス');
-  const tr = translateFree(S.clip.items, S.layout.unit);
+  const image = S.clip.free.some((n) => n.image != null);
+  const tr = image ? translateFree(S.clip.items, S.layout.unit) : translateText(S.clip.items);
   if (tr.fails) return stop(`ボックスの設定で表せない要素があります。${tr.fails.join('、')}`);
-  if (tr.text && String(box.node?.text ?? '').replace(/<[^>]*>/g, '').trim()) return stop('コピーした文字と、ボックスにすでにある文字が重なります');
-  return putTranslated(box, tr);
+  if ((tr.text || !image) && String(box.node?.text ?? '').replace(/<[^>]*>/g, '').trim()) return stop('コピーした文字と、ボックスにすでにある文字が重なります');
+  return image ? putTranslated(box, tr) : putText(box, tr);
+}
+async function putText(box, tr) {
+  await editMany(box, tr.pairs);
+  const b = findBox(S.sel?.[0]) || findBox(box.path);
+  if (b) {
+    select(b.path);
+    startInline({ focus: false });
+  }
+  status('ボックスの中に貼り付けました（⌘Z で元に戻せます）');
 }
 async function putTranslated(box, tr) {
   const pairs = [...tr.pairs];

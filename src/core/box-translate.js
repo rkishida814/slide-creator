@@ -12,6 +12,36 @@ const plainOf = (t) => String(t ?? '').replace(/<[^>]*>/g, '').replace(/\u200b/g
 const inkColor = (c) => ({ '#000000': 'black', '#000': 'black', black: 'black', '#ffffff': 'white', '#fff': 'white', white: 'white' })[String(c ?? '#000000').toLowerCase()] || null;
 const quoted = (t) => `文字「${t.length > 12 ? `${t.slice(0, 12)}…` : t}」`;
 
+// 固定ボックスの設定で表せない線・図形・空のボックスの名前（文字なら null）
+function shapeName(it) {
+  const n = it.node;
+  if (n.shape != null) return n.shape === 'rect' ? (it.rotate ? '回転した四角' : '四角') : 'ブロック矢印';
+  if (n.arrow != null) return n.curve ? '曲線' : n.head === 'none' ? '線' : '矢印';
+  return !plainOf(n.text) && (n.image_box || n.border || n.background) ? '空のボックス' : null;
+}
+const textFault = (it) => (it.rotate ? '回転した' : it.text && (it.node.border || it.node.background) ? '枠線・背景のある' : '');
+const textPairs = (it) => [
+  ['text', String(it.node.text)], ['font', { size: it.text.size, ...structuredClone(it.node.font || {}) }],
+  ...['line_height', 'para_space'].map((k) => [k, it.text[k]]),
+  ...['text_bg', 'icon', 'icon_size'].map((k) => [k, it.node[k] != null ? structuredClone(it.node[k]) : undefined]),
+];
+
+/**
+ * 画像の無いコピーを、固定ボックスの中身にする。できるのは文字 1 つだけ。
+ * 位置の基準になる画像が無いので、ボックスの余白は変えず、揃え方だけを写す
+ * @returns { pairs } か { fails: [名前, …] }
+ */
+export function translateText(items) {
+  const fails = items.map(shapeName).filter(Boolean);
+  const words = items.filter((it) => plainOf(it.node.text));
+  const bad = words.filter((q) => !q.text || textFault(q));
+  for (const q of bad) fails.push(`${textFault(q)}${quoted(plainOf(q.node.text))}`);
+  if (!bad.length) for (const q of words.slice(1)) fails.push(`2 つ目以降の${quoted(plainOf(q.node.text))}`);
+  if (!fails.length && !words.length) fails.push('文字のない要素');
+  if (fails.length) return { fails: [...new Set(fails)] };
+  return { pairs: [...textPairs(words[0]), ['align', words[0].text.align], ['valign', words[0].text.valign]] };
+}
+
 // 文字の、実際に見えている範囲。inner：余白の内側、w・h：文字の塊の大きさ
 function inkRect({ inner: q, align, valign, w, h }) {
   const at = (x, room, k) => x + (k === 'center' || k === 'middle' ? room / 2 : k === 'right' || k === 'bottom' ? room : 0);
@@ -92,9 +122,7 @@ export function translateFree(items, unit) {
       }
       const q = it.rect;
       marks.push({ x: r5(X(q.x)), y: r5(Y(q.y)), w: r5((q.w / R.w) * (r - l)), h: r5((q.h / R.h) * (b - t)), ...(n.fill ? { fill: n.fill } : {}), ...(n.border ? { border: structuredClone(n.border) } : {}) });
-    } else if (n.shape != null) fails.push(n.shape === 'rect' ? '回転した四角' : 'ブロック矢印');
-    else if (n.arrow != null) fails.push(n.curve ? '曲線' : n.head === 'none' ? '線' : '矢印');
-    else if (!plainOf(n.text) && (n.image_box || n.border || n.background)) fails.push('空のボックス');
+    } else if (shapeName(it)) fails.push(shapeName(it));
   }
   if (marks.length) pairs.set('image_marks', marks);
 
@@ -115,11 +143,7 @@ export function translateFree(items, unit) {
     ...res,
     over: Object.values(over).some(Boolean) ? over : null,
     text: {
-      pairs: [
-        ['text', String(w.node.text)], ['font', { size: T.size, ...structuredClone(w.node.font || {}) }],
-        ...['line_height', 'para_space'].map((k) => [k, T[k]]),
-        ...['text_bg', 'icon', 'icon_size'].map((k) => [k, w.node[k] != null ? structuredClone(w.node[k]) : undefined]),
-      ],
+      pairs: textPairs(w),
       align: T.align, valign: T.valign, wrapped: !!T.wrapped, innerW: T.inner.w,
       // 揃える側の端（中央揃えなら中央）の位置。画像の左上 0、右下 1
       ax: (T.inner.x + (T.align === 'center' ? T.inner.w / 2 : T.align === 'right' ? T.inner.w : 0) - R.x) / R.w,
