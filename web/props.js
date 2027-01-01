@@ -15,6 +15,7 @@ import { spinOf, coverCrop, drawSpun, spinVec, normDeg } from '../src/core/spin.
 import { importLayout, placeImported, joinPath, dirOf } from '../src/core/import.js';
 import { sbStyle, metersPerPx, barPx, unitFactor, fmtLen, sbPeer, sbCrop, sbNatXY, sbRelXY } from '../src/core/scalebar.js';
 import { isMixSel } from './objsel.js';
+import { markSel } from './mark-ui.js';
 import { sbSelList } from './scalebar-ui.js';
 import { groupCrop, imageBoxSize } from './free-layout.js';
 import { translateFree, textPadding } from '../src/core/box-translate.js';
@@ -136,6 +137,8 @@ function renderPropsInner() {
     return;
   }
   if ((S.sel || []).length > 1) return renderMulti(el);
+  const mk = markSel();
+  if (mk) return void el.append(markFields(mk.box, mk.box.node)); // 画像上の四角を選んでいるとき
   const box = S.selected ? findBox(S.selected) : null;
   el.append(h('h2', null, '選択中のボックス'));
   if (!box) {

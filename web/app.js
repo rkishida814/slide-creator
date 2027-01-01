@@ -16,6 +16,7 @@ import { openGraphEdit, cropDialog, copySelection, pasteSelection, renderProps }
 import { startInline, caretAtEnd, caretAtStart, armInline, beginTyping, isArmed, edFocused, releaseFit } from './inline-support.js';
 import { clearCopyMark } from './copy-mark.js';
 import './align.js';
+import { markSel, nudgeMark, removeMark } from './mark-ui.js';
 import { sbSelList, sbNudge } from './scalebar-ui.js';
 import { canMoveObjs, nudgeObjs, removeObjs, isMixSel } from './objsel.js';
 import { setPref } from './editor-prefs.js';
@@ -135,6 +136,20 @@ export function onKey(e) {
     e.preventDefault();
     const step = toUnit(e.shiftKey ? '1cm' : '0.02cm', S.layout.unit);
     return nudgeObjs(dirK[0] * step, dirK[1] * step);
+  }
+  // 画像上の四角を選んでいるとき：矢印キーで動かす、Delete で削除、Esc で選択を外す
+  if (!mod && markSel()) {
+    if (dirK) {
+      e.preventDefault();
+      const step = toUnit(e.shiftKey ? '1cm' : '0.02cm', S.layout.unit);
+      return nudgeMark(dirK[0] * step, dirK[1] * step);
+    }
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      e.preventDefault();
+      if (!e.repeat) removeMark();
+      return;
+    }
+    if (e.key === 'Escape') return select(null);
   }
   // スケールバーを選んでいるとき：矢印キーで、画面の 1 画素ずつ動かす（Shift で 10 画素）。画像からはみ出さない範囲。押し続けた分は ⌘Z 1 回で戻る。
   // 画素より細かく動かすと、文字は画素にそろえて描かれるので 2 回に 1 回しか動かず、線と交互に動いて見える。画素ちょうどなら両方が毎回同じだけ動く

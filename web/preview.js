@@ -16,6 +16,7 @@ import { renderProps, hasFiles, imageDropTarget, dropImage, sizeCtrl, snapCoverH
 import { offsetsIn, caretInScript, finishInline, positionSupport, edFocused, isArmed, armInline, startInline, placeCaret, releaseFit, syncSupport } from './inline-support.js';
 import { positionAlignBar, markImageSlack, syncAlignBar, passAlignBar } from './align.js';
 import { edgeScale, edgeFactor, scaledRect, applyScale, scalePlan, stuckMsg } from './scale-sel.js';
+import { installMarkEdit, drawMarkSel } from './mark-ui.js';
 import { installSbEdit, sbWriteFiles, drawSbSel } from './scalebar-ui.js';
 import { refreshAutoBlocks, blockRoots, pickAt, bgHoverAt, blocksLeaves, blockLeafPaths, switchBgHost, bgOwnerOf, bgHostOf, hasOwnBg } from './layers-export.js';
 import { installObjSel, isMixSel, alignBaseKey } from './objsel.js';
@@ -272,6 +273,7 @@ export function setSel(paths) {
   // スケールバーといっしょに選んでいるときは、「1 つだけ選んだ」状態にしない
   const one = paths.length === 1 && !(S.sbSel || []).length;
   if (S.inline && !(one && paths[0] === S.inline.path)) finishInline();
+  if (paths.length) S.mkSel = null; // 画像上の四角は、ボックスと同時には選ばない
   S.sel = paths;
   S.selected = one ? paths[0] : null;
   if (S.importFor && S.importFor !== S.selected) S.importFor = null;
@@ -279,6 +281,7 @@ export function setSel(paths) {
 
 export function select(path) {
   if (path) S.sbSel = [];
+  S.mkSel = null;
   setSel(path ? [path] : []);
   applyView();
   renderProps();
@@ -377,6 +380,7 @@ function setupFrame() {
   }, true);
   installObjSel(doc);
   installSbEdit(doc);
+  installMarkEdit(doc);
   doc.addEventListener('mousedown', (e) => {
     downInEd = false;
     downEdge = '';
@@ -1640,6 +1644,7 @@ export function applyView() {
   drawLineHandles();
   drawShapeHandles();
   drawSbSel();
+  drawMarkSel();
   drawCopyMark();
   syncSupport();
   syncAlignBar();

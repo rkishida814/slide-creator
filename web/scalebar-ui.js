@@ -244,6 +244,7 @@ export function installSbEdit(doc) {
     if (meta) sel = sel.includes(p) ? sel.filter((x) => x !== p) : [...sel, p];
     else if (!sel.includes(p)) sel = [p];
     S.sbSel = sel;
+    S.mkSel = null;
     if ((S.sel || []).length) {
       setSel(meta ? [...S.sel] : []);
       renderProps();

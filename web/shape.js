@@ -82,7 +82,7 @@ const soleShape = () => {
   const b = findBox(S.sel[0]);
   return isShape(b) && b.src ? b : null;
 };
-const cornersOf = (r) => ({ nw: [r.x, r.y], ne: [r.x + r.w, r.y], sw: [r.x, r.y + r.h], se: [r.x + r.w, r.y + r.h] });
+export const cornersOf = (r) => ({ nw: [r.x, r.y], ne: [r.x + r.w, r.y], sw: [r.x, r.y + r.h], se: [r.x + r.w, r.y + r.h] });
 const editing = (b) => S.shapeEdit === b.path && b.geom.kind === 'arrow';
 // 矢じりの両側の角（矢じりの形のつまみ）
 const wingsOf = (b) => {
@@ -107,7 +107,7 @@ export function onHead(b, p) {
   return a >= shapeSpan(b.rect, b.geom.dir).L - b.geom.head && inPoly(shapePts(b.rect, b.geom), u.x, u.y);
 }
 // 四角の辺の近くなら、その辺（n・s・w・e）。小さい四角でも真ん中をつかんで動かせるよう、内側の帯は大きさの 1/4 まで
-function edgeAt(r, u, out) {
+export function edgeAt(r, u, out) {
   if (u.x < r.x - out || u.x > r.x + r.w + out || u.y < r.y - out || u.y > r.y + r.h + out) return null;
   const inX = Math.min(out, r.w / 4);
   const inY = Math.min(out, r.h / 4);
@@ -160,7 +160,7 @@ export function shapeCursor(z) {
 export const startShape = (z, e) => ({ ...z, r0: { ...z.box.rect }, g0: { ...z.box.geom }, p0: unrot(z.box, canvasPoint(e)), now: null });
 
 // つまみを p（回す前の向きに直した位置）まで動かしたときの形。keep：角で縦横比を保つ
-function reshaped(d, p, keep) {
+export function reshaped(d, p, keep) {
   const { r0, g0, p0, zone, k } = d;
   const dx = p.x - p0.x;
   const dy = p.y - p0.y;

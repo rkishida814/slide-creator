@@ -358,8 +358,8 @@ function show(doc, x, y) {
   const X = fr.left + x;
   const Y = fr.top + y;
   const panels = [...document.querySelectorAll('#align-bar, .support, #split-grid')].map((p) => p.getBoundingClientRect()).filter((p) => p.width);
-  // 選んだ範囲の右下のつまみ・回転のつまみも、隠さない
-  for (const k of doc.querySelectorAll('.rsz, .rotk-knob')) {
+  // 選んだ範囲の右下のつまみ・回転のつまみ・線と図形と画像上の四角のつまみも、隠さない
+  for (const k of doc.querySelectorAll('.rsz, .rotk-knob, svg.lnh circle, svg.shh rect, svg.shh circle, svg.mkh .grip')) {
     const r = k.getBoundingClientRect();
     if (r.width) panels.push({ left: fr.left + r.left, right: fr.left + r.right, top: fr.top + r.top, bottom: fr.top + r.bottom });
   }
